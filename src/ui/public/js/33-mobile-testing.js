@@ -159,7 +159,7 @@ async function mtLoadSpecs() {
   const list = document.getElementById('mt-spec-list');
   if (!list) return;
   try {
-    const projectId = (typeof _state !== 'undefined' && _state.projectId) ? _state.projectId : '';
+    const projectId = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
     const r = await fetch('/api/suites?projectId=' + encodeURIComponent(projectId));
     const suites = r.ok ? await r.json() : [];
     if (!suites.length) { list.innerHTML = '<div style="color:var(--text-muted);font-size:13px">No test suites found in this project.</div>'; return; }
@@ -262,7 +262,7 @@ async function mtRunTests() {
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Starting…'; }
 
   try {
-    const projectId = (typeof _state !== 'undefined' && _state.projectId) ? _state.projectId : '';
+    const projectId = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
     const r = await fetch('/api/mobile/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
