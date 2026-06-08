@@ -184,13 +184,24 @@ function reorderTestsByJsonReport(record: RunRecord, jsonReportPath: string): vo
   try {
     if (!fs.existsSync(jsonReportPath)) return;
     const report = JSON.parse(fs.readFileSync(jsonReportPath, 'utf8'));
-    // Collect ordered [browser, title] pairs from JSON report (spec order preserved)
-    const ordered: Array<{ browser: string; title: string }> = [];
+    // Collect ordered [browser, title, videoPath, tracePath] pairs from JSON report.
+    // Playwright's JSON reporter includes video/trace as attachments on results[0] — this is
+    // the authoritative mapping and avoids the ctime-vs-spec-order mismatch in attachVideoAndTrace().
+    const ordered: Array<{ browser: string; title: string; videoPath?: string; tracePath?: string }> = [];
     function collect(suites: any[]): void {
       for (const suite of suites || []) {
         for (const spec of suite.specs || []) {
           for (const test of spec.tests || []) {
-            ordered.push({ browser: (test.projectName || 'chromium').toLowerCase(), title: spec.title });
+            const result = (test.results || [])[0];
+            const attachments: Array<{ name: string; path?: string }> = result?.attachments || [];
+            const videoAtt = attachments.find(a => a.name === 'video');
+            const traceAtt = attachments.find(a => a.name === 'trace');
+            ordered.push({
+              browser:   (test.projectName || 'chromium').toLowerCase(),
+              title:     spec.title,
+              videoPath: videoAtt?.path,
+              tracePath: traceAtt?.path,
+            });
           }
         }
         collect(suite.suites || []);
@@ -205,12 +216,27 @@ function reorderTestsByJsonReport(record: RunRecord, jsonReportPath: string): vo
     // Match each ordered entry to a record.tests[] entry by browser+title
     const unmatched = [...record.tests];
     const sorted: typeof record.tests = [];
-    for (const { browser, title } of filteredOrdered) {
+    const runArtifactsRoot = path.join(config.paths.testResults, record.runId);
+    for (const { browser, title, videoPath, tracePath } of filteredOrdered) {
       const idx = unmatched.findIndex(ev =>
         (ev.browser || 'chromium').toLowerCase() === browser &&
         (ev.name || '').toLowerCase() === title.toLowerCase()
       );
-      if (idx >= 0) { sorted.push(unmatched[idx]); unmatched.splice(idx, 1); }
+      if (idx >= 0) {
+        const ev = unmatched[idx];
+        // Assign video/trace directly from the authoritative JSON report attachment paths.
+        // Convert absolute OS paths to the relative `${runId}/dirName/file` format the UI expects.
+        if (videoPath) {
+          const rel = path.relative(runArtifactsRoot, videoPath).replace(/\\/g, '/');
+          if (!rel.startsWith('..')) ev.videoPath = `${record.runId}/${rel}`;
+        }
+        if (tracePath) {
+          const rel = path.relative(runArtifactsRoot, tracePath).replace(/\\/g, '/');
+          if (!rel.startsWith('..')) ev.tracePath = `${record.runId}/${rel}`;
+        }
+        sorted.push(ev);
+        unmatched.splice(idx, 1);
+      }
     }
     // Append any unmatched (retried/extra tests) at the end
     record.tests = [...sorted, ...unmatched];
@@ -237,12 +263,15 @@ function attachVideoAndTrace(record: RunRecord): void {
       browserDirs.get(b)!.push(name);
     });
 
-  // Assign by positional index within each browser — mirrors attachVisualDiff() pattern
+  // Assign by positional index within each browser — fallback only for tests whose
+  // videoPath was NOT already assigned by reorderTestsByJsonReport() (the authoritative source).
+  // Positional ctime matching is kept as a safety net for edge cases (old runs, JSON reporter off).
   const browserCounter = new Map<string, number>();
   record.tests.forEach((ev) => {
     const browser = (ev.browser || 'chromium').toLowerCase();
     const idx = browserCounter.get(browser) ?? 0;
     browserCounter.set(browser, idx + 1);
+    if (ev.videoPath) return;  // already assigned from JSON report — skip positional fallback
     const dirs = browserDirs.get(browser);
     if (!dirs || idx >= dirs.length) return;
     const dirName = dirs[idx];
