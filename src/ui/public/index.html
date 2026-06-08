@@ -895,6 +895,7 @@
                         onclick="histSort('executedBy')">Executed By <span class="sort-icon" id="si-executedBy"></span>
                       </th>
                       <th style="min-width:110px">Browsers</th>
+                      <th style="min-width:110px">Device</th>
                       <th style="min-width:110px">Actions</th>
                     </tr>
                   </thead>
@@ -1002,6 +1003,12 @@
                 <div class="analytics-kpi-val" id="ti-kpi-vrt-val">&#x2014;</div>
                 <div class="analytics-kpi-lbl">VRT Baselines</div>
                 <div style="font-size:10px;color:var(--neutral-400);margin-top:2px" id="ti-kpi-vrt-sub"></div>
+              </div>
+              <!-- NEW: Device Coverage KPI card -->
+              <div class="analytics-kpi-card">
+                <div class="analytics-kpi-val" id="ti-kpi-devices-val">&#x2014;</div>
+                <div class="analytics-kpi-lbl">Device Coverage</div>
+                <div style="font-size:10px;color:var(--neutral-400);margin-top:2px" id="ti-kpi-devices-sub"></div>
               </div>
             </div>
           </div>
@@ -2278,6 +2285,13 @@
               </div>
             </div>
           </div>
+
+            <!-- Mobile Integrations -->
+            <div class="settings-section">
+              <h3>Mobile Integrations</h3>
+              <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">Connect cloud device providers for real-device testing. Local emulation is always free with no configuration needed.</p>
+              <div id="mt-settings-section"></div>
+            </div>
 
         </div><!-- /panel-admin -->
 

@@ -29,6 +29,48 @@ async function settingsLoad() {
   notifLoad(data.notifications ?? {});
   if (typeof jiraConfigLoad === 'function') jiraConfigLoad();
   if (typeof nlAliasLoad === 'function') nlAliasLoad();
+  // NEW: Mobile Integrations
+  mtSettingsLoad();
+}
+
+// NEW: Mobile Integrations section loader
+async function mtSettingsLoad() {
+  const r = await fetch('/api/mobile/providers/status');
+  const providers = r.ok ? await r.json() : [];
+  const el = document.getElementById('mt-settings-section');
+  if (!el) return;
+  el.innerHTML = providers
+    .filter(function(p) { return p.id !== 'local'; })
+    .map(function(p) {
+      const keyLabel = p.id === 'pcloudy' ? 'API Key' : 'Access Key';
+      const statusBadge = p.isConfigured
+        ? '<span class="badge badge-success">● Connected</span>'
+        : '<span class="badge badge-secondary">○ Not Set</span>';
+      return '<div style="border:1px solid var(--border);border-radius:8px;padding:16px;margin-bottom:12px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">' +
+          '<h4 style="margin:0">' + p.name + '</h4>' + statusBadge +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' +
+          '<div><label class="form-label">Username / Email</label>' +
+            '<input id="mt-cfg-user-' + p.id + '" type="text" class="form-input" placeholder="your@email.com"></div>' +
+          '<div><label class="form-label">' + keyLabel + '</label>' +
+            '<input id="mt-cfg-key-' + p.id + '" type="password" class="form-input" placeholder="••••••••••••"></div>' +
+          '<button class="btn btn-primary" onclick="mtSaveProviderConfig(\'' + p.id + '\')">Save & Test Connection</button>' +
+        '</div></div>';
+    }).join('');
+}
+
+async function mtSaveProviderConfig(providerId) {
+  const username = document.getElementById('mt-cfg-user-' + providerId)?.value ?? '';
+  const credential = document.getElementById('mt-cfg-key-' + providerId)?.value ?? '';
+  if (!username || !credential) { alert('Both username and key are required.'); return; }
+  const r = await fetch('/api/mobile/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: providerId, username, credential }),
+  });
+  if (r.ok) { alert('Saved successfully.'); mtSettingsLoad(); }
+  else alert('Save failed: ' + await r.text());
 }
 
 async function settingsSave() {

@@ -847,6 +847,8 @@ function renderReport(r) {
       <div class="meta-item"><span class="meta-lbl">Run ID</span><span style="font-family:monospace;font-size:12px;color:var(--g600)">${esc(shortId)}</span></div>
       <div class="meta-item"><span class="meta-lbl">Executed By</span><span style="font-weight:600;color:var(--dark)">${esc(r.executedBy||'—')}</span></div>
       <div class="meta-item"><span class="meta-lbl">Started</span><span style="font-size:12px;color:var(--g600)">${fmtDate(r.startedAt)}</span></div>
+      ${r.device ? '<div class="meta-item"><span class="meta-lbl">Device</span><span class="meta-value">📱 ' + esc(r.device) + (r.deviceOS ? ' (' + esc(r.deviceOS) + ')' : '') + '</span></div>' : ''}
+      ${r.mobileProvider ? '<div class="meta-item"><span class="meta-lbl">Provider</span><span class="meta-value">' + esc(r.mobileProvider) + '</span></div>' : ''}
     </div>`;
 
   // ── Execution Summary (mandatory preserved section) ──────────────────────

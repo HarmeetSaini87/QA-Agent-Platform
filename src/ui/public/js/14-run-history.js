@@ -127,6 +127,7 @@ const _chromeIcon = '<svg width="16" height="16" viewBox="0 0 24 24" style="vert
       <td>${env}</td>
       <td>${by}</td>
       <td>${browserLabel}</td>
+      <td>${(r.device ? '<span class="badge badge-secondary">📱 ' + r.device + '</span>' : '')}</td>
       <td>${reportBtn}</td>
     </tr>`;
   }).join('');

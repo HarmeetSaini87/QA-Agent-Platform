@@ -106,6 +106,18 @@ function _tiRenderKpis(d) {
   const vrtColor = pending > 0 ? '#f6c543' : '#4ec9b0';
   _tiSetKpi('ti-kpi-vrt-val', String(total), vrtColor);
   _tiSetKpiSub('ti-kpi-vrt-sub', `${pending} pending review`);
+
+  // NEW: Device Coverage metrics
+  const _mtAllRuns = (typeof _histRuns !== 'undefined' ? _histRuns : []);
+  const _mtMobileRuns = _mtAllRuns.filter(function(r) { return r.platform === 'mobile-web' || r.platform === 'mobile-app'; });
+  const _mtUniqueDevices = [...new Set(_mtMobileRuns.map(function(r) { return r.device; }).filter(Boolean))];
+  const _mtPassingDevices = _mtUniqueDevices.filter(function(dev) {
+    const last = _mtMobileRuns.filter(function(r) { return r.device === dev; }).sort(function(a, b) { return (b.startedAt || '').localeCompare(a.startedAt || ''); })[0];
+    return last && last.status === 'done' && last.failed === 0;
+  });
+  const devColor = _mtUniqueDevices.length === 0 ? 'var(--text-primary)' : (_mtPassingDevices.length === _mtUniqueDevices.length ? '#4ec9b0' : '#f6c543');
+  _tiSetKpi('ti-kpi-devices-val', String(_mtUniqueDevices.length), devColor);
+  _tiSetKpiSub('ti-kpi-devices-sub', `${_mtPassingDevices.length} passing`);
 }
 
 function _tiSetKpi(id, value, color) {
