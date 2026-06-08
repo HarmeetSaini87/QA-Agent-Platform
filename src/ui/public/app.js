@@ -156,6 +156,7 @@ function switchTab(tab) {
     'perf-dashboard': 'Performance',
     'locator-health': 'Locator Health',
     'test-intelligence': 'Test Intelligence',
+    'mobile-testing': 'Mobile Testing',
   }[tab] ?? tab;
   if (tab === 'history')            histLoad();
   if (tab === 'flaky')              flakyLoad();

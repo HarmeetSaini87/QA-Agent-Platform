@@ -10,6 +10,7 @@ const _HIDE_PROJ_DROPDOWN_TABS = new Set(['projects', 'admin', 'worker-health'])
 function onModuleTabSwitch(tab) {
   const _tiPrevTab = document.querySelector('.panel:not([style*="display: none"])')?.id?.replace('panel-', '') ?? '';
   if (_tiPrevTab === 'test-intelligence') tiOnTabInactive();
+  if (_tiPrevTab === 'mobile-testing' && typeof mtOnTabInactive === 'function') mtOnTabInactive();
   if (tab === 'admin') usersLoad();
   if (tab === 'projects') projLoad();
   if (tab === 'locators') { locatorLoad(); proposalLoad(); }
@@ -22,6 +23,7 @@ function onModuleTabSwitch(tab) {
   if (tab === 'flaky') flakyLoad();
   if (tab === 'analytics') analyticsLoad();
   if (tab === 'test-intelligence') tiOnTabActive();
+  if (tab === 'mobile-testing') { if (typeof mtOnTabActive === 'function') mtOnTabActive(); }
   if (tab === 'visual') vrLoad();
   if (tab === 'locator-health') locatorHealthLoad();
   if (tab === 'api-envs') apiEnvLoad();
@@ -99,7 +101,7 @@ async function projDropdownLoad() {
 }
 
 // Panels that require a project to be selected before any interaction
-const PROJECT_SCOPED_TABS = new Set(['scripts', 'suites', 'locators', 'functions', 'commondata', 'history', 'flaky', 'analytics', 'visual', 'locator-health', 'api-envs', 'api-collections', 'api-runs', 'api-flakiness', 'api-suites', 'test-intelligence']);
+const PROJECT_SCOPED_TABS = new Set(['scripts', 'suites', 'locators', 'functions', 'commondata', 'history', 'flaky', 'analytics', 'visual', 'locator-health', 'api-envs', 'api-collections', 'api-runs', 'api-flakiness', 'api-suites', 'test-intelligence', 'mobile-testing']);
 
 const _PROJ_BANNER_ID = 'proj-required-banner';
 

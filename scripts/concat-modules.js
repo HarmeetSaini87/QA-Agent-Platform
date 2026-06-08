@@ -41,6 +41,7 @@ const MANIFEST = [
   '31-api-plugins.js',
   '35-api-performance.js',
   '32-test-intelligence.js',
+  '33-mobile-testing.js',
 ];
 
 function build() {
