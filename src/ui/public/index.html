@@ -267,6 +267,12 @@
         <div class="nav-item" data-tab="perf-dashboard">&#x26A1; Performance</div>
         -->
 
+        <div class="nav-section-label">Mobile</div>
+        <button class="nav-btn" data-tab="mobile-testing" onclick="switchTab('mobile-testing')">
+          <span class="nav-icon">📱</span>
+          <span class="nav-label">Mobile Testing</span>
+        </button>
+
         <div class="nav-section-label admin-only" id="admin-section-label">Admin</div>
         <div class="nav-item admin-only" data-tab="projects" id="nav-projects">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -2274,6 +2280,111 @@
           </div>
 
         </div><!-- /panel-admin -->
+
+        <!-- ── Tab: Mobile Testing ───────────────────────────────────────────── -->
+        <div id="panel-mobile-testing" class="tab-panel" style="display:none">
+
+          <!-- Sub-tab header -->
+          <div class="mobile-subtab-bar" style="display:flex;gap:8px;margin-bottom:16px">
+            <button id="mt-btn-web" class="btn btn-primary" onclick="mtSwitchType('mobile-web')">🌐 Mobile Web</button>
+            <button id="mt-btn-app" class="btn btn-secondary" onclick="mtSwitchType('mobile-app')">📦 Mobile App</button>
+          </div>
+
+          <!-- Device picker -->
+          <div class="card" style="margin-bottom:16px">
+            <div class="card-header">
+              <h3 class="card-title">Select Devices</h3>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button class="btn btn-sm btn-secondary mt-cat-btn" data-cat="all" onclick="mtFilterCategory('all')">All</button>
+                <button class="btn btn-sm btn-secondary mt-cat-btn" data-cat="iphone" onclick="mtFilterCategory('iphone')">iPhone</button>
+                <button class="btn btn-sm btn-secondary mt-cat-btn" data-cat="android" onclick="mtFilterCategory('android')">Android</button>
+                <button class="btn btn-sm btn-secondary mt-cat-btn" data-cat="tablet" onclick="mtFilterCategory('tablet')">Tablet</button>
+                <input id="mt-device-search" type="text" class="form-input" placeholder="Search devices..." oninput="mtFilterDevices()" style="width:200px">
+              </div>
+            </div>
+            <div id="mt-device-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;padding:16px"></div>
+            <div id="mt-selected-chips" style="padding:8px 16px;min-height:36px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <span style="color:var(--text-muted);font-size:13px">No devices selected</span>
+            </div>
+          </div>
+
+          <!-- Script / App panel -->
+          <div class="card" style="margin-bottom:16px">
+            <div class="card-header">
+              <h3 class="card-title">Test / Script</h3>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-sm btn-secondary" onclick="mtShowAuthoring('upload')">📂 Upload Script</button>
+                <button class="btn btn-sm btn-secondary" onclick="mtShowAuthoring('ai')">🤖 Generate with AI</button>
+                <button class="btn btn-sm btn-secondary" title="Coming soon — Phase II" disabled>🔴 Record</button>
+              </div>
+            </div>
+            <div id="mt-script-panel" style="padding:16px"></div>
+          </div>
+
+          <!-- Provider selector -->
+          <div class="card" style="margin-bottom:16px">
+            <div class="card-header"><h3 class="card-title">Run On</h3></div>
+            <div id="mt-provider-list" style="padding:16px;display:flex;flex-direction:column;gap:10px"></div>
+          </div>
+
+          <!-- Run mode -->
+          <div class="card" style="margin-bottom:16px">
+            <div class="card-header"><h3 class="card-title">Run Mode</h3></div>
+            <div style="padding:16px;display:flex;flex-direction:column;gap:10px">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                <input type="radio" name="mt-run-mode" value="parallel" checked> Run on all selected devices in parallel (Matrix Run)
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                <input type="radio" name="mt-run-mode" value="sequential"> Run one device at a time
+              </label>
+            </div>
+          </div>
+
+          <!-- CTA -->
+          <div style="display:flex;justify-content:flex-end;margin-bottom:16px">
+            <button class="btn btn-primary btn-lg" onclick="mtRunTests()" id="mt-run-btn">
+              ▶ Run Mobile Tests
+            </button>
+          </div>
+
+          <!-- Matrix results -->
+          <div id="mt-results-panel" style="display:none">
+            <div class="card">
+              <div class="card-header"><h3 class="card-title" id="mt-results-title">Results</h3></div>
+              <div id="mt-matrix-table" style="padding:16px;overflow-x:auto"></div>
+            </div>
+          </div>
+
+          <!-- AI generator modal -->
+          <div id="mt-ai-panel" class="modal-backdrop" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+            <div class="modal" style="max-width:680px;width:100%">
+              <div class="modal-header">
+                <h3>🤖 Generate Test with AI</h3>
+                <button class="btn btn-ghost" onclick="document.getElementById('mt-ai-panel').style.display='none'">✕</button>
+              </div>
+              <div class="modal-body" style="padding:16px">
+                <label class="form-label">Describe what you want to test (plain English)</label>
+                <textarea id="mt-ai-desc" class="form-input" rows="4" placeholder="Open the app, log in with test@example.com, verify the dashboard shows the user name, then log out"></textarea>
+                <div style="margin-top:12px;display:flex;gap:12px;align-items:center">
+                  <label class="form-label" style="margin:0">App type:</label>
+                  <label><input type="radio" name="mt-ai-type" value="android" checked> Android (.apk)</label>
+                  <label><input type="radio" name="mt-ai-type" value="ios"> iOS (.ipa)</label>
+                  <label><input type="radio" name="mt-ai-type" value="mobile-web"> Mobile Web</label>
+                </div>
+                <button class="btn btn-primary" style="margin-top:16px" onclick="mtGenerateTest()">✨ Generate Test Script</button>
+                <div id="mt-ai-result" style="margin-top:16px;display:none">
+                  <label class="form-label">Generated Script — review before running:</label>
+                  <pre id="mt-ai-code" style="background:var(--surface-2);padding:12px;border-radius:6px;overflow:auto;font-size:12px;max-height:300px"></pre>
+                  <div style="margin-top:8px;display:flex;gap:8px">
+                    <button class="btn btn-secondary" onclick="mtSaveGeneratedScript()">💾 Save to Library</button>
+                    <button class="btn btn-primary" onclick="mtRunGeneratedScript()">▶ Run This</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div><!-- /panel-mobile-testing -->
 
       </div><!-- /content -->
     </div><!-- /main -->

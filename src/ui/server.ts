@@ -84,6 +84,7 @@ import { registerSemknowRoutes } from '../api-semknow/routes/semknow.routes';
 import { registerResilienceRoutes } from '../api-resilience/routes/resilience.routes';
 import { registerGovautomationRoutes } from '../api-govautomation/routes/govautomation.routes';
 import { registerQaosRoutes } from '../api-qaos/routes/qaos.routes';
+import { registerMobileRoutes } from './routes/mobile.routes';
 
 dotenv.config();
 
@@ -282,6 +283,7 @@ registerSemknowRoutes(app);
 registerResilienceRoutes(app);
 registerGovautomationRoutes(app);
 registerQaosRoutes(app);
+registerMobileRoutes(app);
 
 // ── SPA fallback (requires auth) — MUST be after all API routes ──────────────
 app.get('*', requireAuth, (_req: Request, res: Response) => {
