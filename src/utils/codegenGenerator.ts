@@ -1977,8 +1977,19 @@ export function generateCodegenSpec(input: CodegenInput): string {
   } as unknown as ScriptStep);
 
   // ── One test.describe per suite, one test() per script (or per data row) ─────
-  // OLD: test.describe.serial — caused subsequent tests to be skipped on first failure
+  // Serial mode is applied ONLY when the suite contains global variable dependencies.
+  // Without serial, each test runs in its own Playwright worker (separate Node.js process),
+  // making __globalVars invisible across tests. Serial pins all tests to one worker.
+  // For suites WITHOUT global vars, parallel stays on (multi-browser speed benefit).
+  // NOTE: serial mode causes subsequent tests to skip if an earlier one fails — this is
+  // CORRECT behaviour for dependent tests (no point running MED-58 if MED-56 didn't create the data).
+  const _hasGlobalVarDep = scripts.some(s =>
+    (s.steps || []).some(step => step.storeScope === 'global' || step.valueMode === 'variable')
+  );
   lines.push(`test.describe('${suiteName.replace(/'/g, "\\'")}', () => {`);
+  if (_hasGlobalVarDep) {
+    lines.push(`  test.describe.configure({ mode: 'serial' }); // suite has global variable dependencies — must run on single worker in order`);
+  }
   lines.push(``);
 
   // ── Fast Mode: capture auth state once, reuse across all tests ───────────────

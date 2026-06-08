@@ -479,6 +479,10 @@ export function spawnRunWithSpec(record: RunRecord, specPath: string, headed?: b
   const args = ['playwright', 'test', '--reporter=list,json', `--output=${relOutputDir}`];
   if (retries > 0) args.push(`--retries=${retries}`);
   const selectedBrowsers = (browsers && browsers.length) ? browsers : ['chromium'];
+  // Single-browser runs have no benefit from parallel workers — tests share no cross-worker
+  // state and parallel execution breaks __globalVars sharing between test cases.
+  // Multi-browser runs benefit from parallelism (one worker per browser project).
+  if (selectedBrowsers.length === 1) args.push('--workers=1');
   selectedBrowsers.forEach(b => args.push(`--project=${b}`));
   args.push(relPath);
   const runHeadless = headed === false;
