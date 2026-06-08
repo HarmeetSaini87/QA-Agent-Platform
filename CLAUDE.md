@@ -270,6 +270,10 @@ Refer to `src/data/types.ts` for up-to-date TypeScript interfaces.
 13. **Locator Health tab is a LIVE FEATURE** — `panel-locator-health` tab exists in index.html, `locatorHealthLoad()` + `locatorHealthRender()` in modules.js, `GET /api/locator-health?projectId=` in server.ts. Never remove or break these. Data source: `data/healing-log.ndjson` + `Locator.healingStats`. Tab is project-scoped (PROJECT_SCOPED_TABS includes `'locator-health'`).
 14. **Flakiness Intelligence is a LIVE FEATURE** — `flakinessEngine.ts` is the pure scoring engine (NEVER add DB/HTTP calls to it). `data/quarantine.json` is the quarantine state store. `testId` on TestEvent is a stable SHA-256 hash — never key on display name. See rules below.
 15. **Token efficiency** — follow rules in `AGENTS.md` § Token Efficiency Rules.
+16. **Playwright worker + serial invariants (NEVER break these):**
+    - `run-spawner.ts` `spawnRunWithSpec()`: single-browser runs MUST pass `--workers=1`. Multi-browser (>1 project) runs auto-scale. Reason: multiple workers on a single browser have no benefit and break `__globalVars` sharing between test cases (each worker is a separate Node.js process with its own module scope).
+    - `codegenGenerator.ts` `generateCodegenSpec()`: when any script in the suite has `storeScope === 'global'` OR `valueMode === 'variable'`, the generated `test.describe()` block MUST include `test.describe.configure({ mode: 'serial' })` immediately inside it. Serial mode pins all tests to one worker so `__globalVars` is shared in memory across the sequence. Skipping on failure is CORRECT for dependent tests (if test A fails to create data, test B has nothing to read). Suites without global var deps stay parallel.
+    - **Root cause history**: `test.describe.serial` was added in commit `a20d169`, then mistakenly removed in commit `4ab5815` (Phase E refactor) with comment "caused subsequent tests to be skipped on first failure". The skip behaviour is intentional and correct for dependent suites. Removing it broke all global variable flows. Fixed in commit `8e2579b`.
 
 
 ## MCP Tools: code-review-graph
