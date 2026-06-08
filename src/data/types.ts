@@ -136,7 +136,8 @@ export interface Locator {
   id:             string;
   name:           string;           // human-readable alias e.g. "Login Button"
   selector:       string;           // actual CSS/XPath/id
-  selectorType:   'css' | 'xpath' | 'id' | 'name' | 'text' | 'testid' | 'role' | 'label' | 'placeholder' | 'nth' | 'last';
+  selectorType:   'css' | 'xpath' | 'id' | 'name' | 'text' | 'testid' | 'role' | 'label' | 'placeholder' | 'nth' | 'last'
+                | 'accessibility-id' | 'android-uiautomator' | 'class-chain' | 'resource-id' | 'predicate-string';
   pageModule:     string;           // e.g. "Mediation Config - Gateway Type"
   projectId:      string | null;    // scoped to project or global
   description:    string;
@@ -155,6 +156,10 @@ export interface Locator {
   nameSource?:       'auto' | 'user';      // 'auto' = recorder-generated, 'user' = human-renamed (immutable to recorder)
   updatedBy?:        string;               // last editor username — audit trail, foundation for future optimistic locking
   nlAliases?:        string[];              // SDET-defined NL nicknames for this locator
+  // Mobile app locator fields (additive — undefined for all existing web locators)
+  platform?:    'web' | 'android' | 'ios';
+  appPackage?:  string;
+  screenName?:  string;
 }
 
 export interface CommonFunction {

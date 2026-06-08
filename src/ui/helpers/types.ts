@@ -81,6 +81,12 @@ export interface RunRecord {
   scriptIds?: string[];
   healEvents?: HealEvent[];
   traceMode?: 'on' | 'retain-on-failure' | 'off' | 'on-first-retry';
+  // Mobile testing fields (additive — undefined for all existing runs)
+  platform?:       'mobile-web' | 'mobile-app';
+  device?:         string;
+  deviceOS?:       string;
+  mobileProvider?: 'local' | 'pcloudy' | 'lambdatest' | 'browserstack';
+  matrixRunId?:    string;
 }
 
 export interface DebugSession {
