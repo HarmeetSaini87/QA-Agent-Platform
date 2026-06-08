@@ -29,6 +29,7 @@ export class BrowserStackProvider implements MobileProvider {
     if (!cfg.browserstack?.username || !cfg.browserstack?.accessKeyEnc) {
       throw new Error('BrowserStack credentials not configured. Go to Settings → Mobile Integrations.');
     }
+    const _accessKey = decryptCredential(cfg.browserstack.accessKeyEnc!);
     throw new Error('BrowserStack Appium session not yet implemented. Coming in Phase 2.');
   }
 

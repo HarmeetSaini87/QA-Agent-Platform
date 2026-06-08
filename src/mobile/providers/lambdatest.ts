@@ -29,6 +29,7 @@ export class LambdaTestProvider implements MobileProvider {
     if (!cfg.lambdatest?.username || !cfg.lambdatest?.accessKeyEnc) {
       throw new Error('LambdaTest credentials not configured. Go to Settings → Mobile Integrations.');
     }
+    const _accessKey = decryptCredential(cfg.lambdatest.accessKeyEnc!);
     throw new Error('LambdaTest Appium session not yet implemented. Coming in Phase 2.');
   }
 
