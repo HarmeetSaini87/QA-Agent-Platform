@@ -81,7 +81,8 @@ export function scoreMobileCandidate(
   if (profile.testId && candidate.testId) {
     const profileId  = profile.testId.split('/').pop() ?? profile.testId;
     const candidateId = candidate.testId.split('/').pop() ?? candidate.testId;
-    if (profileId === candidateId) raw += WEIGHTS.testId;
+    // resource-id is a unique identifier; an exact match is sufficient on its own
+    if (profileId === candidateId) return 100;
   }
   if (profile.ariaLabel && candidate.ariaLabel && profile.ariaLabel === candidate.ariaLabel) raw += WEIGHTS.ariaLabel;
   if (profile.text && candidate.text) {
