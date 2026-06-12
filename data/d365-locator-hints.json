@@ -1,0 +1,44 @@
+[
+  {
+    "name": "D365 Save Button",
+    "primary": "[data-id='edit-form-save']",
+    "fallbacks": ["button[aria-label='Save']", "button[aria-label='Save (CTRL+S)']"],
+    "selectorType": "css",
+    "context": "ribbon"
+  },
+  {
+    "name": "D365 New Record Button",
+    "primary": "[data-id='form-action-toolbar'] button[aria-label='New']",
+    "fallbacks": ["button[aria-label='New']", "[data-id='commandBarWrapper'] button:has-text('New')"],
+    "selectorType": "css",
+    "context": "ribbon"
+  },
+  {
+    "name": "D365 Delete Button",
+    "primary": "[data-id='form-action-toolbar'] button[aria-label='Delete']",
+    "fallbacks": ["button[aria-label='Delete']"],
+    "selectorType": "css",
+    "context": "ribbon"
+  },
+  {
+    "name": "D365 Global Search Input",
+    "primary": "[data-id='search-text-box-container'] input",
+    "fallbacks": ["input[aria-label='Search']", "input[placeholder*='Search']"],
+    "selectorType": "css",
+    "context": "navigation"
+  },
+  {
+    "name": "D365 Lookup Dialog Select",
+    "primary": "[data-id='lookupDialogLookup_dialogSelectButton']",
+    "fallbacks": ["button[data-id*='dialogSelectButton']", "button:has-text('Select')"],
+    "selectorType": "css",
+    "context": "lookup"
+  },
+  {
+    "name": "D365 BPF Next Stage",
+    "primary": "[data-id='processControl-nextStageButton']",
+    "fallbacks": ["button[aria-label='Next Stage']", "[data-id*='nextStageButton']"],
+    "selectorType": "css",
+    "context": "bpf"
+  }
+]
