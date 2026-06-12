@@ -85,6 +85,7 @@ import { registerResilienceRoutes } from '../api-resilience/routes/resilience.ro
 import { registerGovautomationRoutes } from '../api-govautomation/routes/govautomation.routes';
 import { registerQaosRoutes } from '../api-qaos/routes/qaos.routes';
 import { registerMobileRoutes } from './routes/mobile.routes';
+import { registerD365Routes } from '../d365/d365-routes';
 
 dotenv.config();
 
@@ -235,6 +236,33 @@ app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   requireAuth(req, res, next);
 });
 
+// ── License expiry enforcement — global write-block ──────────────────────────
+// Reads license state directly from disk on every write request — bypasses
+// _cachedPayload so in-memory state can never mask an expired license.
+const LICENSE_BLOCKED_PREFIXES = [
+  '/api/scripts', '/api/suites', '/api/projects', '/api/locators',
+  '/api/functions', '/api/common-data', '/api/schedules',
+  '/api/visual-baselines', '/api/prescan', '/api/recorder/start',
+  '/api/mobile', '/api/api-collections', '/api/api-environments',
+];
+function isLicenseCurrentlyActive(): boolean {
+  try {
+    const loaded = loadStoredLicense();
+    if (!loaded) return false;
+    return new Date(loaded.payload.expiresAt) > new Date();
+  } catch { return false; }
+}
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (!['POST', 'PUT', 'PATCH'].includes(req.method)) { next(); return; }
+  const blocked = LICENSE_BLOCKED_PREFIXES.some(p => req.path.startsWith(p));
+  if (!blocked) { next(); return; }
+  if (!isLicenseCurrentlyActive()) {
+    res.status(403).json({ error: 'Your license has expired. Please renew or activate a new license to continue.' });
+    return;
+  }
+  next();
+});
+
 // ── Register all route groups ────────────────────────────────────────────────
 registerRunsRoutes(app);
 registerNlRoutes(app);
@@ -349,6 +377,9 @@ function migrateNameSources(): void {
   logger.info(`[locatorIdentity] Migration: ${toMigrate.length} locators updated — ${userCount} marked 'user', ${autoCount} marked 'auto'`);
 }
 
+// D365 Adapter — demo module, additive only
+registerD365Routes(app);
+
 // ── Server startup ────────────────────────────────────────────────────────────
 server.listen(PORT, '0.0.0.0', async () => {
   migrateNameSources();
@@ -392,7 +423,15 @@ server.listen(PORT, '0.0.0.0', async () => {
   ensureSystemRunnerKey();
 
   // Auto-Trial
-  if (!getLicensePayload()) {
+  // OLD: if (!getLicensePayload()) — getLicensePayload() returns null for both "no file" AND "expired",
+  // so every restart after expiry activated a fresh 14-day trial (reset bug).
+  // OLD v2: loadStoredLicense() also returns null when decrypt() throws (wrong machine key / corruption),
+  // which also triggered a fresh trial.
+  // FIX: use raw fs.existsSync on the license file path — only activate auto-trial when no file exists at all.
+  const _licFilePath = path.resolve('data', 'license.json');
+  const _licFileExists = fs.existsSync(_licFilePath);
+  logger.info(`[license] CWD=${process.cwd()} | license.json path=${_licFilePath} | exists=${_licFileExists}`);
+  if (!_licFileExists) {
     const trial = activateAutoTrial();
     const days = AUTO_TRIAL_DAYS;
     logger.info('═══════════════════════════════════════════════════════');
@@ -401,6 +440,11 @@ server.listen(PORT, '0.0.0.0', async () => {
     logger.info('[license] Features: recorder, debugger, scheduler, apiAccess (3 seats, 3 projects)');
     logger.info('[license] Go to Admin → License to activate your license key.');
     logger.info('═══════════════════════════════════════════════════════');
+  } else if (!getLicensePayload()) {
+    // File exists but expired or unreadable — lock, never re-activate trial
+    logger.warn('═══════════════════════════════════════════════════════');
+    logger.warn('[license] License EXPIRED — platform locked. Go to Admin → License to renew.');
+    logger.warn('═══════════════════════════════════════════════════════');
   } else if (isAutoTrial()) {
     const days = trialDaysRemaining();
     logger.warn(`[license] Trial license active — ${days} day(s) remaining. Activate a license key via Admin → License.`);
