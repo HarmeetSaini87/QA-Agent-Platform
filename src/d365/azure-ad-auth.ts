@@ -1,6 +1,6 @@
 // src/d365/azure-ad-auth.ts
 import { D365Config, D365TokenCache } from './contracts';
-import { decryptValue } from '../ui/helpers/encryption';
+import { decryptCredential } from '../mobile/mobile-crypto';
 
 // In-process token cache — keyed by clientId
 // Note: cache is process-scoped and lost on server restart; first request after restart pays the auth round-trip
@@ -12,7 +12,7 @@ export async function getD365AccessToken(config: D365Config): Promise<string> {
     return cached.accessToken;
   }
 
-  const clientSecret = decryptValue(config.clientSecretEnc);
+  const clientSecret = decryptCredential(config.clientSecretEnc);
   const tokenUrl = `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`;
 
   const params = new URLSearchParams({
