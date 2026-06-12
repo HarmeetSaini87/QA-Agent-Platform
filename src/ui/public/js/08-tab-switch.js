@@ -24,6 +24,7 @@ function onModuleTabSwitch(tab) {
   if (tab === 'analytics') analyticsLoad();
   if (tab === 'test-intelligence') tiOnTabActive();
   if (tab === 'mobile-testing') { if (typeof mtOnTabActive === 'function') mtOnTabActive(); }
+  if (tab === 'd365') { if (typeof d365Load === 'function') d365Load(); }
   if (tab === 'visual') vrLoad();
   if (tab === 'locator-health') locatorHealthLoad();
   if (tab === 'api-envs') apiEnvLoad();

@@ -276,6 +276,14 @@
           <span>Mobile Testing</span>
         </div>
 
+        <div class="nav-item" data-tab="d365">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="7" width="20" height="14" rx="2" ry="2"/>
+            <path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/>
+          </svg>
+          <span>D365 CRM</span>
+        </div>
+
         <div class="nav-section-label admin-only" id="admin-section-label">Admin</div>
         <div class="nav-item admin-only" data-tab="projects" id="nav-projects">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -2403,6 +2411,9 @@
 
         </div><!-- /panel-mobile-testing -->
 
+        <!-- ── Tab: D365 CRM ─────────────────────────────────────────────────── -->
+        <div id="panel-d365" class="panel" style="display:none"></div><!-- /panel-d365 -->
+
       </div><!-- /content -->
     </div><!-- /main -->
   </div><!-- /layout -->
@@ -3766,6 +3777,7 @@
             <label class="fm-label">Execution Mode</label>
             <select class="fm-input" id="api-col-mode" onchange="_apiColModeChanged(this.value)">
               <option value="auto">Auto (DAG — recommended)</option>
+              <option value="dag">DAG (explicit dependency graph)</option>
               <option value="sequential">Sequential (strict order, no concurrency)</option>
               <option value="parallel">Parallel (all at once, no chaining)</option>
             </select>
