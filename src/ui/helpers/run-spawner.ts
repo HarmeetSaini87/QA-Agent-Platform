@@ -22,6 +22,8 @@ import { runs } from './state';
 import { jiraDecryptToken } from './jira-helpers';
 import type { AppSettings } from '../../data/types';
 import { DEFAULT_NOTIFICATION_SETTINGS } from '../../data/types';
+import { listDbConnections } from '../../data/db-connection-store';
+import { dbDecryptPassword } from './db-crypto';
 
 export const PORT = config.ui.port;
 
@@ -466,6 +468,16 @@ export function attachDefectInfo<T extends RunRecord>(record: T): T {
   return record;
 }
 
+function dbEnvForProject(projectId: string): string {
+  return JSON.stringify(
+    listDbConnections(projectId).map(c => ({
+      ...c,
+      password: (c as any).passwordEnc ? dbDecryptPassword((c as any).passwordEnc) : '',
+      passwordEnc: undefined,  // strip encrypted field — plaintext in env only, never on disk
+    }))
+  );
+}
+
 export function spawnRunWithSpec(record: RunRecord, specPath: string, headed?: boolean, retries = 0, browsers: BrowserName[] = ['chromium'], traceMode: 'on' | 'retain-on-failure' | 'off' = 'on'): void {
   const { runId } = record;
   broadcast(runId, { type: 'run:start', runId, planId: record.planId, startedAt: record.startedAt });
@@ -493,6 +505,8 @@ export function spawnRunWithSpec(record: RunRecord, specPath: string, headed?: b
     cwd: path.resolve('.'),
     env: {
       ...process.env,
+      // OLD: env had no DB connections; spec process had no access to DB credentials
+      SCRIPTOR_DB_CONNECTIONS: record.projectId ? dbEnvForProject(record.projectId) : '[]',
       CI: '',
       HEADLESS: runHeadless ? 'true' : 'false',
       PW_OUTPUT_DIR: relOutputDir,

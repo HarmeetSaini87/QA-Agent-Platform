@@ -998,6 +998,37 @@
           }
         }
       ]
+    },
+    {
+      "name": "Database",
+      "keywords": [
+        {
+          "key": "DB QUERY",
+          "label": "Database Query",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "SELECT otp FROM otp_codes WHERE phone='{{var.phone}}' ORDER BY created_at DESC LIMIT 1",
+          "helpLabel": "Runs a query on a project DB connection; use the 📌 pin to save a value",
+          "tooltip": {
+            "what": "Executes a query against a DB connection configured in Project Settings. Pick the connection from the dropdown. SQL supports {{var.x}} tokens. For MongoDB, enter JSON: {\"collection\":\"users\",\"filter\":{\"email\":\"{{var.email}}\"}}.  Use 📌 Save As to store the first row's first column (or a named column) for later steps.",
+            "example": "Connection: staging-mysql · SQL: SELECT otp FROM otp_codes WHERE phone='{{var.phone}}' LIMIT 1 · 📌 Save As: otp",
+            "tip": "Then FILL the OTP field with {{var.otp}}."
+          }
+        },
+        {
+          "key": "DB ASSERT",
+          "label": "Database Assert",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "rowCount > 0   |   status == paid",
+          "helpLabel": "Runs a query and asserts on the result (rowCount or first-cell value)",
+          "tooltip": {
+            "what": "Runs the SQL on the chosen connection and asserts. Use 'rowCount <op> N' to assert on number of rows, or 'column <op> value' to assert on the first row's column. Operators: == != > < >= <=.",
+            "example": "Connection: staging-mysql · SQL: SELECT status FROM orders WHERE id={{var.orderId}} · Assert: status == paid",
+            "tip": "Pair a UI action with a DB ASSERT to verify the action persisted to the database."
+          }
+        }
+      ]
     }
   ],
   "locatorTypes": [
