@@ -395,6 +395,42 @@ function resolveVarTokens(raw: string): string {
   );
 }
 
+// ── DB codegen helpers ─────────────────────────────────────────────────────────
+
+function sqlTemplate(raw: string): string {
+  return raw
+    .replace(/\\/g, '\\\\')
+    .replace(/`/g, '\\`')
+    .replace(/\{\{var\.([A-Za-z0-9_]+)\}\}/g,
+      (_, n) => `\${__sessionVars['${n}'] ?? __globalVars['${n}'] ?? ''}`);
+}
+
+function resolveDbConnName(connId: string): string {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { getDbConnection } = require('../data/db-connection-store');
+    return getDbConnection(connId)?.name || connId;
+  } catch { return connId; }
+}
+
+function parseDbAssertion(s: string): { subject: string; op: string; expected: string } {
+  const m = (s || '').trim().match(/^(\w+)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
+  if (!m) return { subject: 'rowCount', op: '>', expected: '0' };
+  return { subject: m[1], op: m[2], expected: m[3].trim() };
+}
+
+function cmpMatcher(op: string, isStr = false): string {
+  switch (op) {
+    case '==': return isStr ? '.toBe' : '.toBe';
+    case '!=': return '.not.toBe';
+    case '>':  return '.toBeGreaterThan';
+    case '<':  return '.toBeLessThan';
+    case '>=': return '.toBeGreaterThanOrEqual';
+    case '<=': return '.toBeLessThanOrEqual';
+    default:   return '.toBe';
+  }
+}
+
 function valueExpr(step: ScriptStep, dataMap: Record<string, string> = {}, runIdx: number = 0): string {
   if (step.valueMode === 'testdata') {
     const rows = step.testData || [];
@@ -635,6 +671,47 @@ function _generateStepCode(
       lines2.push(`${i}  return await __r.text();`);
       lines2.push(`${i}})();`);
       if (varName) lines2.push(`${i}${store}['${varName}'] = __apiResp_${step.order}; // CALL API → ${varName}`);
+      return pfx + lines2.join('\n');
+    }
+
+    case 'DB QUERY': {
+      const connName = (step as any).dbConnId
+        ? resolveDbConnName((step as any).dbConnId)
+        : ((step as any).dbConn || '');
+      const sqlExpr = sqlTemplate(step.value || '');
+      const order = step.order;
+      const i = indent;
+      const pfx = comment ? comment + '\n' : '';
+      const lines2: string[] = [];
+      lines2.push(`${i}const __dbResp_${order} = await dbQuery('${connName}', \`${sqlExpr}\`);`);
+      const varName = (step.storeAs || '').trim();
+      if (varName) {
+        const store = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+        const col = ((step as any).storeColumn || '').trim();
+        const pick = col
+          ? `__dbResp_${order}?.[0]?.['${col}']`
+          : `(__dbResp_${order}?.[0] ? Object.values(__dbResp_${order}[0])[0] : undefined)`;
+        lines2.push(`${i}${store}['${varName}'] = String(${pick} ?? ''); // DB QUERY → ${varName}`);
+      }
+      return pfx + lines2.join('\n');
+    }
+
+    case 'DB ASSERT': {
+      const connName = (step as any).dbConnId
+        ? resolveDbConnName((step as any).dbConnId)
+        : ((step as any).dbConn || '');
+      const sqlExpr = sqlTemplate(step.value || '');
+      const order = step.order;
+      const i = indent;
+      const pfx = comment ? comment + '\n' : '';
+      const a = parseDbAssertion((step as any).dbAssert || step.description || '');
+      const lines2: string[] = [];
+      lines2.push(`${i}const __dbA_${order} = await dbQuery('${connName}', \`${sqlExpr}\`);`);
+      if (a.subject === 'rowCount') {
+        lines2.push(`${i}expect(__dbA_${order}.length)${cmpMatcher(a.op)}(${Number(a.expected)});`);
+      } else {
+        lines2.push(`${i}expect(String(__dbA_${order}?.[0]?.['${a.subject}'] ?? ''))${cmpMatcher(a.op, true)}('${a.expected}');`);
+      }
       return pfx + lines2.join('\n');
     }
 
@@ -1734,6 +1811,10 @@ export function generateCodegenSpec(input: CodegenInput): string {
           overlayHandlers = [] } = input;
   // Build Common Data map once for this run (project + environment)
   const dataMap = buildDataMap(project.id, environment?.name);
+  // Determine if any step in this suite uses DB keywords — drives import + afterAll teardown
+  const usesDb = scripts.some(s =>
+    (s.steps || []).some((st: any) => st.keyword === 'DB QUERY' || st.keyword === 'DB ASSERT')
+  );
   const outputDir = path.resolve('tests', 'codegen');
   fs.mkdirSync(outputDir, { recursive: true });
 
@@ -1755,6 +1836,10 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(``);
   lines.push(`import { test, expect } from '@playwright/test';`);
   lines.push(`import * as _fs from 'fs';`);
+  // DB import: relative path from tests/codegen/ to src/runtime/dbClient
+  if (usesDb) {
+    lines.push(`import { dbQuery, closeAllDb } from '../../src/runtime/dbClient';`);
+  }
   lines.push(``);
   lines.push(`// Visual diff screenshot directory (unique per run)`);
   lines.push(`const __SS_DIR = 'test-results/${runId}';`);
@@ -2104,6 +2189,14 @@ export function generateCodegenSpec(input: CodegenInput): string {
       const code = generateStepCode(ps, project, environment, allFunctions, dataMap, '    ');
       if (code) lines.push(code);
     }
+    lines.push(`  });`);
+    lines.push(``);
+  }
+
+  // ── DB pool teardown afterAll ──────────────────────────────────────────────────
+  if (usesDb) {
+    lines.push(`  test.afterAll(async () => {`);
+    lines.push(`    await closeAllDb();`);
     lines.push(`  });`);
     lines.push(``);
   }
