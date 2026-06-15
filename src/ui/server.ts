@@ -86,6 +86,7 @@ import { registerGovautomationRoutes } from '../api-govautomation/routes/govauto
 import { registerQaosRoutes } from '../api-qaos/routes/qaos.routes';
 import { registerMobileRoutes } from './routes/mobile.routes';
 import { registerD365Routes } from '../d365/d365-routes';
+import { registerDbConnectionRoutes } from './routes/db-connections.routes';
 
 dotenv.config();
 
@@ -379,6 +380,9 @@ function migrateNameSources(): void {
 
 // D365 Adapter — demo module, additive only
 registerD365Routes(app);
+
+// Database Connections CRUD + ping
+registerDbConnectionRoutes(app);
 
 // ── Server startup ────────────────────────────────────────────────────────────
 server.listen(PORT, '0.0.0.0', async () => {
