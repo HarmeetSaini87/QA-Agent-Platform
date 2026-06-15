@@ -47,6 +47,23 @@ export interface ProjectCredential {
   value: string;
 }
 
+export type DbEngine = 'mysql' | 'postgresql' | 'mssql' | 'mongodb';
+
+export interface DbConnection {
+  id: string;
+  projectId: string;
+  name: string;            // unique-per-project label, e.g. "staging-mysql"
+  type: DbEngine;
+  host: string;
+  port: number;
+  database: string;        // for mongodb this is the db name
+  username: string;
+  passwordEnc: string;     // GCM envelope; never returned to the client
+  allowWrites: boolean;    // false => DB QUERY rejects non-SELECT/non-find
+  createdAt: string;
+  createdBy?: string;
+}
+
 // ── Visual Regression Testing config ─────────────────────────────────────────
 export interface VrtConfig {
   // Pixelmatch tolerance params (project-level defaults; step can override)
@@ -734,6 +751,8 @@ export interface ApiStepResult {
   stepName: string;
   status: 'passed' | 'failed' | 'skipped' | 'error' | 'degraded';
   request: ApiRequest;
+  /** Fully resolved request — all {{tokens}} substituted with runtime values. Present from run onwards. */
+  resolvedRequest?: { url: string; headers: Record<string, string>; body?: unknown };
   response?: ApiResponseSnapshot;
   assertionResults: ApiAssertionResult[];
   extractedVariables: Record<string, string>;
