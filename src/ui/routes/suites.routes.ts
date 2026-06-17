@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { readAll, writeAll, findById, upsert, remove, SCRIPTS, SUITES, PROJECTS, FUNCTIONS } from '../../data/store';
 import type { TestScript, TestSuite, CommonFunction, BrowserName, Project } from '../../data/types';
 import type { RunRecord } from '../helpers/types';
-import { requireAuth, requireAuthOrApiKey, requireEditor, sanitizeInput } from '../../auth/middleware';
+import { requireAuth, requireAuthOrApiKey, requireEditor, requireLicenseActive, sanitizeInput } from '../../auth/middleware';
 import { logAudit } from '../../auth/audit';
 import { logger } from '../../utils/logger';
 import { config } from '../../framework/config';
@@ -36,7 +36,7 @@ export function registerSuitesRoutes(app: express.Application): void {
     res.json(enriched);
   });
 
-  app.post('/api/suites', requireEditor, (req: Request, res: Response) => {
+  app.post('/api/suites', requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const body = req.body as Partial<TestSuite>;
     if (!body.projectId || !body.name) { res.status(400).json({ error: 'projectId and name required' }); return; }
     const now = new Date().toISOString();
@@ -60,7 +60,7 @@ export function registerSuitesRoutes(app: express.Application): void {
     res.json({ success: true, id: suite.id });
   });
 
-  app.put('/api/suites/:id', requireEditor, (req: Request, res: Response) => {
+  app.put('/api/suites/:id', requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const suite = findById<TestSuite>(SUITES, req.params.id);
     if (!suite) { res.status(404).json({ error: 'Not found' }); return; }
     const body = req.body as Partial<TestSuite>;
@@ -101,7 +101,7 @@ export function registerSuitesRoutes(app: express.Application): void {
     res.json({ success: true });
   });
 
-  app.post('/api/suites/:id/run', requireAuthOrApiKey, requireEditor, async (req: Request, res: Response) => {
+  app.post('/api/suites/:id/run', requireAuthOrApiKey, requireEditor, requireLicenseActive, async (req: Request, res: Response) => {
     const suite = findById<TestSuite>(SUITES, req.params.id);
     if (!suite) { res.status(404).json({ error: 'Not found' }); return; }
 

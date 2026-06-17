@@ -61,12 +61,21 @@ function resolveDynamic(type: string, format?: string): string {
 // Syntax: {{$dynamic:type}} or {{$dynamic:type:format}}
 const DYNAMIC_RE = /^\$dynamic:([^:]+)(?::(.+))?$/;
 
+// Plain dynamic token prefixes — {{faker_uuid}}, {{timestamp}}, {{random_string:8}}, etc.
+const PLAIN_DYNAMIC_RE = /^(faker_uuid|faker_name|faker_email|uuid|timestamp|random_int|random_string|env)(?::(.+))?$/;
+
 export function substituteVars(template: string, context: VariableContext): string {
   return template.replace(VAR_RE, (_, a, b) => {
     const key = (a ?? b) as string;
+    // {{$dynamic:type:format}} syntax
     const dynMatch = DYNAMIC_RE.exec(key);
     if (dynMatch) return resolveDynamic(dynMatch[1], dynMatch[2]);
-    return Object.prototype.hasOwnProperty.call(context, key) ? context[key] : `{{${key}}}`;
+    // Named variable in context
+    if (Object.prototype.hasOwnProperty.call(context, key)) return context[key];
+    // {{faker_uuid}}, {{timestamp}}, {{random_string:8}}, {{random_int:1:100}}, {{env:VAR}} etc.
+    const plainMatch = PLAIN_DYNAMIC_RE.exec(key);
+    if (plainMatch) return resolveDynamic(plainMatch[1], plainMatch[2]);
+    return `{{${key}}}`;
   });
 }
 

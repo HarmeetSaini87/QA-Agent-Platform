@@ -1,0 +1,12 @@
+{
+  "id": "935ee3a9-f9cc-498a-b6da-662253749943",
+  "projectId": "b9034b6b-0583-4dc8-9009-a8c03d317827",
+  "pageKey": "qa.bmchealth.in/front-desk/voucher/finance-voucher",
+  "pageName": "qa.bmchealth.in/front-desk/voucher/finance-voucher",
+  "locatorIds": [
+    "a48bb077-77c4-4527-8e88-e5bee5842f27",
+    "ef9475e2-5558-4372-87cd-befb6469c910"
+  ],
+  "capturedAt": "2026-06-13T11:33:22.232Z",
+  "capturedFrom": "recorder"
+}

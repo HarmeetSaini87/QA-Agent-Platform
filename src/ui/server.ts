@@ -313,6 +313,7 @@ registerResilienceRoutes(app);
 registerGovautomationRoutes(app);
 registerQaosRoutes(app);
 registerMobileRoutes(app);
+registerDbConnectionRoutes(app);
 
 // ── SPA fallback (requires auth) — MUST be after all API routes ──────────────
 app.get('*', requireAuth, (_req: Request, res: Response) => {
@@ -381,8 +382,7 @@ function migrateNameSources(): void {
 // D365 Adapter — demo module, additive only
 registerD365Routes(app);
 
-// Database Connections CRUD + ping
-registerDbConnectionRoutes(app);
+// (registerDbConnectionRoutes moved above SPA fallback — see line ~315)
 
 // ── Server startup ────────────────────────────────────────────────────────────
 server.listen(PORT, '0.0.0.0', async () => {

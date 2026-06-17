@@ -368,17 +368,21 @@ async function projDelete(id, name) {
 }
 
 function projTabSwitch(tab) {
-  ['details', 'environments', 'components', 'vrt'].forEach(t => {
-    document.getElementById(`proj-tab-panel-${t}`).style.display = t === tab ? '' : 'none';
-    document.getElementById(`proj-tab-${t}`).classList.toggle('proj-tab-active', t === tab);
+  ['details', 'environments', 'components', 'vrt', 'db-connections'].forEach(t => {
+    document.getElementById(`proj-tab-panel-${t}`)?.style && (document.getElementById(`proj-tab-panel-${t}`).style.display = t === tab ? '' : 'none');
+    document.getElementById(`proj-tab-${t}`)?.classList.toggle('proj-tab-active', t === tab);
   });
   if (tab === 'components') {
     const pid = editingProjectId;
     if (pid) compLoad(pid);
   }
-  // Hide Save button on Components tab — components are saved individually
+  if (tab === 'db-connections') {
+    const pid = editingProjectId;
+    if (pid && typeof dbcLoadForProject === 'function') dbcLoadForProject(pid);
+  }
+  // Hide Save button on Components and DB Connections tabs — saved individually
   const saveBtn = document.getElementById('proj-save-btn');
-  if (saveBtn) saveBtn.style.display = tab === 'components' ? 'none' : '';
+  if (saveBtn) saveBtn.style.display = (tab === 'components' || tab === 'db-connections') ? 'none' : '';
 }
 
 async function compLoad(projectId) {

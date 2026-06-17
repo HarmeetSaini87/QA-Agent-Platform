@@ -463,6 +463,27 @@ function dialogHandlerCode(step: ScriptStep | undefined, indent: string): string
   return null;
 }
 
+// ── Browser-requirement detection ─────────────────────────────────────────────
+// Keywords that execute entirely in Node.js — never touch the Playwright `page`.
+// Used to decide whether a script needs the auto-navigate block / page fixture work
+// at all (e.g. a script made up of only DB QUERY / DB ASSERT steps).
+const BACKEND_ONLY_KW = new Set(['DB QUERY', 'DB ASSERT', 'CALL API', 'SET VARIABLE', 'LOG', 'DATE TOKEN', 'WAIT']);
+
+function scriptNeedsBrowser(steps: Array<{ keyword?: string | null; value?: string | null }>, allFunctions: CommonFunction[], _seen = new Set<string>()): boolean {
+  return steps.some(step => {
+    const kw = (step.keyword || '').toUpperCase().trim();
+    if (kw === 'CALL FUNCTION') {
+      const fnName = step.value || '';
+      if (_seen.has(fnName)) return true; // cyclic ref guard — fail safe to "needs browser"
+      const fn = allFunctions.find(f => f.name === fnName);
+      if (!fn) return true; // unknown function — fail safe to "needs browser"
+      _seen.add(fnName);
+      return scriptNeedsBrowser(fn.steps || [], allFunctions, _seen);
+    }
+    return !BACKEND_ONLY_KW.has(kw);
+  });
+}
+
 // ── Auto navigation — injected at the top of every test() block ──────────────
 // URL is always sourced from the environment selected on the suite (never from steps)
 
@@ -682,17 +703,22 @@ function _generateStepCode(
       const order = step.order;
       const i = indent;
       const pfx = comment ? comment + '\n' : '';
-      const lines2: string[] = [];
-      lines2.push(`${i}const __dbResp_${order} = await dbQuery('${connName}', \`${sqlExpr}\`);`);
       const varName = (step.storeAs || '').trim();
+      const store = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+      const col = ((step as any).storeColumn || '').trim();
+      const pick = col
+        ? `__dbResp_${order}?.[0]?.['${col}']`
+        : `(__dbResp_${order}?.[0] ? Object.values(__dbResp_${order}[0])[0] : undefined)`;
+      const sqlLabel = sqlExpr.replace(/`/g, "'").slice(0, 80).replace(/'/g, "\\'");
+      const lines2: string[] = [];
+      lines2.push(`${i}const __t_db_${order} = Date.now();`);
+      lines2.push(`${i}await test.step('DB QUERY — ${connName}: ${sqlLabel}', async () => {`);
+      lines2.push(`${i}  const __dbResp_${order} = await dbQuery('${connName}', \`${sqlExpr}\`);`);
       if (varName) {
-        const store = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
-        const col = ((step as any).storeColumn || '').trim();
-        const pick = col
-          ? `__dbResp_${order}?.[0]?.['${col}']`
-          : `(__dbResp_${order}?.[0] ? Object.values(__dbResp_${order}[0])[0] : undefined)`;
-        lines2.push(`${i}${store}['${varName}'] = String(${pick} ?? ''); // DB QUERY → ${varName}`);
+        lines2.push(`${i}  ${store}['${varName}'] = String(${pick} ?? ''); // DB QUERY → ${varName}`);
       }
+      lines2.push(`${i}  await __dbLog({ stepOrder: ${order}, keyword: 'DB QUERY', connName: '${connName}', sql: \`${sqlExpr}\`, rowCount: __dbResp_${order}.length, resultPreview: JSON.stringify(__dbResp_${order}[0] || null).slice(0, 300)${varName ? `, storedAs: '${varName}', storedValue: ${store}['${varName}']` : ''}, status: 'pass', durationMs: Date.now() - __t_db_${order} });`);
+      lines2.push(`${i}});`);
       return pfx + lines2.join('\n');
     }
 
@@ -705,13 +731,32 @@ function _generateStepCode(
       const i = indent;
       const pfx = comment ? comment + '\n' : '';
       const a = parseDbAssertion((step as any).dbAssert || step.description || '');
+      const assertExprStr = `${a.subject} ${a.op} ${a.expected}`;
+      const sqlLabel = sqlExpr.replace(/`/g, "'").slice(0, 80).replace(/'/g, "\\'");
       const lines2: string[] = [];
-      lines2.push(`${i}const __dbA_${order} = await dbQuery('${connName}', \`${sqlExpr}\`);`);
+      lines2.push(`${i}const __t_db_${order} = Date.now();`);
+      lines2.push(`${i}await test.step('DB ASSERT — ${connName}: ${sqlLabel}', async () => {`);
+      lines2.push(`${i}  const __dbA_${order} = await dbQuery('${connName}', \`${sqlExpr}\`);`);
       if (a.subject === 'rowCount') {
-        lines2.push(`${i}expect(__dbA_${order}.length)${cmpMatcher(a.op)}(${Number(a.expected)});`);
+        lines2.push(`${i}  const __dbActual_${order} = String(__dbA_${order}.length);`);
+        lines2.push(`${i}  try {`);
+        lines2.push(`${i}    expect(__dbA_${order}.length)${cmpMatcher(a.op)}(${Number(a.expected)});`);
+        lines2.push(`${i}    await __dbLog({ stepOrder: ${order}, keyword: 'DB ASSERT', connName: '${connName}', sql: \`${sqlExpr}\`, rowCount: __dbA_${order}.length, resultPreview: JSON.stringify(__dbA_${order}[0] || null).slice(0, 300), assertExpr: '${assertExprStr}', assertActual: __dbActual_${order}, status: 'pass', durationMs: Date.now() - __t_db_${order} });`);
+        lines2.push(`${i}  } catch (__dbErr_${order}) {`);
+        lines2.push(`${i}    await __dbLog({ stepOrder: ${order}, keyword: 'DB ASSERT', connName: '${connName}', sql: \`${sqlExpr}\`, rowCount: __dbA_${order}.length, resultPreview: JSON.stringify(__dbA_${order}[0] || null).slice(0, 300), assertExpr: '${assertExprStr}', assertActual: __dbActual_${order}, status: 'fail', error: String(__dbErr_${order}), durationMs: Date.now() - __t_db_${order} });`);
+        lines2.push(`${i}    throw __dbErr_${order};`);
+        lines2.push(`${i}  }`);
       } else {
-        lines2.push(`${i}expect(String(__dbA_${order}?.[0]?.['${a.subject}'] ?? ''))${cmpMatcher(a.op, true)}('${a.expected}');`);
+        lines2.push(`${i}  const __dbActual_${order} = String(__dbA_${order}?.[0]?.['${a.subject}'] ?? '');`);
+        lines2.push(`${i}  try {`);
+        lines2.push(`${i}    expect(__dbActual_${order})${cmpMatcher(a.op, true)}('${a.expected}');`);
+        lines2.push(`${i}    await __dbLog({ stepOrder: ${order}, keyword: 'DB ASSERT', connName: '${connName}', sql: \`${sqlExpr}\`, rowCount: __dbA_${order}.length, resultPreview: JSON.stringify(__dbA_${order}[0] || null).slice(0, 300), assertExpr: '${assertExprStr}', assertActual: __dbActual_${order}, status: 'pass', durationMs: Date.now() - __t_db_${order} });`);
+        lines2.push(`${i}  } catch (__dbErr_${order}) {`);
+        lines2.push(`${i}    await __dbLog({ stepOrder: ${order}, keyword: 'DB ASSERT', connName: '${connName}', sql: \`${sqlExpr}\`, rowCount: __dbA_${order}.length, resultPreview: JSON.stringify(__dbA_${order}[0] || null).slice(0, 300), assertExpr: '${assertExprStr}', assertActual: __dbActual_${order}, status: 'fail', error: String(__dbErr_${order}), durationMs: Date.now() - __t_db_${order} });`);
+        lines2.push(`${i}    throw __dbErr_${order};`);
+        lines2.push(`${i}  }`);
       }
+      lines2.push(`${i}});`);
       return pfx + lines2.join('\n');
     }
 
@@ -1783,7 +1828,14 @@ function storeAsLine(step: ScriptStep, locExpr: string | null, indent: string, v
 function maybeScreenshot(step: ScriptStep, indent: string, runIdx: number = 0): string {
   if (!step.screenshot) return '';
   const suffix = runIdx > 0 ? `-r${runIdx + 1}` : '';
-  return `${indent}await page.screenshot({ path: 'screenshots/step-${step.order}-${step.keyword.toLowerCase()}${suffix}.png' });`;
+  const attachName = `step-${step.order}-${step.keyword.toLowerCase()}${suffix}`;
+  // Use test.info().attach() so the screenshot lands in the test output dir
+  // and appears in the Playwright JSON report attachments — run-spawner then
+  // links it to the step record for display in execution-report.html.
+  return [
+    `${indent}{ const __ssB = await page.screenshot({ type: 'png' });`,
+    `${indent}  await test.info().attach('${attachName}', { body: __ssB, contentType: 'image/png' }); }`,
+  ].join('\n');
 }
 
 // ── Build full .spec.ts for a suite ───────────────────────────────────────────
@@ -1839,6 +1891,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
   // DB import: relative path from tests/codegen/ to src/runtime/dbClient
   if (usesDb) {
     lines.push(`import { dbQuery, closeAllDb } from '../../src/runtime/dbClient';`);
+    lines.push(`import { makeDbStepLogger } from '../../src/runtime/dbStepLogger';`);
   }
   lines.push(``);
   lines.push(`// Visual diff screenshot directory (unique per run)`);
@@ -1847,6 +1900,10 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(``);
   lines.push(`// Global Variable Store — shared across all scripts in this suite run`);
   lines.push(`const __globalVars: Record<string, string> = {};`);
+  if (usesDb) {
+    lines.push(`// DB step logger — writes sidecar db-steps-<runId>.json for the execution report`);
+    lines.push(`const __dbLog = makeDbStepLogger(process.env.SCRIPTOR_RUN_ID || '${runId}');`);
+  }
   lines.push(``);
   lines.push(`// Test index counter — used for QA_TEST_ID logging (global across all browsers)`);
   lines.push(`let __testIdx = -1;`);
@@ -2246,6 +2303,9 @@ export function generateCodegenSpec(input: CodegenInput): string {
     const sortedSteps = script.steps.slice().sort((a, b) => a.order - b.order);
     // Prefix title with tcId so execution report can extract and display it
     const testName    = (script.tcId ? `[${script.tcId}] ` : '') + script.title.replace(/'/g, "\\'");
+    // DB-only / backend-only scripts (e.g. only DB QUERY / DB ASSERT) must not be
+    // forced through the auto-navigate block — there is no "Step 0" browser page yet.
+    const scriptNeedsBrowserFlag = scriptNeedsBrowser(sortedSteps, allFunctions);
 
     // Determine number of parameterized runs from testdata steps
     // Each step with valueMode='testdata' contributes rows — use max row count
@@ -2274,7 +2334,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
     for (let runIdx = 0; runIdx < numRuns; runIdx++) {
       const testIdx  = scripts.indexOf(script) * numRuns + runIdx;
       const runLabel = numRuns > 1 ? ` [row ${runIdx + 1}]` : '';
-      const isFastMode = fastMode && fastModeSteps.length > 0;
+      const isFastMode = fastMode && fastModeSteps.length > 0 && scriptNeedsBrowserFlag;
       // Compute stable testId for this test (suiteId + full test title, browser-agnostic)
       const fullTestTitle = `${testName}${runLabel}`;
       const testId = makeTestId(suiteId, fullTestTitle);
@@ -2331,8 +2391,14 @@ export function generateCodegenSpec(input: CodegenInput): string {
         lines.push(``);
       }
 
-      // Auto-inject navigation — URL from suite environment, never from steps
-      lines.push(generateNavBlock(environment, project, '    '));
+      // Auto-inject navigation — URL from suite environment, never from steps.
+      // Skipped for backend-only scripts (e.g. DB QUERY / DB ASSERT only) — there is
+      // no browser page to navigate, and forcing a goto would be a pointless/failing step.
+      if (scriptNeedsBrowserFlag) {
+        lines.push(generateNavBlock(environment, project, '    '));
+      } else {
+        lines.push(`    // Backend-only script — no browser-dependent steps, auto-navigate skipped`);
+      }
       lines.push('');
 
       // Keywords that don't need visual diff wrapping
@@ -2361,7 +2427,8 @@ export function generateCodegenSpec(input: CodegenInput): string {
         if (__activeFrameCtx && !isFrameSwitch) {
           (step as any).frameContext = __activeFrameCtx;
         }
-        const needsDiff = !NO_DIFF_KW.has(kw);
+        // Backend-only scripts never need screenshot-diff/self-heal wrapping — no page, no locators.
+        const needsDiff = scriptNeedsBrowserFlag && !NO_DIFF_KW.has(kw);
 
         // Skip dialog steps — they are injected before the PRECEDING step via look-ahead
         if (kw === 'ACCEPT DIALOG' || kw === 'DISMISS DIALOG') continue;

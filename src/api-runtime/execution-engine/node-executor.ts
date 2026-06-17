@@ -52,6 +52,31 @@ export async function executeNode(
     if (Object.keys(mutations).length) ctx = { ...context, ...mutations };
   }
 
+  // Pre-request variable setters (BL-GTM-008) — evaluated before URL/header/body substitution
+  // setTo modes: literal | collectionVar | envVar | generate | expression
+  const preVars = (step as any).preVars as Array<{ name?: string; setTo?: string; value?: string }> | undefined;
+  if (preVars?.length) {
+    const preCtx: VariableContext = {};
+    for (const pv of preVars) {
+      if (!pv.name) continue;
+      const mode = pv.setTo ?? 'literal';
+      const raw = pv.value ?? '';
+      if (mode === 'literal') {
+        preCtx[pv.name] = raw;
+      } else if (mode === 'collectionVar' || mode === 'envVar') {
+        // Resolve {{varName}} reference against current context
+        preCtx[pv.name] = substituteVars(raw, ctx);
+      } else if (mode === 'generate') {
+        // raw is already a {{token}} like {{faker_uuid}} — resolve it
+        preCtx[pv.name] = substituteVars(raw, ctx);
+      } else if (mode === 'expression') {
+        // Template expression — supports {{var}} + literal text, e.g. "Bearer {{authToken}}"
+        preCtx[pv.name] = substituteVars(raw, ctx);
+      }
+    }
+    ctx = { ...ctx, ...preCtx };
+  }
+
   // URL + header + query param + body substitution
   const rawUrl = substituteVars(step.request.url, ctx);
   const url = rawUrl.startsWith('http://') || rawUrl.startsWith('https://')
@@ -72,7 +97,9 @@ export async function executeNode(
   Object.assign(headers, authHeaders);
 
   const queryParams: Record<string, string> = {};
-  const rawParams = step.request.queryParams ?? [];
+  // OLD: const rawParams = step.request.queryParams ?? [];
+  // BL-GTM-009: UI stores params under 'params' field; fall back so both field names work
+  const rawParams = (step.request as any).queryParams ?? (step.request as any).params ?? [];
   if (Array.isArray(rawParams)) {
     for (const p of rawParams as { key?: string; value?: string; enabled?: boolean }[]) {
       if (p.enabled !== false && p.key) queryParams[p.key] = substituteVars(p.value ?? '', ctx);
@@ -159,6 +186,7 @@ export async function executeNode(
     stepId: step.id, stepName: step.name,
     status: stepStatus,
     request: step.request,
+    resolvedRequest: { url, headers, ...(bodyData !== undefined && bodyData !== null ? { body: bodyData } : {}) },
     response,
     assertionResults,
     extractedVariables,

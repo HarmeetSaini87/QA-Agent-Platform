@@ -1,0 +1,11 @@
+{
+  "id": "76e9929b-722f-4a73-a9e4-d45b13052df2",
+  "projectId": "6bda8ba4-fa6f-44a7-b729-79eda6965552",
+  "pageKey": "opensource-demo.orangehrmlive.com/web/index.php/recruitment/addCandidate/:id",
+  "pageName": "opensource-demo.orangehrmlive.com/web/index.php/recruitment/addCandidate/:id",
+  "locatorIds": [
+    "0be0292f-ad5a-4805-9c49-fe891bc42846"
+  ],
+  "capturedAt": "2026-06-08T08:32:31.366Z",
+  "capturedFrom": "recorder"
+}

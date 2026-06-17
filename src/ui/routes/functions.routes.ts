@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { readAll, upsert, findById, remove, FUNCTIONS } from '../../data/store';
 import type { CommonFunction } from '../../data/types';
-import { requireEditor, sanitizeInput } from '../../auth/middleware';
+import { requireEditor, requireLicenseActive, sanitizeInput } from '../../auth/middleware';
 
 export function registerFunctionsRoutes(app: express.Application): void {
   app.get('/api/functions', (req: Request, res: Response) => {
@@ -11,7 +11,7 @@ export function registerFunctionsRoutes(app: express.Application): void {
     if (projectId) { res.json(all.filter(f => f.projectId === projectId)); } else { res.json(all); }
   });
 
-  app.post('/api/functions', requireEditor, (req: Request, res: Response) => {
+  app.post('/api/functions', requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const { name, identifier, description, steps, projectId } = req.body as any;
     if (!name) { res.status(400).json({ error: 'Function name is required' }); return; }
     if (!identifier) { res.status(400).json({ error: 'Identifier is required' }); return; }
@@ -23,7 +23,7 @@ export function registerFunctionsRoutes(app: express.Application): void {
     upsert(FUNCTIONS, fn); res.json({ success: true, id: fn.id });
   });
 
-  app.put('/api/functions/:id', requireEditor, (req: Request, res: Response) => {
+  app.put('/api/functions/:id', requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const fn = findById<CommonFunction>(FUNCTIONS, req.params.id);
     if (!fn) { res.status(404).json({ error: 'Not found' }); return; }
     const { name, identifier, description, steps, projectId } = req.body as any;

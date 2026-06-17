@@ -6,7 +6,7 @@ import cron from 'node-cron';
 import { readAll, writeAll, upsert, findById, remove, SCRIPTS, SUITES, PROJECTS, FUNCTIONS, SCHEDULES } from '../../data/store';
 import type { TestScript, TestSuite, CommonFunction, Project, ScheduledRun } from '../../data/types';
 import type { RunRecord } from '../helpers/types';
-import { requireAuth, requireEditor } from '../../auth/middleware';
+import { requireAuth, requireEditor, requireLicenseActive } from '../../auth/middleware';
 import { requireFeature } from '../helpers/middleware';
 import { logAudit } from '../../auth/audit';
 import { logger } from '../../utils/logger';
@@ -110,7 +110,7 @@ export function registerSchedulesRoutes(app: express.Application): void {
     res.json(all);
   });
 
-  app.post('/api/schedules', requireAuth, requireEditor, requireFeature('scheduler'), (req: Request, res: Response) => {
+  app.post('/api/schedules', requireAuth, requireEditor, requireLicenseActive, requireFeature('scheduler'), (req: Request, res: Response) => {
     const { suiteId, environmentId, cronExpression, label } = req.body as Partial<ScheduledRun>;
     if (!suiteId || !environmentId || !cronExpression || !label) {
       res.status(400).json({ error: 'suiteId, environmentId, cronExpression and label are required' }); return;
@@ -133,7 +133,7 @@ export function registerSchedulesRoutes(app: express.Application): void {
     res.json(schedule);
   });
 
-  app.put('/api/schedules/:id', requireAuth, requireEditor, (req: Request, res: Response) => {
+  app.put('/api/schedules/:id', requireAuth, requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const all = readAll<ScheduledRun>(SCHEDULES);
     const idx = all.findIndex(s => s.id === req.params.id);
     if (idx < 0) { res.status(404).json({ error: 'Schedule not found' }); return; }

@@ -34,14 +34,9 @@ async function recorderStart() {
     return;
   }
 
-  // Pick environment — if only one, use it directly; otherwise prompt
-  let env = null;
-  if (project.environments.length === 1) {
-    env = project.environments[0];
-  } else {
-    env = await _recorderPickEnv(project.environments);
-    if (!env) return; // user cancelled
-  }
+  // OLD: multi-env modal removed — env selection lives in the Recorder Extension popup only
+  // Use first env for autUrl if available; extension overrides with its own selection
+  const env = project.environments[0] || null;
 
   // Calculate step order offset — new steps will be appended after existing ones
   const existingRows = document.querySelectorAll('#se-steps-container .script-step-row');

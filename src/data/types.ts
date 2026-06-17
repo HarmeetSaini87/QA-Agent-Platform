@@ -47,13 +47,14 @@ export interface ProjectCredential {
   value: string;
 }
 
+// Known built-in adapters. Registry accepts any string so custom adapters can be added without touching this file.
 export type DbEngine = 'mysql' | 'postgresql' | 'mssql' | 'mongodb';
 
 export interface DbConnection {
   id: string;
   projectId: string;
   name: string;            // unique-per-project label, e.g. "staging-mysql"
-  type: DbEngine;
+  type: string;            // DbEngine for built-ins; open string for registered custom adapters
   host: string;
   port: number;
   database: string;        // for mongodb this is the db name

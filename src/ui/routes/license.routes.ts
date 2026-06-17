@@ -59,24 +59,10 @@ export function registerLicenseRoutes(app: express.Application, sessionStore: an
       return;
     }
 
-    const { key } = req.body as { key?: string };
-    if (!key) { res.status(400).json({ error: 'key is required' }); return; }
-    const payload = await validateLicenseKey(key.trim());
-    if (!payload) { res.status(400).json({ error: 'Invalid license key — check the key and try again' }); return; }
-    if (new Date(payload.expiresAt) < new Date()) { res.status(400).json({ error: 'License key has expired' }); return; }
-
-    if (payload.tier === 'team' || payload.tier === 'enterprise') {
-      res.status(400).json({
-        error: 'Team and Enterprise licenses require a .lic file from your vendor — HMAC key activation is not supported for these tiers.',
-        upgrade: 'lic_required',
-      });
-      return;
-    }
-
-    storeLicense(key.trim(), payload);
-    refreshLicenseCache(payload);
-    logAudit({ userId: req.session.userId ?? null, username: req.session.username ?? null, action: 'LICENSE_ACTIVATED', resourceType: 'license', resourceId: null, details: `tier=${payload.tier} org=${payload.orgId}`, ip: req.ip ?? null });
-    res.json({ success: true, tier: payload.tier, orgName: payload.orgName, expiresAt: payload.expiresAt });
+    // OLD: HMAC key activation path removed — all tiers now require RSA-signed .lic file.
+    // Reason: HMAC secret was embedded in source (shipped to customers), allowing key forgery.
+    // All licenses are now issued as .lic files signed with vendor RSA private key.
+    res.status(400).json({ error: 'License key activation is no longer supported. Please upload a .lic file provided by your vendor.' });
   });
 
   app.delete('/api/admin/license', requireAuth, requireAdmin, (req: Request, res: Response) => {

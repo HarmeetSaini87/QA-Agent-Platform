@@ -5,8 +5,14 @@
   "pageName": "qa.bmchealth.in/dashboard",
   "locatorIds": [
     "acb23cc8-4dd0-427d-b4e7-5db5868329dc",
-    "f49cc12e-4ada-474f-acd7-05b4ef5a627d"
+    "f49cc12e-4ada-474f-acd7-05b4ef5a627d",
+    "94e78479-31e5-492a-ac32-3f6c1fe6bad0",
+    "16bc9cc5-9d9d-475b-a9f8-394fa974b4f0",
+    "93d6e0cb-275b-4b80-86be-b97735cc0cb6",
+    "a64a8d8b-5a00-45da-8af6-1d0d3dce4a67",
+    "b21762e8-43d1-46d7-ae07-4c7f19fe885a",
+    "ab6b0191-2c00-4617-a685-5c10f662a0c9"
   ],
-  "capturedAt": "2026-05-14T09:38:01.582Z",
+  "capturedAt": "2026-06-16T10:27:09.717Z",
   "capturedFrom": "recorder"
 }

@@ -2227,38 +2227,24 @@
               <!-- Activation form (shown when no license) -->
               <div id="lic-activate-block">
                 <div style="font-size:.82rem;color:var(--text-muted);margin-bottom:14px">
-                  <strong style="color:var(--text-secondary)">Starter</strong> — activate with a license key
-                  &nbsp;|&nbsp;
-                  <strong style="color:var(--text-secondary)">Team / Enterprise</strong> — upload the <code>.lic</code>
-                  file from your vendor
+                  All licenses are issued as <code>.lic</code> files. Send your <strong>Machine ID</strong> above to
+                  your vendor to receive your license file.
                 </div>
 
-                <div class="field">
-                  <label>Starter License Key</label>
-                  <input id="lic-key-input" placeholder="QAP-STR-MYORG-202612-003-001-XXXX"
-                    style="font-family:monospace;letter-spacing:1px" />
-                  <span style="font-size:0.78rem;color:var(--text-muted)">Starter tier only — Team/Enterprise require a
-                    .lic file</span>
-                </div>
-                <button class="btn btn-primary" style="margin-top:8px" onclick="licenseActivate()">Activate Starter
-                  Key</button>
-
-                <div style="margin:20px 0 10px;border-top:1px solid rgba(255,255,255,.07);padding-top:16px">
-                  <div style="font-size:.82rem;font-weight:600;color:var(--text-secondary);margin-bottom:8px">Team /
-                    Enterprise — Upload .lic File</div>
-                  <div style="font-size:.78rem;color:var(--text-muted);margin-bottom:10px">Request your
-                    <code>.lic</code> file from your vendor by sending them your Machine ID above.</div>
-                  <div class="field-row" style="gap:10px">
-                    <input type="file" id="lic-file-input" accept=".lic" style="display:none"
-                      onchange="licenseActivateFile()" />
-                    <button class="btn btn-outline btn-sm"
-                      onclick="document.getElementById('lic-file-input').click()">Upload .lic File</button>
-                  </div>
+                <div style="font-size:.82rem;font-weight:600;color:var(--text-secondary);margin-bottom:8px">Upload
+                  License File</div>
+                <div style="font-size:.78rem;color:var(--text-muted);margin-bottom:10px">Request your
+                  <code>.lic</code> file from your vendor by sending them your Machine ID above.</div>
+                <div class="field-row" style="gap:10px">
+                  <input type="file" id="lic-file-input" accept=".lic" style="display:none"
+                    onchange="licenseActivateFile()" />
+                  <button class="btn btn-primary"
+                    onclick="document.getElementById('lic-file-input').click()">Upload .lic File</button>
                 </div>
 
                 <div style="margin:16px 0 0;font-size:.76rem;color:var(--text-muted)">
                   &#128310; Trial / Evaluation — contact <a href="mailto:sales@qa-agent.io"
-                    style="color:#60a5fa">sales@qa-agent.io</a> for a 30-day EVAL key.
+                    style="color:#60a5fa">sales@qa-agent.io</a> for a 30-day EVAL license.
                 </div>
               </div>
             </div>
@@ -2412,7 +2398,7 @@
         </div><!-- /panel-mobile-testing -->
 
         <!-- ── Tab: D365 CRM ─────────────────────────────────────────────────── -->
-        <div id="panel-d365" class="panel" style="display:none"></div><!-- /panel-d365 -->
+        <div id="panel-d365" class="panel"></div><!-- /panel-d365 -->
 
       </div><!-- /content -->
     </div><!-- /main -->
@@ -2681,6 +2667,7 @@
             onclick="projTabSwitch('environments')">Environments</button>
           <button id="proj-tab-components" class="proj-tab" onclick="projTabSwitch('components')">Components</button>
           <button id="proj-tab-vrt" class="proj-tab" onclick="projTabSwitch('vrt')">Visual Regression</button>
+          <button id="proj-tab-db-connections" class="proj-tab" onclick="projTabSwitch('db-connections')">DB Connections</button>
         </div>
 
         <!-- Tab: Details -->
@@ -2808,6 +2795,16 @@
               Component</button>
           </div>
           <div id="proj-comp-list"></div>
+        </div>
+
+        <!-- Tab: DB Connections -->
+        <div id="proj-tab-panel-db-connections" style="display:none">
+          <div style="display:flex;align-items:center;margin-bottom:8px">
+            <span style="font-size:13px;font-weight:700;color:var(--neutral-700)">DB Connections</span>
+            <button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="dbcOpenModal()">+ Add Connection</button>
+          </div>
+          <div style="font-size:12px;color:var(--neutral-400);margin-bottom:10px">Configure database connections for this project. These are available when using DB QUERY and DB ASSERT keywords in test scripts.</div>
+          <div id="dbc-list"></div>
         </div>
       </div>
       <div class="modal-footer">
@@ -3540,6 +3537,62 @@
         </button>
       </div>
 
+    </div>
+  </div>
+
+  <!-- ── Modal: DB Connection ─────────────────────────────────────────────── -->
+  <div class="modal-backdrop" id="dbc-modal" style="display:none;z-index:1100" onclick="if(event.target===this)dbcCloseModal()">
+    <div class="modal" style="max-width:520px;width:95%">
+      <div class="modal-header">
+        <h3 id="dbc-modal-title">New DB Connection</h3>
+        <button class="modal-close" onclick="dbcCloseModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="dbc-modal-alert"></div>
+        <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="field" style="grid-column:1/-1">
+            <label>Name <span style="color:var(--danger)">*</span></label>
+            <input class="fm-input" id="dbc-name" placeholder="e.g. QA MySQL" />
+          </div>
+          <div class="field">
+            <label>Engine <span style="color:var(--danger)">*</span></label>
+            <select class="fm-select" id="dbc-type" onchange="dbcTypeChanged(this)">
+              <option value="mysql">MySQL</option>
+              <option value="postgresql">PostgreSQL</option>
+              <option value="mssql">MS SQL Server</option>
+              <option value="mongodb">MongoDB</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Port <span style="color:var(--danger)">*</span></label>
+            <input class="fm-input" id="dbc-port" type="number" placeholder="3306" />
+          </div>
+          <div class="field" style="grid-column:1/-1">
+            <label>Host <span style="color:var(--danger)">*</span></label>
+            <input class="fm-input" id="dbc-host" placeholder="e.g. localhost or db.example.com" />
+          </div>
+          <div class="field" style="grid-column:1/-1">
+            <label>Database / Schema <span style="color:var(--danger)">*</span></label>
+            <input class="fm-input" id="dbc-database" placeholder="e.g. qa_db" />
+          </div>
+          <div class="field">
+            <label>Username <span style="color:var(--danger)">*</span></label>
+            <input class="fm-input" id="dbc-username" placeholder="e.g. qa_user" />
+          </div>
+          <div class="field">
+            <label>Password</label>
+            <input class="fm-input" id="dbc-password" type="password" placeholder="Enter password" autocomplete="new-password" />
+          </div>
+          <div class="field" style="grid-column:1/-1;display:flex;align-items:center;gap:8px">
+            <input type="checkbox" id="dbc-allow-writes" />
+            <label for="dbc-allow-writes" style="margin:0;cursor:pointer">Allow write operations (INSERT/UPDATE/DELETE)</label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="dbcCloseModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="dbcSave()">Save Connection</button>
+      </div>
     </div>
   </div>
 

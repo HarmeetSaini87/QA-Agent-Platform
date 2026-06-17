@@ -315,25 +315,8 @@ function _renderLicensePanel(data, machine, audit, sessions) {
   }
 }
 
-async function licenseActivate() {
-  const key = (document.getElementById('lic-key-input').value || '').trim();
-  const alert = document.getElementById('license-alert');
-  if (!key) { alert.innerHTML = '<div class="alert alert-error">Enter a license key</div>'; return; }
-  alert.innerHTML = '<div class="alert alert-info">Activating…</div>';
-  const res = await fetch('/api/admin/license/activate', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    alert.innerHTML = `<div class="alert alert-error">${escHtml(data.error)}</div>`;
-    return;
-  }
-  alert.innerHTML = `<div class="alert alert-success">License activated — ${data.tier.toUpperCase()} tier for ${_escHtml(data.orgName)}</div>`;
-  document.getElementById('lic-key-input').value = '';
-  licenseLoad();
-  licenseCheckBanner();
-}
+// OLD: licenseActivate() — HMAC key activation removed. All tiers now use .lic file upload.
+// async function licenseActivate() { ... }
 
 async function licenseActivateFile() {
   const fileInput = document.getElementById('lic-file-input');

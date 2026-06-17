@@ -1,0 +1,13 @@
+{
+  "id": "18b9634f-9230-4a6b-bd86-ab13b51369f7",
+  "projectId": "6bda8ba4-fa6f-44a7-b729-79eda6965552",
+  "pageKey": "opensource-demo.orangehrmlive.com/web/index.php/auth/login",
+  "pageName": "opensource-demo.orangehrmlive.com/web/index.php/auth/login",
+  "locatorIds": [
+    "15745bcb-02d1-4305-8111-2583559118c7",
+    "ff62d416-b8f7-44c2-9d7f-1fe3d5ae3861",
+    "962f6516-40b0-4e0a-85de-d573ff6be432"
+  ],
+  "capturedAt": "2026-06-08T08:52:35.270Z",
+  "capturedFrom": "recorder"
+}

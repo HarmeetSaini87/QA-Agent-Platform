@@ -667,7 +667,8 @@ async function vrApprove(id) {
       body: JSON.stringify({ approvedBy: currentUser?.username || 'ui' })
     });
     const d = await res.json();
-    if (d.ok) { await vrLoad(); }
+    // OLD: if (d.ok) — backend returns { success: true }, not { ok: true }
+    if (d.success) { await vrLoad(); }
     else alert('Approve failed: ' + (d.error || 'unknown'));
   } catch (e) { alert('Approve failed: ' + e.message); }
 }

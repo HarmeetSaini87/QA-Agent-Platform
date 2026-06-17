@@ -42,6 +42,8 @@ const MANIFEST = [
   '35-api-performance.js',
   '32-test-intelligence.js',
   '33-mobile-testing.js',
+  '34-d365.js',
+  '36-db-connections.js',
 ];
 
 function build() {

@@ -2,9 +2,16 @@ import express, { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { readAll, writeAll, findById, upsert, remove, SCRIPTS, PROJECTS, LOCATORS, SUITES } from '../../data/store';
 import type { TestScript, ScriptStep, Locator, Project } from '../../data/types';
-import { requireAuth, requireEditor, sanitizeInput } from '../../auth/middleware';
+import { requireAuth, requireEditor, requireLicenseActive, sanitizeInput } from '../../auth/middleware';
 import { logAudit } from '../../auth/audit';
 import { fingerprintProfile, inferNameSource, isUserDefined } from '../../utils/locatorIdentity';
+import { getLicensePayload, isAutoTrial } from '../../utils/licenseManager';
+
+function isLicenseExpired(): boolean {
+  const p = getLicensePayload();
+  if (!p) return false; // no license = auto-trial, expiry checked via trialDaysRemaining separately
+  return new Date(p.expiresAt) < new Date();
+}
 
 function finaliseDraftLocators(steps: ScriptStep[], projectId: string): ScriptStep[] {
   const allLocs = readAll<Locator>(LOCATORS);
@@ -73,7 +80,9 @@ export function registerScriptsRoutes(app: express.Application): void {
     res.json(s);
   });
 
-  app.post('/api/scripts', requireEditor, (req: Request, res: Response) => {
+  app.post('/api/scripts', requireEditor, requireLicenseActive, (req: Request, res: Response) => {
+    // OLD: no expiry check — expired trial users could still create scripts
+    if (isLicenseExpired()) { res.status(403).json({ error: 'Your license has expired. Renew or activate a new license to create scripts.' }); return; }
     const body = req.body as Partial<TestScript> & { recorderToken?: string };
     if (!body.projectId || !body.title) { res.status(400).json({ error: 'projectId and title required' }); return; }
 
@@ -106,7 +115,7 @@ export function registerScriptsRoutes(app: express.Application): void {
     res.json({ success: true, id: script.id, tcId });
   });
 
-  app.put('/api/scripts/:id', requireEditor, (req: Request, res: Response) => {
+  app.put('/api/scripts/:id', requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const script = findById<TestScript>(SCRIPTS, req.params.id);
     if (!script) { res.status(404).json({ error: 'Not found' }); return; }
     const body = req.body as Partial<TestScript> & { recorderToken?: string };
@@ -168,7 +177,9 @@ export function registerScriptsRoutes(app: express.Application): void {
     res.json({ updated, count: updated.length });
   });
 
-  app.post('/api/scripts/:id/clone', requireAuth, requireEditor, (req: Request, res: Response) => {
+  app.post('/api/scripts/:id/clone', requireAuth, requireEditor, requireLicenseActive, (req: Request, res: Response) => {
+    // OLD: no expiry check on clone
+    if (isLicenseExpired()) { res.status(403).json({ error: 'Your license has expired. Renew or activate a new license to clone scripts.' }); return; }
     try {
       const scripts = readAll<TestScript>(SCRIPTS);
       const source = scripts.find(s => s.id === req.params.id) ?? null;
@@ -203,7 +214,7 @@ export function registerScriptsRoutes(app: express.Application): void {
     }
   });
 
-  app.post('/api/scripts/bulk-suite', requireAuth, requireEditor, (req: Request, res: Response) => {
+  app.post('/api/scripts/bulk-suite', requireAuth, requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const { ids, suiteId } = req.body as { ids?: string[]; suiteId?: string };
     if (!Array.isArray(ids) || ids.length === 0) { res.status(400).json({ error: 'ids array required' }); return; }
     if (!suiteId) { res.status(400).json({ error: 'suiteId required' }); return; }

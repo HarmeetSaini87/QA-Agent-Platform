@@ -1149,6 +1149,67 @@ function buildDetailPanel(t, i, status, traceMode, runId) {
       </div>`);
   }
 
+  // ── DB Steps (DB QUERY / DB ASSERT steps with SQL + result) ──
+  if (t.dbSteps && t.dbSteps.length) {
+    const dbRowsHtml = t.dbSteps.map(ds => {
+      const isPassed = ds.status === 'pass';
+      const kwBg  = ds.keyword === 'DB QUERY' ? '#e0f2fe' : '#ede9fe';
+      const kwClr = ds.keyword === 'DB QUERY' ? '#0369a1' : '#5b21b6';
+      const statusHtml = isPassed
+        ? `<span style="background:#dcfce7;color:#166534;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;">✓ Pass</span>`
+        : `<span style="background:#fee2e2;color:#b91c1c;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;">✗ Fail</span>`;
+      const resultHtml = ds.keyword === 'DB QUERY'
+        ? `<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;font-size:11px">
+             <span style="color:var(--g500)">Rows returned: <strong style="color:var(--dark)">${esc(String(ds.rowCount))}</strong></span>
+             ${ds.resultPreview && ds.resultPreview !== 'null' ? `<span style="color:var(--g500)">First row: <code style="background:var(--g100);padding:1px 5px;border-radius:3px;font-size:10.5px;color:var(--g700)">${esc(ds.resultPreview)}</code></span>` : ''}
+             ${ds.storedAs ? `<span style="color:var(--g500)">Stored as: <code style="background:#dcfce7;color:#166534;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:600">{{var.${esc(ds.storedAs)}}}</code> = <strong style="color:var(--dark)">${esc(ds.storedValue || '(empty)')}</strong></span>` : ''}
+           </div>`
+        : `<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;font-size:11px">
+             <span style="color:var(--g500)">Rows returned: <strong style="color:var(--dark)">${esc(String(ds.rowCount))}</strong></span>
+             ${ds.assertExpr ? `<span style="color:var(--g500)">Assertion: <code style="background:var(--g100);padding:1px 5px;border-radius:3px;font-size:10.5px">${esc(ds.assertExpr)}</code></span>` : ''}
+             ${ds.assertActual !== undefined ? `<span style="color:var(--g500)">Actual: <strong style="color:${isPassed ? '#166534' : '#b91c1c'}">${esc(String(ds.assertActual))}</strong></span>` : ''}
+             ${ds.error && !isPassed ? `<span style="color:#b91c1c;font-style:italic">${esc(ds.error.slice(0, 200))}</span>` : ''}
+           </div>`;
+      return `<tr style="border-bottom:1px solid var(--g100)">
+        <td style="padding:10px 12px;text-align:center;color:var(--g500);font-size:12px;width:50px">${esc(String(ds.stepOrder))}</td>
+        <td style="padding:10px 12px;width:110px">
+          <span style="font-size:11px;font-weight:700;background:${kwBg};color:${kwClr};padding:2px 8px;border-radius:4px;white-space:nowrap">${esc(ds.keyword)}</span>
+        </td>
+        <td style="padding:10px 12px">
+          <code style="font-family:monospace;font-size:11.5px;color:var(--primary-dk);display:block;white-space:pre-wrap;word-break:break-all">${esc(ds.sql)}</code>
+          <div style="font-size:11px;color:var(--g500);margin-top:3px">Connection: <strong style="color:var(--dark)">${esc(ds.connName || '—')}</strong></div>
+          ${resultHtml}
+        </td>
+        <td style="padding:10px 12px;text-align:center;width:80px">${statusHtml}</td>
+        <td style="padding:10px 12px;text-align:right;width:80px;font-family:monospace;font-size:11px;color:var(--g500)">${esc(String(ds.durationMs))}ms</td>
+      </tr>`;
+    }).join('');
+    sections.push(`
+      <div class="det-section">
+        <div class="det-header" onclick="toggleDetSection(this)" style="background:#f0f9ff">
+          <span class="det-arrow">&#9660;</span>
+          <span style="color:#0369a1">&#128451; Database Steps</span>
+          <span style="margin-left:auto;font-size:11px;font-weight:400;color:#0369a1">${t.dbSteps.length} step${t.dbSteps.length !== 1 ? 's' : ''}</span>
+        </div>
+        <div class="det-body" style="padding:0">
+          <div style="overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:13px">
+              <thead>
+                <tr style="background:#f0f9ff">
+                  <th style="padding:8px 12px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#0369a1;border-bottom:1px solid #bae6fd;width:50px">#</th>
+                  <th style="padding:8px 12px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#0369a1;border-bottom:1px solid #bae6fd;width:110px">Keyword</th>
+                  <th style="padding:8px 12px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#0369a1;border-bottom:1px solid #bae6fd">SQL / Details</th>
+                  <th style="padding:8px 12px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#0369a1;border-bottom:1px solid #bae6fd;width:80px">Result</th>
+                  <th style="padding:8px 12px;text-align:right;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#0369a1;border-bottom:1px solid #bae6fd;width:80px">Time</th>
+                </tr>
+              </thead>
+              <tbody>${dbRowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>`);
+  }
+
   // ── Visual diff strip — one panel group per ASSERT VISUAL step ──
   const visualResults = Array.isArray(t.visualResults) ? t.visualResults : [];
   if (visualResults.length > 0) {

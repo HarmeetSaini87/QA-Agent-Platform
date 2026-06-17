@@ -6,6 +6,7 @@ import { Request, Response, NextFunction } from 'express';
 import * as crypto from 'crypto';
 import { Role, ApiKey } from '../data/types';
 import { readAll, writeAll, APIKEYS } from '../data/store';
+import { getLicensePayload, loadStoredLicense } from '../utils/licenseManager';
 
 // Augment Express session type
 declare module 'express-session' {
@@ -60,6 +61,15 @@ export function requireEditor(req: Request, res: Response, next: NextFunction): 
   if (req.session.role === 'viewer') {
     res.status(403).json({ error: 'Forbidden — your account is View Only. Contact an admin to request editor access.' });
     return;
+  }
+  // Block write operations when license is expired
+  // Uses loadStoredLicense (reads raw file) to distinguish expired vs no-license
+  if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
+    const stored = loadStoredLicense();
+    if (stored && new Date(stored.payload.expiresAt) < new Date()) {
+      res.status(403).json({ error: 'Your license has expired. Please renew or activate a new license to continue.' });
+      return;
+    }
   }
   next();
 }
@@ -150,5 +160,17 @@ export function requireBrowserOrigin(req: Request, res: Response, next: NextFunc
     return;
   }
 
+  next();
+}
+
+/** Require that the current license (auto-trial or keyed) has not expired.
+ *  Apply to all create/edit routes — read-only and delete routes are not blocked. */
+export function requireLicenseActive(_req: Request, res: Response, next: NextFunction): void {
+  const p = getLicensePayload();
+  if (!p) { res.status(403).json({ error: 'No active license. Activate a license to continue.' }); return; }
+  if (new Date(p.expiresAt) < new Date()) {
+    res.status(403).json({ error: 'Your license has expired. Please renew or activate a new license.' });
+    return;
+  }
   next();
 }

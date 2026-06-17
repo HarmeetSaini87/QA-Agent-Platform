@@ -2,7 +2,7 @@
 // D365 CRM Adapter — Demo Module
 
 window.d365Load = async function () {
-  const section = document.getElementById('section-d365');
+  const section = document.getElementById('panel-d365');
   if (!section) return;
   section.innerHTML = `
     <div class="page-header">

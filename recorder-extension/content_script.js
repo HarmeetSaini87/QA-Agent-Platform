@@ -328,6 +328,11 @@
     /^\d+$/,
     /^[a-z]+-\d{4,}$/i,
     /^__/,
+    // PrimeNG auto-increment component id (e.g. pn_id_249, pn_id_249_0) — counter resets/shifts
+    // every page load depending on how many PrimeNG components mounted before it; confirmed live
+    // on qa.bmchealth.in Gender dropdown: same option rendered pn_id_1180_1 in one session and
+    // pn_id_249_0 in another. 2026-06-16 BM-03 RCA.
+    /^pn_id_\d+(_\d+)?$/i,
   ];
 
   function isDynamicId(id) {
@@ -341,6 +346,11 @@
     'button', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
     'tab', 'checkbox', 'radio', 'switch', 'option', 'treeitem',
     'gridcell', 'columnheader', 'rowheader',
+    // 'combobox' was missing — PrimeNG p-dropdown triggers expose role="combobox" but were
+    // never guaranteed to be captured by isActionableClick(), so recordings could skip the
+    // "open dropdown" click and jump straight to the option click (BM-04 Title/Gender RCA,
+    // 2026-06-16): the option click then times out because the panel was never opened.
+    'combobox',
   ]);
 
   // Container tags — never themselves actionable unless they have interaction signals
@@ -712,6 +722,9 @@
   //   5. placeholder                       — stable form hint text
   //   6. for attribute on label            — label[for="X"] pattern
   //   7. Stable attribute CSS              — type+value, href, title, aria-controls
+  //   7b. Scoped class CSS                 — nav-style a/button, stable class + ancestor class
+  //                                           (avoids unreliable role:link on JS-driven anchors;
+  //                                           see 2026-06-16 OPD Work RCA)
   //   8. Role + accessible name            — semantic fallback (text can change)
   //   9. Associated label text             — text-based fallback
   //  10. Row-anchored XPath               — table cells
@@ -837,6 +850,36 @@
       if (countMatches(css, r) === 1) return { sel: css, type: 'css' };
     }
 
+    // 7b. Scoped class CSS for nav-style anchors/buttons with no other stable attribute.
+    // WHY: elements like sidebar menu items (href="javascript:void(0)") have no testid/id/
+    // name/aria-label/href-value, so they used to fall straight to step 8 (role:link/role:button).
+    // role:link is unreliable for these — confirmed live on qa.bmchealth.in: the "OPD Work"
+    // sidebar anchor's Chromium-computed accessible role is "generic", not "link", even though
+    // the tag is <a>. The page also renders a SECOND hidden flattened nav tree with its own
+    // "OPD Work" entry, so an unscoped role/text locator can collide with it. Scoping to the
+    // nearest ancestor's stable class (e.g. .sidebar-menu-wrapper) avoids that collision.
+    // Narrow on purpose: only a/button tags that already failed steps 1-7, so unrelated
+    // elements (inputs, divs with testid, etc.) are completely unaffected.
+    if (tag === 'a' || tag === 'button') {
+      const stableElClasses = Array.from(el.classList).filter(c =>
+        c && !/\d{3,}|active|selected|hover|focus|open|show|hide|ng-star-inserted|p-ripple|p-element/.test(c));
+      const navText = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
+      if (stableElClasses.length && navText && navText.length >= 2 && navText.length <= 60) {
+        let ancestor = el.parentElement;
+        let climb = 0;
+        while (ancestor && ancestor !== document.body && climb < 4) {
+          const ancClasses = Array.from(ancestor.classList).filter(c =>
+            c && !/\d{3,}|active|selected|hover|focus|open|show|hide/.test(c));
+          if (ancClasses.length) {
+            const scopedSel = `.${ancClasses[0]} ${tag}.${stableElClasses[0]}:has-text("${navText}")`;
+            return { sel: scopedSel, type: 'css' };
+          }
+          ancestor = ancestor.parentElement;
+          climb++;
+        }
+      }
+    }
+
     // 8. Role + accessible name — semantic fallback (only when no stable CSS found)
     const elRole = el.getAttribute('role') || (
       tag === 'button' ? 'button' : tag === 'a' ? 'link' : tag === 'select' ? 'combobox' : null
@@ -956,6 +999,28 @@
     }
     const tid = el.getAttribute('data-testid');
     if (tid) tryAdd(`[data-testid="${tid}"]`, 'testid', 95);
+    // Mirrors bestSelector() step 7b — same scoped-class CSS candidate, offered here as a
+    // fallback alternative (confidence 83) so role:link/role:button isn't the only fallback
+    // for nav-style anchors with no testid/id/name/aria-label.
+    {
+      const stableElClasses = Array.from(el.classList).filter(c =>
+        c && !/\d{3,}|active|selected|hover|focus|open|show|hide|ng-star-inserted|p-ripple|p-element/.test(c));
+      const navText = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
+      if ((tag === 'a' || tag === 'button') && stableElClasses.length && navText && navText.length >= 2 && navText.length <= 60) {
+        let ancestor = el.parentElement;
+        let climb = 0;
+        while (ancestor && ancestor !== document.body && climb < 4) {
+          const ancClasses = Array.from(ancestor.classList).filter(c =>
+            c && !/\d{3,}|active|selected|hover|focus|open|show|hide/.test(c));
+          if (ancClasses.length) {
+            tryAdd(`.${ancClasses[0]} ${tag}.${stableElClasses[0]}:has-text("${navText}")`, 'css', 83);
+            break;
+          }
+          ancestor = ancestor.parentElement;
+          climb++;
+        }
+      }
+    }
     const elRole = el.getAttribute('role') ||
       (tag === 'button' ? 'button' : tag === 'a' ? 'link' : tag === 'select' ? 'combobox' : null);
     if (elRole) {

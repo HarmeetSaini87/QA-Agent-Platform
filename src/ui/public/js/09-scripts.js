@@ -9,6 +9,23 @@ let _locTypeOptsHtml = '';  // locator type options (same for both)
 // Locators that failed to sync on last save — shown as step-level badges on re-open
 let _syncFailedLocators = new Set();
 
+// DB connections cache — loaded once per project, re-used across steps
+let _seDbConns = [];
+async function _seDbConnsLoad(projectId) {
+  if (!projectId) { _seDbConns = []; return; }
+  try {
+    const res = await fetch(`/api/db-connections?projectId=${encodeURIComponent(projectId)}`);
+    if (res.ok) _seDbConns = await res.json();
+  } catch { _seDbConns = []; }
+}
+function _populateDbConnSelect(row) {
+  const sel = row.querySelector('.se-db-conn-select');
+  if (!sel) return;
+  const saved = sel.dataset.savedConn || '';
+  sel.innerHTML = '<option value="">— select DB connection —</option>' +
+    _seDbConns.map(c => `<option value="${escHtml(c.id)}"${c.id === saved ? ' selected' : ''}>${escHtml(c.name)} (${escHtml(c.type)})</option>`).join('');
+}
+
 function _buildKwCaches() {
   if (_kwOptionsScriptHtml) return; // already built
   _kwOptionsScriptHtml = scriptKeywords.categories.map(cat => {
@@ -77,6 +94,7 @@ async function scriptLoad() {
   allScripts = await res.json();
   scriptRender();
   await seLoadComponents();
+  _seDbConnsLoad(currentProjectId);
 }
 
 function scriptRender() {
@@ -931,6 +949,28 @@ function scriptAddStep(step = {}, insertBeforeRow = null, _skipReorder = false) 
         </div>
       </div>
     </div>
+      <!-- DB QUERY / DB ASSERT special fields -->
+      <div class="se-db-fields" style="display:none">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+          <div class="field" style="margin:0;flex:1;min-width:180px">
+            <label style="font-size:11px">DB Connection</label>
+            <select class="fm-select se-db-conn-select" style="font-size:12px" data-saved-conn="${escHtml(step.dbConnId || '')}">
+              <option value="">— select DB connection —</option>
+            </select>
+          </div>
+          <div class="field se-db-col-wrap" style="margin:0;width:150px">
+            <label style="font-size:11px">Column (optional)</label>
+            <input class="fm-input se-db-col" style="font-size:12px;font-family:monospace"
+                   placeholder="e.g. otp" value="${escHtml(step.storeColumn || '')}"
+                   title="Column name to extract from first row. Leave blank to store full JSON result." />
+          </div>
+          <div class="field se-db-assert-wrap" style="margin:0;flex:1;min-width:200px">
+            <label style="font-size:11px">Assertion <span style="font-weight:400;color:var(--g400)">(e.g. rowCount &gt; 0 or status == paid)</span></label>
+            <input class="fm-input se-db-assert" style="font-size:12px;font-family:monospace"
+                   placeholder="rowCount > 0" value="${escHtml(step.dbAssert || '')}" />
+          </div>
+        </div>
+      </div>
     <div class="step-row-bottom">
       <input class="fm-input se-step-desc" style="flex:1;font-size:12px" placeholder="Step description (optional)"
              value="${escHtml(step.description ?? '')}" />
@@ -1215,6 +1255,26 @@ function scriptStepKwChange(sel) {
   if (fnPicker) {
     fnPicker.style.display = isFnCall ? '' : 'none';
     if (isFnCall) _populateFnSelect(row);
+  }
+
+  // DB QUERY / DB ASSERT: show DB fields panel
+  const isDbQuery = kwKey === 'DB QUERY';
+  const isDbAssert = kwKey === 'DB ASSERT';
+  const isDb = isDbQuery || isDbAssert;
+  const dbFields = row.querySelector('.se-db-fields');
+  if (dbFields) {
+    dbFields.style.display = isDb ? '' : 'none';
+    if (isDb) {
+      // Show/hide column field (only relevant for DB QUERY)
+      const colWrap = dbFields.querySelector('.se-db-col-wrap');
+      if (colWrap) colWrap.style.display = isDbQuery ? '' : 'none';
+      // Show/hide assert field (only relevant for DB ASSERT)
+      const assertWrap = dbFields.querySelector('.se-db-assert-wrap');
+      if (assertWrap) assertWrap.style.display = isDbAssert ? '' : 'none';
+      _populateDbConnSelect(row);
+      // Also hide the standard value panel — SQL goes in the value (static) field above
+      row.querySelector('.se-step-value').style.display = '';
+    }
   }
 
   // Help label + tooltip
@@ -2077,6 +2137,9 @@ function scriptStepClone(btn) {
     storeScope: badge?.dataset.storeAs ? (badge.dataset.storeScope || 'session') : undefined,
     storeSource: row.querySelector('.se-setvar-source')?.value || undefined,
     storeAttrName: row.querySelector('.se-setvar-attr')?.value?.trim() || undefined,
+    dbConnId: (kw === 'DB QUERY' || kw === 'DB ASSERT') ? (row.querySelector('.se-db-conn-select')?.value || undefined) : undefined,
+    storeColumn: kw === 'DB QUERY' ? (row.querySelector('.se-db-col')?.value?.trim() || undefined) : undefined,
+    dbAssert: kw === 'DB ASSERT' ? (row.querySelector('.se-db-assert')?.value?.trim() || undefined) : undefined,
   };
   scriptAddStep(clonedStep, row.nextSibling);
 }
@@ -2189,6 +2252,9 @@ async function scriptSave() {
       storeSource: isSetVar ? storeSource : undefined,
       storeAttrName: storeAttr || undefined,
       vrtOptions: kw === 'ASSERT VISUAL' ? _seCollectVrtOptions(row) : undefined,
+      dbConnId: (kw === 'DB QUERY' || kw === 'DB ASSERT') ? (row.querySelector('.se-db-conn-select')?.value || undefined) : undefined,
+      storeColumn: kw === 'DB QUERY' ? (row.querySelector('.se-db-col')?.value?.trim() || undefined) : undefined,
+      dbAssert: kw === 'DB ASSERT' ? (row.querySelector('.se-db-assert')?.value?.trim() || undefined) : undefined,
     };
   });
 

@@ -13,7 +13,7 @@ import { upsertPageModel, listPageModels } from '../../utils/pageModelManager';
 import { getAllBaselines, getBaseline, approveBaseline, deleteBaseline, compareScreenshot, baselineImagePath, mergeVrtConfig, makeBaselineId, getIgnoreRegions, addIgnoreRegion, updateIgnoreRegion, deleteIgnoreRegion } from '../../utils/visualRegression';
 import type { IgnoreRegion, IgnoreRegionCategory } from '../../utils/visualRegression';
 import { logAudit } from '../../auth/audit';
-import { requireAuth, requireEditor, requireAuthOrApiKey } from '../../auth/middleware';
+import { requireAuth, requireEditor, requireLicenseActive, requireAuthOrApiKey } from '../../auth/middleware';
 import { backfillScriptsAndFunctions } from '../helpers/run-spawner';
 
 export function registerVisualRoutes(app: express.Application): void {
@@ -33,7 +33,7 @@ export function registerVisualRoutes(app: express.Application): void {
     fs.createReadStream(imgPath).pipe(res);
   });
 
-  app.post('/api/visual-baselines/:id/approve', requireAuth, requireEditor, (req: Request, res: Response) => {
+  app.post('/api/visual-baselines/:id/approve', requireAuth, requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const ok = approveBaseline(req.params.id, req.session.username ?? 'unknown');
     if (!ok) { res.status(404).json({ error: 'Baseline not found or no actual image' }); return; }
     logAudit({ userId: req.session.userId!, username: req.session.username!, action: 'VISUAL_BASELINE_APPROVED', resourceType: 'visual-baseline', resourceId: req.params.id, details: null, ip: req.ip ?? null });
@@ -57,7 +57,7 @@ export function registerVisualRoutes(app: express.Application): void {
   });
 
   // POST /api/visual-baselines/:id/ignore-regions
-  app.post('/api/visual-baselines/:id/ignore-regions', requireAuth, requireEditor, (req: Request, res: Response) => {
+  app.post('/api/visual-baselines/:id/ignore-regions', requireAuth, requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const { name, category, x, y, width, height, selector, reason } = req.body as {
       name: string; category: IgnoreRegionCategory;
       x: number; y: number; width: number; height: number;
@@ -76,7 +76,7 @@ export function registerVisualRoutes(app: express.Application): void {
   });
 
   // PUT /api/visual-baselines/:id/ignore-regions/:regionId
-  app.put('/api/visual-baselines/:id/ignore-regions/:regionId', requireAuth, requireEditor, (req: Request, res: Response) => {
+  app.put('/api/visual-baselines/:id/ignore-regions/:regionId', requireAuth, requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const { name, category, x, y, width, height, selector, reason } = req.body as Partial<IgnoreRegion>;
     const region = updateIgnoreRegion(req.params.id, req.params.regionId, { name, category, x, y, width, height, selector, reason });
     if (!region) { res.status(404).json({ error: 'Baseline or region not found' }); return; }
@@ -158,7 +158,7 @@ export function registerVisualRoutes(app: express.Application): void {
   });
 
   // Pre-scan endpoints
-  app.post('/api/prescan', requireAuth, (req: Request, res: Response) => {
+  app.post('/api/prescan', requireAuth, requireLicenseActive, (req: Request, res: Response) => {
     const { projectId, pageKey, candidates, runId } = req.body as { projectId: string; pageKey: string; candidates: DomCandidate[]; runId: string };
     if (!projectId || !pageKey || !runId) { res.status(400).json({ error: 'projectId, pageKey, and runId are required' }); return; }
     const locators = readAll<Locator>(LOCATORS).filter(l => l.projectId === projectId && l.pageKey === pageKey && l.healingProfile != null);
@@ -184,7 +184,7 @@ export function registerVisualRoutes(app: express.Application): void {
 
   // Prescan trigger
   const PORT = config.ui.port;
-  app.post('/api/prescan-trigger', requireAuth, (req: Request, res: Response) => {
+  app.post('/api/prescan-trigger', requireAuth, requireLicenseActive, (req: Request, res: Response) => {
     const { projectId, url, pageKey } = req.body as { projectId: string; url: string; pageKey?: string };
     if (!projectId || !url) { res.status(400).json({ error: 'projectId and url required' }); return; }
     const scanId = uuidv4();

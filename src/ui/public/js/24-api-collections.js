@@ -488,6 +488,11 @@ function _apiColPreVarsRender(i) {
       valueCell = `<input class="fm-input" style="font-size:12px" placeholder="{{varName}} — name of the variable to copy" value="${escHtml(v.value)}" oninput="_apiColPreVarField(${i},${vi},'value',this.value)"/>`;
     } else if (v.setTo === 'envVar') {
       valueCell = `<input class="fm-input" style="font-size:12px" placeholder="{{ENV_VAR}} — environment variable name" value="${escHtml(v.value)}" oninput="_apiColPreVarField(${i},${vi},'value',this.value)"/>`;
+    } else if (v.setTo === 'expression') {
+      valueCell = `<div style="display:flex;flex-direction:column;gap:2px">
+        <input class="fm-input" style="font-size:12px;font-family:monospace" placeholder='e.g. Bearer {{authToken}} or {{userId}}-{{faker_uuid}}' value="${escHtml(v.value)}" oninput="_apiColPreVarField(${i},${vi},'value',this.value)"/>
+        <span style="font-size:10px;color:var(--text-muted)">Mix literal text + <code>{{variables}}</code> — resolved left-to-right at runtime</span>
+      </div>`;
     } else {
       // literal / fixed value
       valueCell = `<input class="fm-input" style="font-size:12px" placeholder="Enter a fixed value, e.g. true or 42" value="${escHtml(v.value)}" oninput="_apiColPreVarField(${i},${vi},'value',this.value)"/>`;
@@ -499,6 +504,7 @@ function _apiColPreVarsRender(i) {
         <option value="collectionVar" ${v.setTo==='collectionVar'?'selected':''}>From another variable (Collection Variable)</option>
         <option value="envVar"        ${v.setTo==='envVar'       ?'selected':''}>From environment</option>
         <option value="generate"      ${v.setTo==='generate'     ?'selected':''}>Generate (random)</option>
+        <option value="expression"    ${v.setTo==='expression'   ?'selected':''}>Expression (mix text + variables)</option>
       </select>
       ${valueCell}
       <button class="tbl-btn del" onclick="_apiColPreVarRemove(${i},${vi})" title="Remove">✕</button>

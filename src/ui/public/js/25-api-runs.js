@@ -8,6 +8,48 @@ let _apiRunsPageSize = 10;
 let _apiRunsPollTimer = null;
 let _apiRunsCurrentRunId = null;
 
+// BL-GTM-009 fix: headers stored as [{key,value}] array OR as plain object — handle both
+function _fmtHeaders(headers, fmt, sep) {
+  sep = sep || '\n';
+  if (!headers) return '';
+  if (Array.isArray(headers)) {
+    return headers.filter(h => h && h.key).map(h => fmt(h.key, h.value ?? '')).join(sep);
+  }
+  return Object.entries(headers).map(([k, v]) => fmt(k, v)).join(sep);
+}
+
+// Resolved Request View — substitute {{tokens}} using run variableContext
+function _resolveTemplate(str, ctx) {
+  if (!str || !ctx) return str || '';
+  return String(str).replace(/\{\{([^}]+)\}\}/g, (match, key) => {
+    const k = key.trim();
+    return ctx[k] !== undefined ? ctx[k] : match;
+  });
+}
+function _resolveHeaders(headers, ctx) {
+  if (!headers || !ctx) return _fmtHeaders(headers, (k, v) => `${k}: ${v}`);
+  if (Array.isArray(headers)) {
+    return headers.filter(h => h && h.key)
+      .map(h => `${h.key}: ${_resolveTemplate(h.value ?? '', ctx)}`).join('\n');
+  }
+  return Object.entries(headers).map(([k, v]) => `${k}: ${_resolveTemplate(v, ctx)}`).join('\n');
+}
+function _resolveBody(body, ctx) {
+  if (!body || !ctx) return typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+  if (typeof body === 'string') return _resolveTemplate(body, ctx);
+  return JSON.stringify(body, null, 2);
+}
+function _apiRunsReqToggle(stepId, mode) {
+  const wrap = document.getElementById('req-view-' + stepId);
+  if (!wrap) return;
+  wrap.querySelectorAll('[data-reqview]').forEach(el => el.style.display = 'none');
+  const target = wrap.querySelector('[data-reqview="' + mode + '"]');
+  if (target) target.style.display = '';
+  wrap.querySelectorAll('[data-reqtoggle]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.reqtoggle === mode);
+  });
+}
+
 function _apiRunsEsc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
@@ -386,7 +428,7 @@ function _buildStepDetailHtml(step) {
     `<tr><td>${escHtml(k)}</td><td style="font-family:monospace">${escHtml(v)}</td></tr>`
   ).join('');
 
-  const reqHeaders = Object.entries(step.request?.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+  const reqHeaders = _fmtHeaders(step.request?.headers, (k, v) => `${k}: ${v}`);
   const resHeaders = Object.entries(step.response?.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n');
   const resBody = typeof step.response?.body === 'string' ? step.response.body : JSON.stringify(step.response?.body, null, 2);
 
@@ -431,7 +473,44 @@ function _buildStepDetailHtml(step) {
         <div data-steppanel="diff" style="display:none">${diffHtml}${setBaselineBtn}</div>
         ${step.contractViolations?.length ? `<div data-steppanel="contract" style="display:none"><strong style="color:#f59e0b">Contract Violations</strong>${contractHtml}</div>` : ''}
         <div data-steppanel="request" style="display:none">
-          <pre style="font-size:11px;background:var(--surface-1);padding:6px;border-radius:4px;overflow:auto;max-height:160px">${escHtml(step.request?.method + ' ' + step.request?.url + '\n' + reqHeaders)}</pre>
+          <div id="req-view-${step.stepId}">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+              <span style="font-size:11px;color:var(--text-muted);font-weight:600">VIEW:</span>
+              <button class="tbl-btn active" data-reqtoggle="template" onclick="_apiRunsReqToggle('${step.stepId}','template')" style="font-size:11px;padding:2px 8px">Template</button>
+              <button class="tbl-btn" data-reqtoggle="resolved" onclick="_apiRunsReqToggle('${step.stepId}','resolved')" style="font-size:11px;padding:2px 8px">⚡ Resolved</button>
+              <span style="font-size:10px;color:var(--text-muted);margin-left:4px">Resolved shows actual values injected at runtime</span>
+            </div>
+            <div data-reqview="template">
+              <pre style="font-size:11px;background:var(--surface-1);padding:6px;border-radius:4px;overflow:auto;max-height:200px">${escHtml(step.request?.method + ' ' + step.request?.url + '\n' + reqHeaders + (step.request?.body ? '\n\n' + (typeof step.request.body === 'string' ? step.request.body : JSON.stringify(step.request.body, null, 2)) : ''))}</pre>
+            </div>
+            <div data-reqview="resolved" style="display:none">
+              ${(() => {
+                const rr = step.resolvedRequest;
+                let resolvedUrl, resolvedHdrs, resolvedBody, source;
+                if (rr) {
+                  // Backend stored the fully resolved request — use it directly (includes dynamic generators)
+                  resolvedUrl = rr.url ?? step.request?.url ?? '';
+                  resolvedHdrs = Object.entries(rr.headers ?? {}).map(([k,v]) => `${k}: ${v}`).join('\n');
+                  resolvedBody = rr.body ? (typeof rr.body === 'string' ? rr.body : JSON.stringify(rr.body, null, 2)) : null;
+                  source = 'exact';
+                } else {
+                  // Fallback: substitute from variableContext (won't resolve dynamic generators)
+                  const ctx = _apiRunsCurrentRun?.variableContext ?? {};
+                  resolvedUrl = _resolveTemplate(step.request?.url ?? '', ctx);
+                  resolvedHdrs = _resolveHeaders(step.request?.headers, ctx);
+                  resolvedBody = step.request?.body ? _resolveBody(step.request.body, ctx) : null;
+                  source = 'fallback';
+                }
+                const text = step.request?.method + ' ' + resolvedUrl + '\n' + resolvedHdrs + (resolvedBody ? '\n\n' + resolvedBody : '');
+                const remaining = text.match(/\{\{[^}]+\}\}/g) ?? [];
+                const stillUnresolved = [...new Set(remaining)];
+                const statusHtml = stillUnresolved.length
+                  ? `<div style="font-size:11px;color:#f59e0b;margin-top:4px">⚠ Still unresolved: ${escHtml(stillUnresolved.join(', '))} — dynamic tokens not captured (re-run to see resolved values)</div>`
+                  : `<div style="font-size:10px;color:#22c55e;margin-top:4px">✓ All variables resolved${source === 'exact' ? ' — exact runtime values' : ''}</div>`;
+                return `<pre style="font-size:11px;background:var(--surface-1);border:1px solid #3b82f6;padding:6px;border-radius:4px;overflow:auto;max-height:200px">${escHtml(text)}</pre>${statusHtml}`;
+              })()}
+            </div>
+          </div>
         </div>
         <div data-steppanel="response" style="display:none">
           ${step.response ? `<pre style="font-size:11px;background:var(--surface-1);padding:6px;border-radius:4px;overflow:auto;max-height:160px">${escHtml('Status: ' + step.response.status + '\n' + resHeaders + '\n\n' + (resBody ?? ''))}</pre>
@@ -603,7 +682,7 @@ function _apiRunsRenderHarRows() {
     harTbody.appendChild(harTr);
 
     // Expandable body inspector row
-    const reqHeaders = Object.entries(step.request?.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n') || '(none)';
+    const reqHeaders = _fmtHeaders(step.request?.headers, (k, v) => `${k}: ${v}`) || '(none)';
     const resHeaders = Object.entries(step.response?.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n') || '(none)';
     const resBody = typeof step.response?.body === 'string' ? step.response.body : JSON.stringify(step.response?.body, null, 2);
     const reqBody = step.request?.body ? (typeof step.request.body === 'string' ? step.request.body : JSON.stringify(step.request.body, null, 2)) : '(no body)';
@@ -646,7 +725,7 @@ function _apiRunsCopyCurl(detailId) {
     const step = stepJson ? JSON.parse(stepJson) : {};
     const method = step.request?.method ?? 'GET';
     const url    = step.request?.url ?? '';
-    const hdrs   = Object.entries(step.request?.headers ?? {}).map(([k, v]) => `-H '${k}: ${v}'`).join(' \\\n  ');
+    const hdrs   = _fmtHeaders(step.request?.headers, (k, v) => `-H '${k}: ${v}'`, ' \\\n  ');
     const body   = step.request?.body ? `-d '${typeof step.request.body === 'string' ? step.request.body : JSON.stringify(step.request.body)}'` : '';
     const curl   = `curl -X ${method} '${url}' \\\n  ${hdrs}${body ? ' \\\n  ' + body : ''}`;
     if (navigator.clipboard) {

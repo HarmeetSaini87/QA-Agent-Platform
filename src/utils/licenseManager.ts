@@ -27,15 +27,15 @@ import * as path        from 'path';
 import { execSync }     from 'child_process';
 import { LicensePayload, FeatureKey } from '../data/types';
 
+// VENDOR_SECRET retained for backward compat (existing stored HMAC keys in license.json).
+// New license issuance uses RSA .lic files only — HMAC keys no longer accepted via API.
 export const VENDOR_SECRET = process.env.QA_VENDOR_SECRET ?? 'qa-agent-platform-vendor-secret-v1';
 
-// P3-03: Bundled RSA public key (base64-encoded PEM).
-// Replace PLACEHOLDER with the base64 output of tools/genVendorKeys.ts after running it once.
-// The actual key is embedded at build time — safe to ship; only used to VERIFY signatures.
-const VENDOR_PUBLIC_KEY_B64 = process.env.QA_LICENSE_PUBLIC_KEY_B64 ?? 'PLACEHOLDER';
+// P3-03: Bundled RSA public key — safe to ship, used only to VERIFY signatures.
+// Private key stays on vendor machine only (tools/vendor-private.pem).
+const VENDOR_PUBLIC_KEY_B64 = 'LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUFyUDJRK2FDbmk4NVU5emxOVnVFVAoxU0FVZDVrYmhtZUF0M1drY25rci9TSEtSODFXZHNHRVQxSlBWNUtKY3o5VHVCWW8vYTNSRVFQVTBETVE0OE1CCjgvdkxmM1AvbXJjWUNzTWlkNEhmYlJHQU5zSWtTbmdyTnRmVEpNejQ3NE1leTlvWWtGL0JoT3pJTlZjL1dsdnkKd0I5OW1Pbk9xa0ZlSnFQY1ZQSzl4NVVYWG1peHdqUkIvL0wvWDZjMEZsY1k0MzFEVWxYaldrM3ZwazFpZFpTRApUWXlSSGluVXZWUCtGQ29kTTE2ckNONWR3RjVYdk5IWG95QTNKTHlRQk9ENzhHZldCTmlYWEJPUnAvaWxKZnkzCjZwc2E2dXp4Z3FWRFRXK0RuL0dLUGg4YWp4RDIrUjl2WWZrZDZaUWp1M1pZTDliVXVCcVdUSnoxVGYyc2YvaWoKTFFJREFRQUIKLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==';
 
 function getVendorPublicKeyPem(): string | null {
-  if (VENDOR_PUBLIC_KEY_B64 === 'PLACEHOLDER') return null;
   try {
     return Buffer.from(VENDOR_PUBLIC_KEY_B64, 'base64').toString('utf-8');
   } catch { return null; }
@@ -456,6 +456,8 @@ export function checkMachineBinding(): MachineCheckResult {
 let _cachedPayload: LicensePayload | null | undefined = undefined;
 
 export function isExpired(payload: LicensePayload): boolean {
+  // QA_FORCE_EXPIRED=1 — forces expired state for testing without waiting for real expiry
+  if (process.env.QA_FORCE_EXPIRED === '1') return true;
   return new Date(payload.expiresAt) < new Date();
 }
 
@@ -493,6 +495,12 @@ export function clearLicenseCache(): void {
 export const AUTO_TRIAL_DAYS = 14;
 
 export function activateAutoTrial(): LicensePayload {
+  // OLD: always activated new trial — caused 14-day reset on every restart after expiry
+  // FIX: if license file already exists (even expired), do NOT overwrite with fresh trial
+  if (fs.existsSync(LICENSE_FILE)) {
+    const stored = loadStoredLicense();
+    if (stored) return stored.payload; // return existing payload, do not reset
+  }
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + AUTO_TRIAL_DAYS);
 

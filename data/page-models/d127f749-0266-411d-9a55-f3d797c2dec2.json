@@ -1,0 +1,13 @@
+{
+  "id": "d127f749-0266-411d-9a55-f3d797c2dec2",
+  "projectId": "6bda8ba4-fa6f-44a7-b729-79eda6965552",
+  "pageKey": "opensource-demo.orangehrmlive.com/web/index.php/pim/viewEmployeeList",
+  "pageName": "opensource-demo.orangehrmlive.com/web/index.php/pim/viewEmployeeList",
+  "locatorIds": [
+    "5dccf8e3-b918-4a11-b4f0-7357b160473a",
+    "d098c898-6fe2-4762-86c7-1e1fe0456aa2",
+    "cb6aec3d-6ca8-4922-a2a2-87408a2b43e0"
+  ],
+  "capturedAt": "2026-06-08T08:52:35.275Z",
+  "capturedFrom": "recorder"
+}

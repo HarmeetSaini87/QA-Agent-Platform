@@ -4,7 +4,7 @@ import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { config } from '../../framework/config';
 import { logger } from '../../utils/logger';
-import { requireAuth } from '../../auth/middleware';
+import { requireAuth, requireLicenseActive } from '../../auth/middleware';
 import { logAudit } from '../../auth/audit';
 import { readAll, upsert, findById, LOCATORS, SCRIPTS, FUNCTIONS } from '../../data/store';
 import type { Locator, CommonFunction } from '../../data/types';
@@ -21,7 +21,7 @@ const PORT = config.ui.port;
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 
 export function registerRecorderRoutes(app: express.Application): void {
-  app.post('/api/recorder/start', requireAuth, requireFeature('recorder'), (req: Request, res: Response) => {
+  app.post('/api/recorder/start', requireAuth, requireLicenseActive, requireFeature('recorder'), (req: Request, res: Response) => {
     const { projectId, autUrl } = req.body as { projectId?: string; autUrl?: string };
     if (!projectId) { res.status(400).json({ error: 'projectId is required' }); return; }
     if (!autUrl) { res.status(400).json({ error: 'autUrl is required' }); return; }

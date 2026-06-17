@@ -49,7 +49,22 @@ export interface TestEvent {
   tracePath?: string;
   failureScreenshotPath?: string;
   consoleErrors?: string[];
-  steps?: { name: string; status: 'pass' | 'fail' | 'skip'; durationMs: number }[];
+  steps?: { name: string; status: 'pass' | 'fail' | 'skip'; durationMs: number; screenshotPath?: string }[];
+  dbSteps?: Array<{
+    stepOrder: number;
+    keyword: 'DB QUERY' | 'DB ASSERT';
+    connName: string;
+    sql: string;
+    rowCount: number;
+    resultPreview: string;
+    storedAs?: string;
+    storedValue?: string;
+    assertExpr?: string;
+    assertActual?: string;
+    status: 'pass' | 'fail';
+    error?: string;
+    durationMs: number;
+  }>;
   testId?: string;
   quarantined?: boolean;
   defectKey?: string;

@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { readAll, upsert, remove, findById, COMMON_DATA } from '../../data/store';
 import type { CommonData } from '../../data/types';
-import { requireAuth, requireEditor, sanitizeInput } from '../../auth/middleware';
+import { requireAuth, requireEditor, requireLicenseActive, sanitizeInput } from '../../auth/middleware';
 import { logAudit } from '../../auth/audit';
 import { encryptValue, decryptValue, cdForResponse } from '../helpers/encryption';
 
@@ -18,7 +18,7 @@ export function registerCommonDataRoutes(app: express.Application): void {
     return res.json(all.map(cdForResponse));
   });
 
-  app.post('/api/common-data', requireAuth, requireEditor, (req: Request, res: Response) => {
+  app.post('/api/common-data', requireAuth, requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const { projectId, dataName, value, environment, sensitive, moduleType } = req.body as Partial<CommonData> & { sensitive?: boolean };
     if (!projectId || !dataName || !environment) { res.status(400).json({ error: 'projectId, dataName and environment are required' }); return; }
     const existing = readAll<CommonData>(COMMON_DATA);
@@ -34,7 +34,7 @@ export function registerCommonDataRoutes(app: express.Application): void {
     res.json({ success: true, id: record.id });
   });
 
-  app.put('/api/common-data/:id', requireAuth, requireEditor, (req: Request, res: Response) => {
+  app.put('/api/common-data/:id', requireAuth, requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const record = findById<CommonData>(COMMON_DATA, req.params.id);
     if (!record) { res.status(404).json({ error: 'Not found' }); return; }
     const { dataName, value, environment, sensitive, moduleType } = req.body as Partial<CommonData> & { sensitive?: boolean };

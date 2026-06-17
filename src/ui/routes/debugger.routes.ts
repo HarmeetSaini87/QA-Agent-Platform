@@ -10,6 +10,7 @@ import { requireAuth } from '../../auth/middleware';
 import { logAudit } from '../../auth/audit';
 import { logger } from '../../utils/logger';
 import { generateDebugSpec } from '../../utils/codegenGenerator';
+import { dbEnvForProject } from '../helpers/run-spawner';
 import { config } from '../../framework/config';
 import { runs, debugSessions, debugPollers } from '../helpers/state';
 import { sseSessionPush, debugSseClients } from '../helpers/sse';
@@ -131,7 +132,7 @@ export function registerDebuggerRoutes(app: express.Application): void {
 
     const proc = cp.spawn('npx', ['playwright', 'test', '--headed', '--reporter=list', '--project=chromium', relSpec], {
       cwd: path.resolve('.'),
-      env: { ...process.env },
+      env: { ...process.env, SCRIPTOR_DB_CONNECTIONS: dbEnvForProject(project.id) },
       shell: true,
     });
 

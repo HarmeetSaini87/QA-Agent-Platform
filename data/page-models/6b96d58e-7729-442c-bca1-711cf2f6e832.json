@@ -1,0 +1,11 @@
+{
+  "id": "6b96d58e-7729-442c-bca1-711cf2f6e832",
+  "projectId": "6bda8ba4-fa6f-44a7-b729-79eda6965552",
+  "pageKey": "opensource-demo.orangehrmlive.com/web/index.php/pim/viewPersonalDetails/empNumber/:id",
+  "pageName": "opensource-demo.orangehrmlive.com/web/index.php/pim/viewPersonalDetails/empNumber/:id",
+  "locatorIds": [
+    "90d41743-0ed7-4a8e-b226-b9278b35cc6e"
+  ],
+  "capturedAt": "2026-06-08T08:32:31.306Z",
+  "capturedFrom": "recorder"
+}

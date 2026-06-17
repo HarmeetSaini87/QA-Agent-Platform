@@ -129,6 +129,20 @@ function attachFailureScreenshots(record: RunRecord): void {
   }
 }
 
+function attachDbStepResults(record: RunRecord, runId: string): void {
+  try {
+    const sidecarPath = path.join('test-results', `db-steps-${runId}.json`);
+    if (!fs.existsSync(sidecarPath)) return;
+    const entries = JSON.parse(fs.readFileSync(sidecarPath, 'utf8'));
+    if (!Array.isArray(entries) || !entries.length) return;
+    // Attach all DB step entries to every test event (DB-only scripts have one test per script)
+    // For multi-test suites, entries carry stepOrder which ties back to the script step.
+    for (const ev of record.tests) {
+      ev.dbSteps = entries;
+    }
+  } catch { /* skip */ }
+}
+
 function attachStepsFromJson(record: RunRecord, jsonReportPath: string): void {
   try {
     if (!fs.existsSync(jsonReportPath)) return;
@@ -164,11 +178,27 @@ function attachStepsFromJson(record: RunRecord, jsonReportPath: string): void {
       claimed.add(bestIdx);
       const result = pwTests[bestIdx].test?.results?.[0];
       if (!result) return;
-      const steps = (result.steps || []).map((s: any) => ({
-        name: s.title || '',
-        status: s.error ? 'fail' : 'pass',
-        durationMs: typeof s.duration === 'number' ? s.duration : 0,
-      }));
+      // Build a map of step-N-keyword → artifact relative path from JSON report attachments
+      const runArtifactsRoot = path.join(config.paths.testResults, record.runId);
+      const ssAttachMap = new Map<string, string>();
+      for (const att of (result.attachments || [])) {
+        if (att.name?.startsWith('step-') && att.path) {
+          const rel = path.relative(runArtifactsRoot, att.path).replace(/\\/g, '/');
+          if (!rel.startsWith('..')) ssAttachMap.set(att.name, `${record.runId}/${rel}`);
+        }
+      }
+      const steps = (result.steps || []).map((s: any) => {
+        // test.step titles look like "Step N: KEYWORD | ..." — extract order+keyword to match attachment
+        const m = (s.title || '').match(/Step\s+(\d+):\s+([A-Z ]+)/i);
+        const attachKey = m ? `step-${m[1]}-${m[2].trim().toLowerCase().replace(/\s+/g, '-')}` : '';
+        const screenshotPath = ssAttachMap.get(attachKey);
+        return {
+          name: s.title || '',
+          status: s.error ? 'fail' : 'pass',
+          durationMs: typeof s.duration === 'number' ? s.duration : 0,
+          ...(screenshotPath ? { screenshotPath } : {}),
+        };
+      });
       if (steps.length) ev.steps = steps;
     });
   } catch { /* skip */ }
@@ -230,7 +260,14 @@ function reorderTestsByJsonReport(record: RunRecord, jsonReportPath: string): vo
         // Convert absolute OS paths to the relative `${runId}/dirName/file` format the UI expects.
         if (videoPath) {
           const rel = path.relative(runArtifactsRoot, videoPath).replace(/\\/g, '/');
-          if (!rel.startsWith('..')) ev.videoPath = `${record.runId}/${rel}`;
+          if (!rel.startsWith('..')) {
+            // Blank page fixture recordings (DB-only scripts) are < 10 KB — suppress them
+            // so the Play button renders as disabled in the execution report.
+            try {
+              const vSize = fs.statSync(videoPath).size;
+              if (vSize >= 10 * 1024) ev.videoPath = `${record.runId}/${rel}`;
+            } catch { ev.videoPath = `${record.runId}/${rel}`; }
+          }
         }
         if (tracePath) {
           const rel = path.relative(runArtifactsRoot, tracePath).replace(/\\/g, '/');
@@ -468,7 +505,7 @@ export function attachDefectInfo<T extends RunRecord>(record: T): T {
   return record;
 }
 
-function dbEnvForProject(projectId: string): string {
+export function dbEnvForProject(projectId: string): string {
   return JSON.stringify(
     listDbConnections(projectId).map(c => ({
       ...c,
@@ -507,6 +544,7 @@ export function spawnRunWithSpec(record: RunRecord, specPath: string, headed?: b
       ...process.env,
       // OLD: env had no DB connections; spec process had no access to DB credentials
       SCRIPTOR_DB_CONNECTIONS: record.projectId ? dbEnvForProject(record.projectId) : '[]',
+      SCRIPTOR_RUN_ID: runId,
       CI: '',
       HEADLESS: runHeadless ? 'true' : 'false',
       PW_OUTPUT_DIR: relOutputDir,
@@ -576,6 +614,7 @@ export function spawnRunWithSpec(record: RunRecord, specPath: string, headed?: b
     attachVisualResults(record);
     attachVideoAndTrace(record);
     attachStepsFromJson(record, jsonReportPath);
+    attachDbStepResults(record, runId);
     attachHealEvents(record);
     broadcast(runId, { type: 'run:done', runId, passed: record.passed, failed: record.failed, total: record.total, exitCode: code });
     execHealthComplete(runId, code === 0 ? 'passed' : 'failed', record.passed, record.failed, record.total);
