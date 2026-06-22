@@ -118,6 +118,11 @@ export function registerSchedulesRoutes(app: express.Application): void {
     if (!cron.validate(cronExpression)) {
       res.status(400).json({ error: `Invalid cron expression: "${cronExpression}"` }); return;
     }
+    const existing = readAll<ScheduledRun>(SCHEDULES).filter(s => s.suiteId === suiteId);
+    if (existing.length > 0) {
+      res.status(409).json({ error: 'Suite already has a schedule. Delete the existing schedule first.' });
+      return;
+    }
     const suite = findById<TestSuite>(SUITES, suiteId);
     if (!suite) { res.status(404).json({ error: 'Suite not found' }); return; }
 

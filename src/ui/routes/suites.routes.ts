@@ -101,6 +101,37 @@ export function registerSuitesRoutes(app: express.Application): void {
     res.json({ success: true });
   });
 
+  app.post('/api/suites/:id/clone', requireEditor, requireLicenseActive, (req: Request, res: Response) => {
+    const original = findById<TestSuite>(SUITES, req.params.id);
+    if (!original) { res.status(404).json({ error: 'Suite not found' }); return; }
+    const { name } = req.body as { name?: string };
+    if (!name || !name.trim()) { res.status(400).json({ error: 'name is required' }); return; }
+    const now = new Date().toISOString();
+    const clone: TestSuite = {
+      id: uuidv4(),
+      projectId: original.projectId,
+      name: sanitizeInput(name.trim()),
+      description: original.description,
+      scriptIds: [...original.scriptIds],
+      environmentId: original.environmentId,
+      retries: original.retries,
+      browsers: [...(original.browsers ?? ['chromium'])],
+      beforeEachSteps: [...(original.beforeEachSteps ?? [])],
+      afterEachSteps: [...(original.afterEachSteps ?? [])],
+      fastMode: original.fastMode,
+      fastModeSteps: [...(original.fastModeSteps ?? [])],
+      overlayHandlers: [...(original.overlayHandlers ?? [])],
+      flakinessOverrides: { ...(original.flakinessOverrides ?? {}) },
+      createdBy: req.session.username!,
+      createdAt: now,
+      modifiedBy: req.session.username!,
+      modifiedAt: now,
+    };
+    upsert(SUITES, clone);
+    logAudit({ userId: req.session.userId!, username: req.session.username!, action: 'SUITE_CLONED', resourceType: 'suite', resourceId: clone.id, details: `Cloned from ${original.id}`, ip: req.ip ?? null });
+    res.json({ success: true, id: clone.id, suite: clone });
+  });
+
   app.post('/api/suites/:id/run', requireAuthOrApiKey, requireEditor, requireLicenseActive, async (req: Request, res: Response) => {
     const suite = findById<TestSuite>(SUITES, req.params.id);
     if (!suite) { res.status(404).json({ error: 'Not found' }); return; }
