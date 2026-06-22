@@ -3462,6 +3462,30 @@
               </div>
             </div>
 
+            <div id="sched-hourly-wrap" style="display:none;margin-bottom:12px">
+              <div style="display:flex;gap:16px;align-items:flex-end">
+                <div>
+                  <label class="fm-label">Run every</label>
+                  <select id="sched-hour-interval" class="fm-input" onchange="schedUpdatePreview()">
+                    <option value="1">Every 1 hour</option>
+                    <option value="2">Every 2 hours</option>
+                    <option value="4">Every 4 hours</option>
+                    <option value="6">Every 6 hours</option>
+                    <option value="12">Every 12 hours</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="fm-label">At minute</label>
+                  <select id="sched-hour-min" class="fm-input" onchange="schedUpdatePreview()">
+                    <option value="0">:00</option>
+                    <option value="15">:15</option>
+                    <option value="30">:30</option>
+                    <option value="45">:45</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
               <div>
                 <label class="fm-label">Environment <span style="color:var(--danger)">*</span></label>
