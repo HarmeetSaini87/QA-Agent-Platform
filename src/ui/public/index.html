@@ -87,6 +87,18 @@
   font-size: 11px;
   font-weight: 700;
 }
+.sched-chip {
+  padding: 5px 14px;
+  border-radius: 20px;
+  border: 1px solid var(--neutral-300);
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--neutral-700);
+  transition: all .15s;
+}
+.sched-chip:hover { border-color: var(--primary); color: var(--primary); }
+.sched-chip-active { background: var(--primary) !important; color: #fff !important; border-color: var(--primary) !important; }
   </style>
 </head>
 
@@ -3399,29 +3411,108 @@
 
         <!-- Tab 4: Scheduling -->
         <div id="sm-pane-sched" class="tab-pane">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-            <div style="font-size:13px;font-weight:700;color:var(--neutral-700)">🕐 Scheduled Runs</div>
-            <button class="btn btn-outline btn-sm" onclick="schedAddShow()">+ Add Schedule</button>
+
+          <!-- State: no schedule exists -->
+          <div id="sched-empty" style="display:none;text-align:center;padding:32px 0">
+            <div style="font-size:32px;margin-bottom:8px">🕐</div>
+            <div style="font-size:13px;color:var(--neutral-500);margin-bottom:16px">No schedule set for this suite.</div>
+            <button class="btn btn-primary btn-sm" onclick="schedBuilderShow()">+ Create Schedule</button>
           </div>
-          <div id="sched-form"
-            style="display:none;background:var(--neutral-100);border:1px solid var(--neutral-200);border-radius:6px;padding:14px;margin-bottom:12px">
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
-              <div><label class="fm-label">Label</label><input id="sched-label" class="fm-input" /></div>
-              <div><label class="fm-label">Env</label><select id="sched-env" class="fm-input"></select></div>
-              <div><label class="fm-label">Frequency</label><select id="sched-preset" class="fm-input"
-                  onchange="schedPresetChange()">
-                  <option value="0 9 * * *">Daily 9am</option>
-                  <option value="custom">Custom Cron</option>
-                </select></div>
-              <div id="sched-custom-wrap" style="display:none"><label class="fm-label">Cron</label><input
-                  id="sched-cron" class="fm-input" /></div>
+
+          <!-- State: visual builder (creating or editing) -->
+          <div id="sched-builder" style="display:none">
+            <div style="font-size:13px;font-weight:700;color:var(--neutral-700);margin-bottom:12px">🕐 Schedule</div>
+
+            <div style="margin-bottom:12px">
+              <label class="fm-label">How often?</label>
+              <div id="sched-freq-chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"></div>
             </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+              <div id="sched-dow-wrap">
+                <label class="fm-label">Run on</label>
+                <select id="sched-dow" class="fm-input" onchange="schedUpdatePreview()">
+                  <option value="1">Monday</option><option value="2">Tuesday</option>
+                  <option value="3">Wednesday</option><option value="4">Thursday</option>
+                  <option value="5">Friday</option><option value="6">Saturday</option>
+                  <option value="0">Sunday</option>
+                </select>
+              </div>
+              <div id="sched-dom-wrap" style="display:none">
+                <label class="fm-label">Day of month</label>
+                <select id="sched-dom" class="fm-input" onchange="schedUpdatePreview()"></select>
+              </div>
+              <div id="sched-time-wrap">
+                <label class="fm-label">At (UTC)</label>
+                <div style="display:flex;gap:4px;align-items:center">
+                  <select id="sched-hour" class="fm-input" style="width:74px" onchange="schedUpdatePreview()"></select>
+                  <span style="font-weight:700">:</span>
+                  <select id="sched-min" class="fm-input" style="width:74px" onchange="schedUpdatePreview()">
+                    <option value="0">00</option><option value="15">15</option>
+                    <option value="30">30</option><option value="45">45</option>
+                  </select>
+                  <span style="font-size:11px;color:var(--neutral-500)">UTC</span>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+              <div>
+                <label class="fm-label">Environment <span style="color:var(--danger)">*</span></label>
+                <select id="sched-env" class="fm-input" onchange="schedUpdatePreview()"></select>
+              </div>
+              <div>
+                <label class="fm-label">Schedule Name <span style="color:var(--danger)">*</span></label>
+                <input id="sched-label" class="fm-input" placeholder="e.g. Nightly Regression" oninput="schedUpdatePreview()" />
+              </div>
+            </div>
+
+            <div id="sched-preview" style="background:var(--neutral-100);border:1px solid var(--neutral-200);border-radius:6px;padding:10px;margin-bottom:10px;font-size:12px;color:var(--neutral-600)">
+              📅 Next run: <span id="sched-preview-text" style="font-weight:600;color:var(--neutral-800)">—</span>
+            </div>
+
+            <div style="margin-bottom:14px">
+              <button class="btn btn-outline btn-xs" onclick="schedCronToggle()" id="sched-cron-btn" style="font-size:11px">▶ Show cron expression</button>
+              <div id="sched-cron-wrap" style="display:none;margin-top:6px;font-size:12px">
+                Cron: <code id="sched-cron-display" style="background:var(--neutral-100);padding:2px 8px;border-radius:4px"></code>
+              </div>
+            </div>
+
             <div style="display:flex;gap:8px">
-              <button class="btn btn-primary btn-sm" onclick="schedSaveLocal()">Add to Suite</button>
-              <button class="btn btn-outline btn-sm" onclick="schedFormHide()">Cancel</button>
+              <button id="sched-save-btn" class="btn btn-primary btn-sm" onclick="schedBuilderSave()" disabled>Save Schedule</button>
+              <button class="btn btn-outline btn-sm" onclick="schedBuilderCancel()">Cancel</button>
             </div>
           </div>
-          <div id="sched-list"></div>
+
+          <!-- State: schedule exists — card view -->
+          <div id="sched-card" style="display:none">
+            <div style="background:var(--neutral-50);border:1px solid var(--neutral-200);border-radius:8px;padding:16px">
+              <div style="display:flex;align-items:start;justify-content:space-between;margin-bottom:10px">
+                <div>
+                  <div style="font-size:14px;font-weight:700" id="sched-card-label"></div>
+                  <div style="font-size:12px;color:var(--neutral-500);margin-top:2px" id="sched-card-freq"></div>
+                </div>
+                <div style="display:flex;gap:6px">
+                  <button class="tbl-btn" onclick="schedCardEdit()">Edit</button>
+                  <button class="tbl-btn del" onclick="schedCardDelete()">Delete</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:20px;font-size:12px;flex-wrap:wrap;margin-bottom:12px">
+                <div><span style="color:var(--neutral-500)">Environment: </span><span id="sched-card-env" style="font-weight:600"></span></div>
+                <div><span style="color:var(--neutral-500)">Last run: </span><span id="sched-card-last"></span></div>
+                <div><span style="color:var(--neutral-500)">Next run: </span><span id="sched-card-next" style="font-weight:600;color:var(--primary)"></span></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px">
+                <span style="font-size:12px;color:var(--neutral-600)">Enabled</span>
+                <label style="position:relative;display:inline-block;width:36px;height:20px;cursor:pointer">
+                  <input type="checkbox" id="sched-enabled-toggle" style="opacity:0;width:0;height:0" onchange="schedToggleEnabled(this.checked)" />
+                  <span id="sched-toggle-track" style="position:absolute;inset:0;border-radius:20px;background:var(--neutral-300);transition:.2s;display:block"></span>
+                  <span id="sched-toggle-thumb" style="position:absolute;height:14px;width:14px;left:3px;bottom:3px;border-radius:50%;background:#fff;transition:.2s;display:block"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
         </div>
 
         <!-- Tab 5: Intelligence -->
@@ -4323,6 +4414,31 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.29.2/cytoscape.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="app.js"></script>
   <script src="modules.js"></script>
+
+<!-- Clone Suite Modal -->
+<div id="clone-modal" class="modal-overlay" style="display:none" onclick="if(event.target===this)cloneModalClose()">
+  <div class="modal-box" style="max-width:440px">
+    <div class="modal-header">
+      <span>Clone Suite</span>
+      <button class="modal-close" onclick="cloneModalClose()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field" style="margin-bottom:14px">
+        <label class="fm-label">New Suite Name <span style="color:var(--danger)">*</span></label>
+        <input id="clone-name-input" class="fm-input" placeholder="e.g. Login Suite [QA]" oninput="cloneNameCheck()" />
+      </div>
+      <div style="background:var(--neutral-100);border-radius:6px;padding:10px;font-size:12px;color:var(--neutral-600);margin-bottom:16px">
+        ℹ️ All scripts are <strong>shared</strong> with the original. Changes to scripts apply to both suites automatically.<br><br>
+        Schedule and environment will <strong>not</strong> be copied — configure them after cloning.
+      </div>
+      <div style="display:flex;gap:8px">
+        <button id="clone-confirm-btn" class="btn btn-primary" onclick="cloneConfirm()" disabled>Clone Suite</button>
+        <button class="btn btn-outline" onclick="cloneModalClose()">Cancel</button>
+      </div>
+      <div id="clone-alert" style="margin-top:10px"></div>
+    </div>
+  </div>
+</div>
 
 </body>
 
