@@ -266,6 +266,7 @@ function suiteRender() {
               <td>
                 <div style="display:flex;gap:4px">
                   ${isViewer() ? '' : `<button class="tbl-btn" onclick="suiteEditById('${escHtml(s.id)}')">Edit</button>`}
+                  ${isViewer() ? '' : `<button class="tbl-btn" onclick="cloneModalOpen('${escHtml(s.id)}','${escHtml(s.name)}')">Clone</button>`}
                   ${isViewer() ? '' : `<button class="tbl-btn del" onclick="suiteDelete('${escHtml(s.id)}','${escHtml(s.name)}')">Delete</button>`}
                 </div>
               </td>
@@ -1221,3 +1222,59 @@ async function schedToggleEnabled(enabled) {
   _schedCurrentCard.enabled = enabled;
 }
 
+// ── Clone Suite Modal ─────────────────────────────────────────────────────────
+let _cloneSourceId = null;
+
+function cloneModalOpen(suiteId, suiteName) {
+  _cloneSourceId = suiteId;
+  const nameInput = document.getElementById('clone-name-input');
+  const alertEl = document.getElementById('clone-alert');
+  const confirmBtn = document.getElementById('clone-confirm-btn');
+  if (nameInput) { nameInput.value = `${suiteName} [Copy]`; }
+  if (alertEl) alertEl.innerHTML = '';
+  if (confirmBtn) confirmBtn.disabled = false;
+  const modal = document.getElementById('clone-modal');
+  if (modal) {
+    modal.style.display = 'flex';
+    setTimeout(() => { if (nameInput) { nameInput.focus(); nameInput.select(); } }, 50);
+  }
+}
+
+function cloneModalClose() {
+  const modal = document.getElementById('clone-modal');
+  if (modal) modal.style.display = 'none';
+  _cloneSourceId = null;
+}
+
+function cloneNameCheck() {
+  const val = (document.getElementById('clone-name-input')?.value ?? '').trim();
+  const btn = document.getElementById('clone-confirm-btn');
+  if (btn) btn.disabled = !val;
+}
+
+async function cloneConfirm() {
+  const name = (document.getElementById('clone-name-input')?.value ?? '').trim();
+  if (!name || !_cloneSourceId) return;
+
+  const confirmBtn = document.getElementById('clone-confirm-btn');
+  const alertEl = document.getElementById('clone-alert');
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (alertEl) alertEl.innerHTML = '';
+
+  const r = await fetch(`/api/suites/${_cloneSourceId}/clone`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name })
+  });
+  const data = await r.json().catch(() => ({}));
+
+  if (!r.ok) {
+    if (alertEl) alertEl.innerHTML = `<div style="color:var(--danger);font-size:12px">${escHtml(data.error || 'Clone failed')}</div>`;
+    if (confirmBtn) confirmBtn.disabled = false;
+    return;
+  }
+
+  cloneModalClose();
+  await suiteLoad();
+  if (data.id) suiteEditById(data.id);
+}

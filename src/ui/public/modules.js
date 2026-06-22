@@ -5448,6 +5448,7 @@ function suiteRender() {
               <td>
                 <div style="display:flex;gap:4px">
                   ${isViewer() ? '' : `<button class="tbl-btn" onclick="suiteEditById('${escHtml(s.id)}')">Edit</button>`}
+                  ${isViewer() ? '' : `<button class="tbl-btn" onclick="cloneModalOpen('${escHtml(s.id)}','${escHtml(s.name)}')">Clone</button>`}
                   ${isViewer() ? '' : `<button class="tbl-btn del" onclick="suiteDelete('${escHtml(s.id)}','${escHtml(s.name)}')">Delete</button>`}
                 </div>
               </td>
@@ -5991,16 +5992,16 @@ async function suiteEditById(id) {
   const schedWrap = document.getElementById('sm-sched-wrap');
   if (schedWrap) {
     schedWrap.style.display = '';
-    // Populate sched-env from project environments
+    // Populate sched-env and store envs for card view
     const project = allProjects.find(p => p.id === currentProjectId);
+    const envs = project ? (project.environments || []) : [];
     const schedEnvSel = document.getElementById('sched-env');
-    if (schedEnvSel && project) {
-      const envs = project.environments || [];
-      schedEnvSel.innerHTML = '<option value="">— Select —</option>' +
-        envs.map(e => `<option value="${escHtml(e.id)}"${e.id === s.environmentId ? ' selected' : ''}>${escHtml(e.name)}</option>`).join('');
+    if (schedEnvSel) {
+      schedEnvSel.innerHTML = '<option value="">— Select environment —</option>' +
+        envs.map(e => `<option value="${escHtml(e.id)}">${escHtml(e.name)}</option>`).join('');
     }
-    schedFormHide();
-    await schedLoad();
+    window._currentProjectEnvs = envs;
+    await _schedLoadForModal(id);
   }
 
   flakyConfigLoad(id, currentProjectId);
@@ -6054,11 +6055,6 @@ async function suiteSave() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Error saving suite');
 
-    // Unified Save: Sync local schedules if in edit mode
-    if (editingSuiteId && typeof smLocalSchedules !== 'undefined' && smLocalSchedules.length > 0) {
-      await _syncLocalSchedules(editingSuiteId);
-    }
-
     suiteCloseModal();
     await suiteLoad();
   } catch (err) {
@@ -6066,28 +6062,6 @@ async function suiteSave() {
   }
 }
 
-/** Local schedule management for unified save */
-let smLocalSchedules = [];
-function schedSaveLocal() {
-  const label = document.getElementById('sched-label').value.trim();
-  const envId = document.getElementById('sched-env').value;
-  const cron = document.getElementById('sched-cron').value.trim() || document.getElementById('sched-preset').value;
-  if (!label || !envId || !cron) return modAlert('suite-modal-alert', 'error', 'All schedule fields required');
-  smLocalSchedules.push({ label, environmentId: envId, cronExpression: cron });
-  _renderLocalSchedules();
-  schedFormHide();
-}
-
-async function _syncLocalSchedules(suiteId) {
-  for (const s of smLocalSchedules) {
-    await fetch('/api/schedules', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...s, suiteId, projectId: currentProjectId, enabled: true })
-    });
-  }
-  smLocalSchedules = [];
-}
 
 async function suiteDelete(id, name) {
   if (!confirm(`Delete suite "${name}"?`)) return;
@@ -6100,6 +6074,392 @@ function suiteCloseModal() { closeModal('modal-suite'); editingSuiteId = null; c
 // suiteOpenDetail removed — suite detail overlay is no longer used.
 // Schedules are now loaded inside the Edit Suite modal via _schedLoadForModal().
 
+// ── Schedule Builder state ────────────────────────────────────────────────────
+let _schedFreq = 'weekly';
+let _schedEditId = null;
+let _schedCurrentCard = null;
+let _schedCronOpen = false;
+
+// ── Schedule helper functions ─────────────────────────────────────────────────
+function _schedToCron(freq, dow, dom, hour, min) {
+  if (freq === 'hourly')      return `0 * * * *`;
+  if (freq === 'daily')       return `${min} ${hour} * * *`;
+  if (freq === 'weekly')      return `${min} ${hour} * * ${dow}`;
+  if (freq === 'fortnightly') return `${min} ${hour} 1,15 * *`;
+  if (freq === 'monthly')     return `${min} ${hour} ${dom} * *`;
+  return `${min} ${hour} * * *`;
+}
+
+function _schedFreqLabel(freq, dow, dom, hour, min) {
+  const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const h = String(hour).padStart(2,'0'), m = String(min).padStart(2,'0');
+  if (freq === 'hourly')      return `Every hour`;
+  if (freq === 'daily')       return `Daily at ${h}:${m} UTC`;
+  if (freq === 'weekly')      return `Every ${days[dow]} at ${h}:${m} UTC`;
+  if (freq === 'fortnightly') return `Every 2 weeks (1st & 15th) at ${h}:${m} UTC`;
+  if (freq === 'monthly')     return `Monthly on day ${dom} at ${h}:${m} UTC`;
+  return '';
+}
+
+function _schedNextRun(freq, dow, dom, hour, min) {
+  const now = new Date();
+  let next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), Number(hour), Number(min), 0));
+
+  if (freq === 'hourly') {
+    next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), 0, 0));
+    if (next <= now) next.setUTCHours(next.getUTCHours() + 1);
+  } else if (freq === 'daily') {
+    if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
+  } else if (freq === 'weekly') {
+    const cur = next.getUTCDay();
+    let diff = Number(dow) - cur;
+    if (diff < 0 || (diff === 0 && next <= now)) diff += 7;
+    next.setUTCDate(next.getUTCDate() + diff);
+  } else if (freq === 'fortnightly') {
+    const d = now.getUTCDate();
+    if (d < 1 || (d === 1 && next <= now)) { next.setUTCDate(1); }
+    else if (d < 15 || (d === 15 && next <= now)) { next.setUTCDate(15); }
+    else { next.setUTCMonth(next.getUTCMonth() + 1); next.setUTCDate(1); }
+  } else if (freq === 'monthly') {
+    next.setUTCDate(Number(dom));
+    if (next <= now) { next.setUTCMonth(next.getUTCMonth() + 1); next.setUTCDate(Number(dom)); }
+  }
+
+  const weekday = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][next.getUTCDay()];
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const h = String(next.getUTCHours()).padStart(2,'0');
+  const m = String(next.getUTCMinutes()).padStart(2,'0');
+  return `${weekday} ${next.getUTCDate()} ${months[next.getUTCMonth()]} ${next.getUTCFullYear()} at ${h}:${m} UTC`;
+}
+
+// ── Schedule builder init + open/close ────────────────────────────────────────
+function _schedInitBuilder() {
+  const hourSel = document.getElementById('sched-hour');
+  if (hourSel && !hourSel.options.length) {
+    for (let i = 0; i < 24; i++) {
+      const o = document.createElement('option');
+      o.value = i; o.textContent = String(i).padStart(2,'0');
+      if (i === 9) o.selected = true;
+      hourSel.appendChild(o);
+    }
+  }
+  const domSel = document.getElementById('sched-dom');
+  if (domSel && !domSel.options.length) {
+    const suffixes = {1:'st',2:'nd',3:'rd'};
+    for (let i = 1; i <= 28; i++) {
+      const s = suffixes[i] || 'th';
+      const o = document.createElement('option');
+      o.value = i; o.textContent = `${i}${s}`; domSel.appendChild(o);
+    }
+  }
+  const chips = document.getElementById('sched-freq-chips');
+  if (chips) {
+    chips.innerHTML = ['hourly','daily','weekly','fortnightly','monthly'].map(f =>
+      `<button class="sched-chip${f === _schedFreq ? ' sched-chip-active' : ''}" data-freq="${f}" onclick="schedFreqSelect('${f}')">${f.charAt(0).toUpperCase()+f.slice(1)}</button>`
+    ).join('');
+  }
+  schedFreqSelect(_schedFreq, true);
+}
+
+function schedBuilderShow() {
+  _schedFreq = 'weekly';
+  _schedEditId = null;
+  document.getElementById('sched-empty').style.display = 'none';
+  document.getElementById('sched-card').style.display = 'none';
+  document.getElementById('sched-builder').style.display = '';
+  document.getElementById('sched-label').value = '';
+  document.getElementById('sched-cron-wrap').style.display = 'none';
+  document.getElementById('sched-cron-btn').textContent = '▶ Show cron expression';
+  _schedCronOpen = false;
+  _schedInitBuilder();
+  schedUpdatePreview();
+}
+
+function schedBuilderCancel() {
+  document.getElementById('sched-builder').style.display = 'none';
+  if (_schedCurrentCard) {
+    document.getElementById('sched-card').style.display = '';
+  } else {
+    document.getElementById('sched-empty').style.display = '';
+  }
+}
+
+// ── Frequency selection + sub-option visibility ───────────────────────────────
+function schedFreqSelect(freq, skipRender) {
+  _schedFreq = freq;
+  if (!skipRender) {
+    document.querySelectorAll('.sched-chip').forEach(c => {
+      c.classList.toggle('sched-chip-active', c.dataset.freq === freq);
+    });
+  }
+  const showDow = freq === 'weekly';
+  const showDom = freq === 'monthly';
+  const showTime = freq !== 'hourly';
+  const dowWrap = document.getElementById('sched-dow-wrap');
+  const domWrap = document.getElementById('sched-dom-wrap');
+  const timeWrap = document.getElementById('sched-time-wrap');
+  if (dowWrap) dowWrap.style.display = showDow ? '' : 'none';
+  if (domWrap) domWrap.style.display = showDom ? '' : 'none';
+  if (timeWrap) timeWrap.style.display = showTime ? '' : 'none';
+  schedUpdatePreview();
+}
+
+function schedCronToggle() {
+  _schedCronOpen = !_schedCronOpen;
+  const wrap = document.getElementById('sched-cron-wrap');
+  const btn = document.getElementById('sched-cron-btn');
+  if (wrap) wrap.style.display = _schedCronOpen ? '' : 'none';
+  if (btn) btn.textContent = _schedCronOpen ? '▼ Hide cron expression' : '▶ Show cron expression';
+  schedUpdatePreview();
+}
+
+// ── Preview update + save button state ────────────────────────────────────────
+function schedUpdatePreview() {
+  const dow  = Number(document.getElementById('sched-dow')?.value ?? 1);
+  const dom  = Number(document.getElementById('sched-dom')?.value ?? 1);
+  const hour = Number(document.getElementById('sched-hour')?.value ?? 9);
+  const min  = Number(document.getElementById('sched-min')?.value ?? 0);
+  const label = (document.getElementById('sched-label')?.value ?? '').trim();
+  const envId = document.getElementById('sched-env')?.value ?? '';
+
+  const cron = _schedToCron(_schedFreq, dow, dom, hour, min);
+  const next = _schedNextRun(_schedFreq, dow, dom, hour, min);
+
+  const previewEl = document.getElementById('sched-preview-text');
+  if (previewEl) previewEl.textContent = next;
+
+  const cronEl = document.getElementById('sched-cron-display');
+  if (cronEl) cronEl.textContent = cron;
+
+  const saveBtn = document.getElementById('sched-save-btn');
+  if (saveBtn) saveBtn.disabled = !label || !envId;
+}
+
+// ── Save schedule ─────────────────────────────────────────────────────────────
+async function schedBuilderSave() {
+  const dow  = Number(document.getElementById('sched-dow')?.value ?? 1);
+  const dom  = Number(document.getElementById('sched-dom')?.value ?? 1);
+  const hour = Number(document.getElementById('sched-hour')?.value ?? 9);
+  const min  = Number(document.getElementById('sched-min')?.value ?? 0);
+  const label = document.getElementById('sched-label').value.trim();
+  const envId = document.getElementById('sched-env').value;
+  const cronExpression = _schedToCron(_schedFreq, dow, dom, hour, min);
+  const suiteId = editingSuiteId;
+
+  if (!label || !envId) return modAlert('suite-modal-alert', 'error', 'Schedule Name and Environment are required');
+
+  const method = _schedEditId ? 'PUT' : 'POST';
+  const url = _schedEditId ? `/api/schedules/${_schedEditId}` : '/api/schedules';
+  const body = { suiteId, environmentId: envId, cronExpression, label, enabled: true };
+
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) return modAlert('suite-modal-alert', 'error', data.error || 'Failed to save schedule');
+
+  _schedEditId = null;
+  await _schedLoadForModal(suiteId);
+  modAlert('suite-modal-alert', 'success', 'Schedule saved');
+}
+
+// ── Schedule card: load ───────────────────────────────────────────────────────
+async function _schedLoadForModal(suiteId) {
+  _schedCurrentCard = null;
+  const emptyEl = document.getElementById('sched-empty');
+  const builderEl = document.getElementById('sched-builder');
+  const cardEl = document.getElementById('sched-card');
+  if (emptyEl) emptyEl.style.display = 'none';
+  if (builderEl) builderEl.style.display = 'none';
+  if (cardEl) cardEl.style.display = 'none';
+
+  if (!suiteId) {
+    if (emptyEl) emptyEl.style.display = '';
+    return;
+  }
+
+  const r = await fetch(`/api/schedules?suiteId=${suiteId}`);
+  const schedules = await r.json().catch(() => []);
+  if (!schedules.length) {
+    if (emptyEl) emptyEl.style.display = '';
+    return;
+  }
+
+  const s = schedules[0];
+  _schedCurrentCard = s;
+
+  const allEnvs = window._currentProjectEnvs || [];
+  const envObj = allEnvs.find(e => e.id === s.environmentId);
+
+  const cardLabel = document.getElementById('sched-card-label');
+  const cardFreq = document.getElementById('sched-card-freq');
+  const cardEnv = document.getElementById('sched-card-env');
+  const cardLast = document.getElementById('sched-card-last');
+  const cardNext = document.getElementById('sched-card-next');
+
+  if (cardLabel) cardLabel.textContent = s.label || '—';
+  // Parse cron to derive freq/dow/dom/hour/min for human label
+  (function() {
+    const parts = (s.cronExpression || '0 9 * * 1').split(' ');
+    const min = Number(parts[0]) || 0;
+    const hour = parts[1] === '*' ? 0 : (Number(parts[1]) || 9);
+    const dom = parts[2];
+    const dow = parts[4];
+    let freq;
+    if (parts[1] === '*') { freq = 'hourly'; }
+    else if (dom === '1,15') { freq = 'fortnightly'; }
+    else if (dow !== '*') { freq = 'weekly'; }
+    else if (dom !== '*') { freq = 'monthly'; }
+    else { freq = 'daily'; }
+    if (cardFreq) cardFreq.textContent = _schedFreqLabel(freq, Number(dow) || 1, Number(dom) || 1, hour, min);
+  })();
+  if (cardEnv) cardEnv.textContent = envObj ? envObj.name : (s.environmentId || '—');
+  if (cardLast) cardLast.textContent = s.lastRunAt ? new Date(s.lastRunAt).toLocaleString() : 'Never';
+  if (cardNext) cardNext.textContent = '(at next scheduled time)';
+
+  const toggle = document.getElementById('sched-enabled-toggle');
+  if (toggle) {
+    toggle.checked = s.enabled !== false;
+    _schedUpdateToggleStyle(s.enabled !== false);
+  }
+
+  if (cardEl) cardEl.style.display = '';
+}
+
+function _schedUpdateToggleStyle(on) {
+  const track = document.getElementById('sched-toggle-track');
+  const thumb = document.getElementById('sched-toggle-thumb');
+  if (track) track.style.background = on ? 'var(--primary)' : 'var(--neutral-300)';
+  if (thumb) thumb.style.transform = on ? 'translateX(16px)' : 'translateX(0)';
+}
+
+// ── Schedule card: edit ───────────────────────────────────────────────────────
+function schedCardEdit() {
+  if (!_schedCurrentCard) return;
+  _schedEditId = _schedCurrentCard.id;
+  const parts = (_schedCurrentCard.cronExpression || '0 9 * * 1').split(' ');
+  const min = parts[0], hour = parts[1], dom = parts[2], dow = parts[4];
+
+  if (hour === '*') { _schedFreq = 'hourly'; }
+  else if (dom === '1,15') { _schedFreq = 'fortnightly'; }
+  else if (dow !== '*') { _schedFreq = 'weekly'; }
+  else if (dom !== '*') { _schedFreq = 'monthly'; }
+  else { _schedFreq = 'daily'; }
+
+  const cardEl = document.getElementById('sched-card');
+  const builderEl = document.getElementById('sched-builder');
+  if (cardEl) cardEl.style.display = 'none';
+  if (builderEl) builderEl.style.display = '';
+
+  document.getElementById('sched-label').value = _schedCurrentCard.label || '';
+  document.getElementById('sched-cron-wrap').style.display = 'none';
+  document.getElementById('sched-cron-btn').textContent = '▶ Show cron expression';
+  _schedCronOpen = false;
+
+  _schedInitBuilder();
+  setTimeout(() => {
+    const envSel = document.getElementById('sched-env');
+    if (envSel && _schedCurrentCard.environmentId) envSel.value = _schedCurrentCard.environmentId;
+    const hourSel = document.getElementById('sched-hour');
+    if (hourSel && hour !== '*') hourSel.value = Number(hour);
+    const minSel = document.getElementById('sched-min');
+    if (minSel) minSel.value = Number(min) || 0;
+    if (_schedFreq === 'weekly' && dow !== '*') {
+      const dowSel = document.getElementById('sched-dow');
+      if (dowSel) dowSel.value = Number(dow);
+    }
+    if (_schedFreq === 'monthly' && dom !== '*' && dom !== '1,15') {
+      const domSel = document.getElementById('sched-dom');
+      if (domSel) domSel.value = Number(dom);
+    }
+    schedUpdatePreview();
+  }, 50);
+}
+
+// ── Schedule card: delete ─────────────────────────────────────────────────────
+async function schedCardDelete() {
+  if (!_schedCurrentCard) return;
+  if (!confirm(`Delete schedule "${_schedCurrentCard.label}"? This cannot be undone.`)) return;
+  const r = await fetch(`/api/schedules/${_schedCurrentCard.id}`, { method: 'DELETE' });
+  if (!r.ok) { modAlert('suite-modal-alert', 'error', 'Failed to delete schedule'); return; }
+  _schedCurrentCard = null;
+  await _schedLoadForModal(editingSuiteId);
+  modAlert('suite-modal-alert', 'success', 'Schedule deleted');
+}
+
+// ── Schedule card: toggle enabled ─────────────────────────────────────────────
+async function schedToggleEnabled(enabled) {
+  if (!_schedCurrentCard) return;
+  _schedUpdateToggleStyle(enabled);
+  const r = await fetch(`/api/schedules/${_schedCurrentCard.id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ..._schedCurrentCard, enabled })
+  });
+  if (!r.ok) {
+    _schedUpdateToggleStyle(!enabled);
+    const toggle = document.getElementById('sched-enabled-toggle');
+    if (toggle) toggle.checked = !enabled;
+    modAlert('suite-modal-alert', 'error', 'Failed to update schedule');
+    return;
+  }
+  _schedCurrentCard.enabled = enabled;
+}
+
+// ── Clone Suite Modal ─────────────────────────────────────────────────────────
+let _cloneSourceId = null;
+
+function cloneModalOpen(suiteId, suiteName) {
+  _cloneSourceId = suiteId;
+  const nameInput = document.getElementById('clone-name-input');
+  const alertEl = document.getElementById('clone-alert');
+  const confirmBtn = document.getElementById('clone-confirm-btn');
+  if (nameInput) { nameInput.value = `${suiteName} [Copy]`; }
+  if (alertEl) alertEl.innerHTML = '';
+  if (confirmBtn) confirmBtn.disabled = false;
+  const modal = document.getElementById('clone-modal');
+  if (modal) {
+    modal.style.display = 'flex';
+    setTimeout(() => { if (nameInput) { nameInput.focus(); nameInput.select(); } }, 50);
+  }
+}
+
+function cloneModalClose() {
+  const modal = document.getElementById('clone-modal');
+  if (modal) modal.style.display = 'none';
+  _cloneSourceId = null;
+}
+
+function cloneNameCheck() {
+  const val = (document.getElementById('clone-name-input')?.value ?? '').trim();
+  const btn = document.getElementById('clone-confirm-btn');
+  if (btn) btn.disabled = !val;
+}
+
+async function cloneConfirm() {
+  const name = (document.getElementById('clone-name-input')?.value ?? '').trim();
+  if (!name || !_cloneSourceId) return;
+
+  const confirmBtn = document.getElementById('clone-confirm-btn');
+  const alertEl = document.getElementById('clone-alert');
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (alertEl) alertEl.innerHTML = '';
+
+  const r = await fetch(`/api/suites/${_cloneSourceId}/clone`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name })
+  });
+  const data = await r.json().catch(() => ({}));
+
+  if (!r.ok) {
+    if (alertEl) alertEl.innerHTML = `<div style="color:var(--danger);font-size:12px">${escHtml(data.error || 'Clone failed')}</div>`;
+    if (confirmBtn) confirmBtn.disabled = false;
+    return;
+  }
+
+  cloneModalClose();
+  await suiteLoad();
+  if (data.id) suiteEditById(data.id);
+}
 // ══════════════════════════════════════════════════════════════════════════════
 // Scheduled Runs
 // ══════════════════════════════════════════════════════════════════════════════
@@ -6339,7 +6699,7 @@ function _execCheckBrowserConstraint() {
   return true;
 }
 
-function execOnSuiteChange() {
+async function execOnSuiteChange() {
   const suiteId = document.getElementById('exec-suite-sel')?.value;
   const envSel = document.getElementById('exec-env-sel');
   const scriptsWrap = document.getElementById('exec-scripts-wrap');
@@ -6356,6 +6716,8 @@ function execOnSuiteChange() {
     _execSuiteHasTestData = false;
     const warnEl = document.getElementById('exec-browser-warning');
     if (warnEl) warnEl.style.display = 'none';
+    const schedBannerEarly = document.getElementById('exec-sched-banner');
+    if (schedBannerEarly) schedBannerEarly.style.display = 'none';
     return;
   }
 
@@ -6366,6 +6728,34 @@ function execOnSuiteChange() {
   // Populate environment dropdown
   envSel.innerHTML = '<option value="">— Select Environment —</option>' +
     envs.map(e => `<option value="${escHtml(e.id)}"${e.id === suite?.environmentId ? ' selected' : ''}>${escHtml(e.name)} — ${escHtml(e.url)}</option>`).join('');
+
+  // Load schedule banner
+  const schedBanner = document.getElementById('exec-sched-banner');
+  if (schedBanner) {
+    schedBanner.style.display = 'none';
+    if (suiteId) {
+      try {
+        const sr = await fetch(`/api/schedules?suiteId=${suiteId}`);
+        const schedules = await sr.json();
+        if (Array.isArray(schedules) && schedules.length) {
+          const s = schedules[0];
+          const nameEl = document.getElementById('exec-sched-name');
+          const freqEl = document.getElementById('exec-sched-freq');
+          if (nameEl) nameEl.textContent = s.label || 'Active Schedule';
+          if (freqEl) freqEl.textContent = s.cronExpression || '';
+          schedBanner.style.display = '';
+          // Pre-select schedule environment
+          if (s.environmentId) {
+            const envSelEl = document.getElementById('exec-env-sel');
+            if (envSelEl) {
+              const opt = envSelEl.querySelector(`option[value="${s.environmentId}"]`);
+              if (opt) envSelEl.value = s.environmentId;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
 
   // Show scripts
   const scriptIds = suite?.scriptIds || [];
@@ -7286,6 +7676,15 @@ window.addEventListener('DOMContentLoaded', async () => {
 // EXECUTION HISTORY MODULE
 // ══════════════════════════════════════════════════════════════════════════════
 
+function _histOriginBadge(executedBy) {
+  if (!executedBy) return `<span style="color:#6b7280">👤 —</span>`;
+  if (executedBy.startsWith('scheduler:')) {
+    const label = executedBy.replace('scheduler:', '');
+    return `<span title="Scheduled: ${escHtml(label)}" style="color:#7c3aed;font-size:11px">🕐 ${escHtml(label)}</span>`;
+  }
+  return `<span title="Manual run by ${escHtml(executedBy)}" style="color:#374151;font-size:11px">👤 ${escHtml(executedBy)}</span>`;
+}
+
 let _histRuns = [];
 let _histSortCol = 'startedAt';
 let _histSortDir = -1; // -1 = desc, 1 = asc
@@ -7370,7 +7769,7 @@ function histRender() {
     const shortId = (r.runId || '').slice(0, 8);
     const suite = escHtml(r.suiteName || r.planId || '—');
     const env = escHtml(r.environmentName || '—');
-    const by = escHtml(r.executedBy || '—');
+    const by = _histOriginBadge(r.executedBy);
     const isDone = r.status === 'done' || r.status === 'failed';
     const reportBtn = isDone
       ? `<button class="btn btn-secondary btn-xs" onclick="histOpenReport('${escHtml(r.runId)}')">&#128196; View Report</button>`
@@ -7493,7 +7892,7 @@ async function histViewDetail(runId) {
           <div class="hist-summary-item"><span class="hist-lbl">Project</span><span class="hist-val">${escHtml(r.projectName || '—')}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">Test Suite</span><span class="hist-val">${escHtml(r.suiteName || r.planId || '—')}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">Environment</span><span class="hist-val">${escHtml(r.environmentName || '—')}</span></div>
-          <div class="hist-summary-item"><span class="hist-lbl">Executed By</span><span class="hist-val">${escHtml(r.executedBy || '—')}</span></div>
+          <div class="hist-summary-item"><span class="hist-lbl">Executed By</span><span class="hist-val">${_histOriginBadge(r.executedBy)}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">Status</span><span class="hist-val">${statusBadge}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">Start Time</span><span class="hist-val">${r.startedAt ? _histFmtDate(r.startedAt) : '—'}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">End Time</span><span class="hist-val">${r.finishedAt ? _histFmtDate(r.finishedAt) : '—'}</span></div>
@@ -7673,7 +8072,7 @@ function _histRenderComparison(r1, r2) {
             <div style="font-size:11.5px;color:#6b7280">&#128197; ${fmtDate(r.startedAt)}</div>
             <div style="font-size:11.5px;color:#6b7280">&#9201; ${fmtDur(r.startedAt, r.finishedAt)}</div>
             <div style="font-size:11.5px;color:#6b7280">&#127758; ${escHtml(r.environmentName || '—')}</div>
-            <div style="font-size:11.5px;color:#6b7280">&#128100; ${escHtml(r.executedBy || '—')}</div>
+            <div style="font-size:11.5px">${_histOriginBadge(r.executedBy)}</div>
           </div>
           <div style="display:flex;align-items:center;gap:14px">
             <span style="color:#4ec9b0;font-size:18px;font-weight:800">✓ ${r.passed || 0}</span>
