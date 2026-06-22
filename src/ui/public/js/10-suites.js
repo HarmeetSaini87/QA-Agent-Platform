@@ -809,16 +809,16 @@ async function suiteEditById(id) {
   const schedWrap = document.getElementById('sm-sched-wrap');
   if (schedWrap) {
     schedWrap.style.display = '';
-    // Populate sched-env from project environments
+    // Populate sched-env and store envs for card view
     const project = allProjects.find(p => p.id === currentProjectId);
+    const envs = project ? (project.environments || []) : [];
     const schedEnvSel = document.getElementById('sched-env');
-    if (schedEnvSel && project) {
-      const envs = project.environments || [];
-      schedEnvSel.innerHTML = '<option value="">— Select —</option>' +
-        envs.map(e => `<option value="${escHtml(e.id)}"${e.id === s.environmentId ? ' selected' : ''}>${escHtml(e.name)}</option>`).join('');
+    if (schedEnvSel) {
+      schedEnvSel.innerHTML = '<option value="">— Select environment —</option>' +
+        envs.map(e => `<option value="${escHtml(e.id)}">${escHtml(e.name)}</option>`).join('');
     }
-    schedFormHide();
-    await schedLoad();
+    window._currentProjectEnvs = envs;
+    await _schedLoadForModal(id);
   }
 
   flakyConfigLoad(id, currentProjectId);
@@ -1076,5 +1076,134 @@ async function schedBuilderSave() {
   _schedEditId = null;
   await _schedLoadForModal(suiteId);
   modAlert('suite-modal-alert', 'success', 'Schedule saved');
+}
+
+// ── Schedule card: load ───────────────────────────────────────────────────────
+async function _schedLoadForModal(suiteId) {
+  _schedCurrentCard = null;
+  const emptyEl = document.getElementById('sched-empty');
+  const builderEl = document.getElementById('sched-builder');
+  const cardEl = document.getElementById('sched-card');
+  if (emptyEl) emptyEl.style.display = 'none';
+  if (builderEl) builderEl.style.display = 'none';
+  if (cardEl) cardEl.style.display = 'none';
+
+  if (!suiteId) {
+    if (emptyEl) emptyEl.style.display = '';
+    return;
+  }
+
+  const r = await fetch(`/api/schedules?suiteId=${suiteId}`);
+  const schedules = await r.json().catch(() => []);
+  if (!schedules.length) {
+    if (emptyEl) emptyEl.style.display = '';
+    return;
+  }
+
+  const s = schedules[0];
+  _schedCurrentCard = s;
+
+  const allEnvs = window._currentProjectEnvs || [];
+  const envObj = allEnvs.find(e => e.id === s.environmentId);
+
+  const cardLabel = document.getElementById('sched-card-label');
+  const cardFreq = document.getElementById('sched-card-freq');
+  const cardEnv = document.getElementById('sched-card-env');
+  const cardLast = document.getElementById('sched-card-last');
+  const cardNext = document.getElementById('sched-card-next');
+
+  if (cardLabel) cardLabel.textContent = s.label || '—';
+  if (cardFreq) cardFreq.textContent = s.cronExpression || '';
+  if (cardEnv) cardEnv.textContent = envObj ? envObj.name : (s.environmentId || '—');
+  if (cardLast) cardLast.textContent = s.lastRunAt ? new Date(s.lastRunAt).toLocaleString() : 'Never';
+  if (cardNext) cardNext.textContent = '(at next scheduled time)';
+
+  const toggle = document.getElementById('sched-enabled-toggle');
+  if (toggle) {
+    toggle.checked = s.enabled !== false;
+    _schedUpdateToggleStyle(s.enabled !== false);
+  }
+
+  if (cardEl) cardEl.style.display = '';
+}
+
+function _schedUpdateToggleStyle(on) {
+  const track = document.getElementById('sched-toggle-track');
+  const thumb = document.getElementById('sched-toggle-thumb');
+  if (track) track.style.background = on ? 'var(--primary)' : 'var(--neutral-300)';
+  if (thumb) thumb.style.transform = on ? 'translateX(16px)' : 'translateX(0)';
+}
+
+// ── Schedule card: edit ───────────────────────────────────────────────────────
+function schedCardEdit() {
+  if (!_schedCurrentCard) return;
+  _schedEditId = _schedCurrentCard.id;
+  const parts = (_schedCurrentCard.cronExpression || '0 9 * * 1').split(' ');
+  const min = parts[0], hour = parts[1], dom = parts[2], dow = parts[4];
+
+  if (hour === '*') { _schedFreq = 'hourly'; }
+  else if (dom === '1,15') { _schedFreq = 'fortnightly'; }
+  else if (dow !== '*') { _schedFreq = 'weekly'; }
+  else if (dom !== '*') { _schedFreq = 'monthly'; }
+  else { _schedFreq = 'daily'; }
+
+  const cardEl = document.getElementById('sched-card');
+  const builderEl = document.getElementById('sched-builder');
+  if (cardEl) cardEl.style.display = 'none';
+  if (builderEl) builderEl.style.display = '';
+
+  document.getElementById('sched-label').value = _schedCurrentCard.label || '';
+  document.getElementById('sched-cron-wrap').style.display = 'none';
+  document.getElementById('sched-cron-btn').textContent = '▶ Show cron expression';
+  _schedCronOpen = false;
+
+  _schedInitBuilder();
+  setTimeout(() => {
+    const envSel = document.getElementById('sched-env');
+    if (envSel && _schedCurrentCard.environmentId) envSel.value = _schedCurrentCard.environmentId;
+    const hourSel = document.getElementById('sched-hour');
+    if (hourSel && hour !== '*') hourSel.value = Number(hour);
+    const minSel = document.getElementById('sched-min');
+    if (minSel) minSel.value = Number(min) || 0;
+    if (_schedFreq === 'weekly' && dow !== '*') {
+      const dowSel = document.getElementById('sched-dow');
+      if (dowSel) dowSel.value = Number(dow);
+    }
+    if (_schedFreq === 'monthly' && dom !== '*' && dom !== '1,15') {
+      const domSel = document.getElementById('sched-dom');
+      if (domSel) domSel.value = Number(dom);
+    }
+    schedUpdatePreview();
+  }, 50);
+}
+
+// ── Schedule card: delete ─────────────────────────────────────────────────────
+async function schedCardDelete() {
+  if (!_schedCurrentCard) return;
+  if (!confirm(`Delete schedule "${_schedCurrentCard.label}"? This cannot be undone.`)) return;
+  const r = await fetch(`/api/schedules/${_schedCurrentCard.id}`, { method: 'DELETE' });
+  if (!r.ok) { modAlert('suite-modal-alert', 'error', 'Failed to delete schedule'); return; }
+  _schedCurrentCard = null;
+  await _schedLoadForModal(editingSuiteId);
+  modAlert('suite-modal-alert', 'success', 'Schedule deleted');
+}
+
+// ── Schedule card: toggle enabled ─────────────────────────────────────────────
+async function schedToggleEnabled(enabled) {
+  if (!_schedCurrentCard) return;
+  _schedUpdateToggleStyle(enabled);
+  const r = await fetch(`/api/schedules/${_schedCurrentCard.id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ..._schedCurrentCard, enabled })
+  });
+  if (!r.ok) {
+    _schedUpdateToggleStyle(!enabled);
+    const toggle = document.getElementById('sched-enabled-toggle');
+    if (toggle) toggle.checked = !enabled;
+    modAlert('suite-modal-alert', 'error', 'Failed to update schedule');
+    return;
+  }
+  _schedCurrentCard.enabled = enabled;
 }
 
