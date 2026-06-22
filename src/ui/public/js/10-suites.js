@@ -1113,7 +1113,21 @@ async function _schedLoadForModal(suiteId) {
   const cardNext = document.getElementById('sched-card-next');
 
   if (cardLabel) cardLabel.textContent = s.label || '—';
-  if (cardFreq) cardFreq.textContent = s.cronExpression || '';
+  // Parse cron to derive freq/dow/dom/hour/min for human label
+  (function() {
+    const parts = (s.cronExpression || '0 9 * * 1').split(' ');
+    const min = Number(parts[0]) || 0;
+    const hour = parts[1] === '*' ? 0 : (Number(parts[1]) || 9);
+    const dom = parts[2];
+    const dow = parts[4];
+    let freq;
+    if (parts[1] === '*') { freq = 'hourly'; }
+    else if (dom === '1,15') { freq = 'fortnightly'; }
+    else if (dow !== '*') { freq = 'weekly'; }
+    else if (dom !== '*') { freq = 'monthly'; }
+    else { freq = 'daily'; }
+    if (cardFreq) cardFreq.textContent = _schedFreqLabel(freq, Number(dow) || 1, Number(dom) || 1, hour, min);
+  })();
   if (cardEnv) cardEnv.textContent = envObj ? envObj.name : (s.environmentId || '—');
   if (cardLast) cardLast.textContent = s.lastRunAt ? new Date(s.lastRunAt).toLocaleString() : 'Never';
   if (cardNext) cardNext.textContent = '(at next scheduled time)';
