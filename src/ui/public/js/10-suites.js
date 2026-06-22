@@ -872,11 +872,6 @@ async function suiteSave() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Error saving suite');
 
-    // Unified Save: Sync local schedules if in edit mode
-    if (editingSuiteId && typeof smLocalSchedules !== 'undefined' && smLocalSchedules.length > 0) {
-      await _syncLocalSchedules(editingSuiteId);
-    }
-
     suiteCloseModal();
     await suiteLoad();
   } catch (err) {
@@ -884,28 +879,6 @@ async function suiteSave() {
   }
 }
 
-/** Local schedule management for unified save */
-let smLocalSchedules = [];
-function schedSaveLocal() {
-  const label = document.getElementById('sched-label').value.trim();
-  const envId = document.getElementById('sched-env').value;
-  const cron = document.getElementById('sched-cron').value.trim() || document.getElementById('sched-preset').value;
-  if (!label || !envId || !cron) return modAlert('suite-modal-alert', 'error', 'All schedule fields required');
-  smLocalSchedules.push({ label, environmentId: envId, cronExpression: cron });
-  _renderLocalSchedules();
-  schedFormHide();
-}
-
-async function _syncLocalSchedules(suiteId) {
-  for (const s of smLocalSchedules) {
-    await fetch('/api/schedules', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...s, suiteId, projectId: currentProjectId, enabled: true })
-    });
-  }
-  smLocalSchedules = [];
-}
 
 async function suiteDelete(id, name) {
   if (!confirm(`Delete suite "${name}"?`)) return;
@@ -917,4 +890,191 @@ function suiteCloseModal() { closeModal('modal-suite'); editingSuiteId = null; c
 
 // suiteOpenDetail removed — suite detail overlay is no longer used.
 // Schedules are now loaded inside the Edit Suite modal via _schedLoadForModal().
+
+// ── Schedule Builder state ────────────────────────────────────────────────────
+let _schedFreq = 'weekly';
+let _schedEditId = null;
+let _schedCurrentCard = null;
+let _schedCronOpen = false;
+
+// ── Schedule helper functions ─────────────────────────────────────────────────
+function _schedToCron(freq, dow, dom, hour, min) {
+  if (freq === 'hourly')      return `0 * * * *`;
+  if (freq === 'daily')       return `${min} ${hour} * * *`;
+  if (freq === 'weekly')      return `${min} ${hour} * * ${dow}`;
+  if (freq === 'fortnightly') return `${min} ${hour} 1,15 * *`;
+  if (freq === 'monthly')     return `${min} ${hour} ${dom} * *`;
+  return `${min} ${hour} * * *`;
+}
+
+function _schedFreqLabel(freq, dow, dom, hour, min) {
+  const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const h = String(hour).padStart(2,'0'), m = String(min).padStart(2,'0');
+  if (freq === 'hourly')      return `Every hour`;
+  if (freq === 'daily')       return `Daily at ${h}:${m} UTC`;
+  if (freq === 'weekly')      return `Every ${days[dow]} at ${h}:${m} UTC`;
+  if (freq === 'fortnightly') return `Every 2 weeks (1st & 15th) at ${h}:${m} UTC`;
+  if (freq === 'monthly')     return `Monthly on day ${dom} at ${h}:${m} UTC`;
+  return '';
+}
+
+function _schedNextRun(freq, dow, dom, hour, min) {
+  const now = new Date();
+  let next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), Number(hour), Number(min), 0));
+
+  if (freq === 'hourly') {
+    next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), 0, 0));
+    if (next <= now) next.setUTCHours(next.getUTCHours() + 1);
+  } else if (freq === 'daily') {
+    if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
+  } else if (freq === 'weekly') {
+    const cur = next.getUTCDay();
+    let diff = Number(dow) - cur;
+    if (diff < 0 || (diff === 0 && next <= now)) diff += 7;
+    next.setUTCDate(next.getUTCDate() + diff);
+  } else if (freq === 'fortnightly') {
+    const d = now.getUTCDate();
+    if (d < 1 || (d === 1 && next <= now)) { next.setUTCDate(1); }
+    else if (d < 15 || (d === 15 && next <= now)) { next.setUTCDate(15); }
+    else { next.setUTCMonth(next.getUTCMonth() + 1); next.setUTCDate(1); }
+  } else if (freq === 'monthly') {
+    next.setUTCDate(Number(dom));
+    if (next <= now) { next.setUTCMonth(next.getUTCMonth() + 1); next.setUTCDate(Number(dom)); }
+  }
+
+  const weekday = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][next.getUTCDay()];
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const h = String(next.getUTCHours()).padStart(2,'0');
+  const m = String(next.getUTCMinutes()).padStart(2,'0');
+  return `${weekday} ${next.getUTCDate()} ${months[next.getUTCMonth()]} ${next.getUTCFullYear()} at ${h}:${m} UTC`;
+}
+
+// ── Schedule builder init + open/close ────────────────────────────────────────
+function _schedInitBuilder() {
+  const hourSel = document.getElementById('sched-hour');
+  if (hourSel && !hourSel.options.length) {
+    for (let i = 0; i < 24; i++) {
+      const o = document.createElement('option');
+      o.value = i; o.textContent = String(i).padStart(2,'0');
+      if (i === 9) o.selected = true;
+      hourSel.appendChild(o);
+    }
+  }
+  const domSel = document.getElementById('sched-dom');
+  if (domSel && !domSel.options.length) {
+    const suffixes = {1:'st',2:'nd',3:'rd'};
+    for (let i = 1; i <= 28; i++) {
+      const s = suffixes[i] || 'th';
+      const o = document.createElement('option');
+      o.value = i; o.textContent = `${i}${s}`; domSel.appendChild(o);
+    }
+  }
+  const chips = document.getElementById('sched-freq-chips');
+  if (chips) {
+    chips.innerHTML = ['hourly','daily','weekly','fortnightly','monthly'].map(f =>
+      `<button class="sched-chip${f === _schedFreq ? ' sched-chip-active' : ''}" data-freq="${f}" onclick="schedFreqSelect('${f}')">${f.charAt(0).toUpperCase()+f.slice(1)}</button>`
+    ).join('');
+  }
+  schedFreqSelect(_schedFreq, true);
+}
+
+function schedBuilderShow() {
+  _schedFreq = 'weekly';
+  _schedEditId = null;
+  document.getElementById('sched-empty').style.display = 'none';
+  document.getElementById('sched-card').style.display = 'none';
+  document.getElementById('sched-builder').style.display = '';
+  document.getElementById('sched-label').value = '';
+  document.getElementById('sched-cron-wrap').style.display = 'none';
+  document.getElementById('sched-cron-btn').textContent = '▶ Show cron expression';
+  _schedCronOpen = false;
+  _schedInitBuilder();
+  schedUpdatePreview();
+}
+
+function schedBuilderCancel() {
+  document.getElementById('sched-builder').style.display = 'none';
+  if (_schedCurrentCard) {
+    document.getElementById('sched-card').style.display = '';
+  } else {
+    document.getElementById('sched-empty').style.display = '';
+  }
+}
+
+// ── Frequency selection + sub-option visibility ───────────────────────────────
+function schedFreqSelect(freq, skipRender) {
+  _schedFreq = freq;
+  if (!skipRender) {
+    document.querySelectorAll('.sched-chip').forEach(c => {
+      c.classList.toggle('sched-chip-active', c.dataset.freq === freq);
+    });
+  }
+  const showDow = freq === 'weekly' || freq === 'fortnightly';
+  const showDom = freq === 'monthly';
+  const showTime = freq !== 'hourly';
+  const dowWrap = document.getElementById('sched-dow-wrap');
+  const domWrap = document.getElementById('sched-dom-wrap');
+  const timeWrap = document.getElementById('sched-time-wrap');
+  if (dowWrap) dowWrap.style.display = showDow ? '' : 'none';
+  if (domWrap) domWrap.style.display = showDom ? '' : 'none';
+  if (timeWrap) timeWrap.style.display = showTime ? '' : 'none';
+  schedUpdatePreview();
+}
+
+function schedCronToggle() {
+  _schedCronOpen = !_schedCronOpen;
+  const wrap = document.getElementById('sched-cron-wrap');
+  const btn = document.getElementById('sched-cron-btn');
+  if (wrap) wrap.style.display = _schedCronOpen ? '' : 'none';
+  if (btn) btn.textContent = _schedCronOpen ? '▼ Hide cron expression' : '▶ Show cron expression';
+  schedUpdatePreview();
+}
+
+// ── Preview update + save button state ────────────────────────────────────────
+function schedUpdatePreview() {
+  const dow  = Number(document.getElementById('sched-dow')?.value ?? 1);
+  const dom  = Number(document.getElementById('sched-dom')?.value ?? 1);
+  const hour = Number(document.getElementById('sched-hour')?.value ?? 9);
+  const min  = Number(document.getElementById('sched-min')?.value ?? 0);
+  const label = (document.getElementById('sched-label')?.value ?? '').trim();
+  const envId = document.getElementById('sched-env')?.value ?? '';
+
+  const cron = _schedToCron(_schedFreq, dow, dom, hour, min);
+  const next = _schedNextRun(_schedFreq, dow, dom, hour, min);
+
+  const previewEl = document.getElementById('sched-preview-text');
+  if (previewEl) previewEl.textContent = next;
+
+  const cronEl = document.getElementById('sched-cron-display');
+  if (cronEl) cronEl.textContent = cron;
+
+  const saveBtn = document.getElementById('sched-save-btn');
+  if (saveBtn) saveBtn.disabled = !label || !envId;
+}
+
+// ── Save schedule ─────────────────────────────────────────────────────────────
+async function schedBuilderSave() {
+  const dow  = Number(document.getElementById('sched-dow')?.value ?? 1);
+  const dom  = Number(document.getElementById('sched-dom')?.value ?? 1);
+  const hour = Number(document.getElementById('sched-hour')?.value ?? 9);
+  const min  = Number(document.getElementById('sched-min')?.value ?? 0);
+  const label = document.getElementById('sched-label').value.trim();
+  const envId = document.getElementById('sched-env').value;
+  const cronExpression = _schedToCron(_schedFreq, dow, dom, hour, min);
+  const suiteId = editingSuiteId;
+
+  if (!label || !envId) return modAlert('suite-modal-alert', 'error', 'Schedule Name and Environment are required');
+
+  const method = _schedEditId ? 'PUT' : 'POST';
+  const url = _schedEditId ? `/api/schedules/${_schedEditId}` : '/api/schedules';
+  const body = { suiteId, environmentId: envId, cronExpression, label, enabled: true };
+
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) return modAlert('suite-modal-alert', 'error', data.error || 'Failed to save schedule');
+
+  _schedEditId = null;
+  await _schedLoadForModal(suiteId);
+  modAlert('suite-modal-alert', 'success', 'Schedule saved');
+}
 
