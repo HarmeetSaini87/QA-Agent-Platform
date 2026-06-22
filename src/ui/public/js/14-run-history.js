@@ -3,6 +3,15 @@
 // EXECUTION HISTORY MODULE
 // ══════════════════════════════════════════════════════════════════════════════
 
+function _histOriginBadge(executedBy) {
+  if (!executedBy) return `<span style="color:#6b7280">👤 —</span>`;
+  if (executedBy.startsWith('scheduler:')) {
+    const label = executedBy.replace('scheduler:', '');
+    return `<span title="Scheduled: ${escHtml(label)}" style="color:#7c3aed;font-size:11px">🕐 ${escHtml(label)}</span>`;
+  }
+  return `<span title="Manual run by ${escHtml(executedBy)}" style="color:#374151;font-size:11px">👤 ${escHtml(executedBy)}</span>`;
+}
+
 let _histRuns = [];
 let _histSortCol = 'startedAt';
 let _histSortDir = -1; // -1 = desc, 1 = asc
@@ -87,7 +96,7 @@ function histRender() {
     const shortId = (r.runId || '').slice(0, 8);
     const suite = escHtml(r.suiteName || r.planId || '—');
     const env = escHtml(r.environmentName || '—');
-    const by = escHtml(r.executedBy || '—');
+    const by = _histOriginBadge(r.executedBy);
     const isDone = r.status === 'done' || r.status === 'failed';
     const reportBtn = isDone
       ? `<button class="btn btn-secondary btn-xs" onclick="histOpenReport('${escHtml(r.runId)}')">&#128196; View Report</button>`
@@ -210,7 +219,7 @@ async function histViewDetail(runId) {
           <div class="hist-summary-item"><span class="hist-lbl">Project</span><span class="hist-val">${escHtml(r.projectName || '—')}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">Test Suite</span><span class="hist-val">${escHtml(r.suiteName || r.planId || '—')}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">Environment</span><span class="hist-val">${escHtml(r.environmentName || '—')}</span></div>
-          <div class="hist-summary-item"><span class="hist-lbl">Executed By</span><span class="hist-val">${escHtml(r.executedBy || '—')}</span></div>
+          <div class="hist-summary-item"><span class="hist-lbl">Executed By</span><span class="hist-val">${_histOriginBadge(r.executedBy)}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">Status</span><span class="hist-val">${statusBadge}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">Start Time</span><span class="hist-val">${r.startedAt ? _histFmtDate(r.startedAt) : '—'}</span></div>
           <div class="hist-summary-item"><span class="hist-lbl">End Time</span><span class="hist-val">${r.finishedAt ? _histFmtDate(r.finishedAt) : '—'}</span></div>
@@ -390,7 +399,7 @@ function _histRenderComparison(r1, r2) {
             <div style="font-size:11.5px;color:#6b7280">&#128197; ${fmtDate(r.startedAt)}</div>
             <div style="font-size:11.5px;color:#6b7280">&#9201; ${fmtDur(r.startedAt, r.finishedAt)}</div>
             <div style="font-size:11.5px;color:#6b7280">&#127758; ${escHtml(r.environmentName || '—')}</div>
-            <div style="font-size:11.5px;color:#6b7280">&#128100; ${escHtml(r.executedBy || '—')}</div>
+            <div style="font-size:11.5px">${_histOriginBadge(r.executedBy)}</div>
           </div>
           <div style="display:flex;align-items:center;gap:14px">
             <span style="color:#4ec9b0;font-size:18px;font-weight:800">✓ ${r.passed || 0}</span>
