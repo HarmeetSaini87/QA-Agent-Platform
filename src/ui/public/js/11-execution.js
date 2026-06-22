@@ -237,7 +237,7 @@ function _execCheckBrowserConstraint() {
   return true;
 }
 
-function execOnSuiteChange() {
+async function execOnSuiteChange() {
   const suiteId = document.getElementById('exec-suite-sel')?.value;
   const envSel = document.getElementById('exec-env-sel');
   const scriptsWrap = document.getElementById('exec-scripts-wrap');
@@ -254,6 +254,8 @@ function execOnSuiteChange() {
     _execSuiteHasTestData = false;
     const warnEl = document.getElementById('exec-browser-warning');
     if (warnEl) warnEl.style.display = 'none';
+    const schedBannerEarly = document.getElementById('exec-sched-banner');
+    if (schedBannerEarly) schedBannerEarly.style.display = 'none';
     return;
   }
 
@@ -264,6 +266,34 @@ function execOnSuiteChange() {
   // Populate environment dropdown
   envSel.innerHTML = '<option value="">— Select Environment —</option>' +
     envs.map(e => `<option value="${escHtml(e.id)}"${e.id === suite?.environmentId ? ' selected' : ''}>${escHtml(e.name)} — ${escHtml(e.url)}</option>`).join('');
+
+  // Load schedule banner
+  const schedBanner = document.getElementById('exec-sched-banner');
+  if (schedBanner) {
+    schedBanner.style.display = 'none';
+    if (suiteId) {
+      try {
+        const sr = await fetch(`/api/schedules?suiteId=${suiteId}`);
+        const schedules = await sr.json();
+        if (Array.isArray(schedules) && schedules.length) {
+          const s = schedules[0];
+          const nameEl = document.getElementById('exec-sched-name');
+          const freqEl = document.getElementById('exec-sched-freq');
+          if (nameEl) nameEl.textContent = s.label || 'Active Schedule';
+          if (freqEl) freqEl.textContent = s.cronExpression || '';
+          schedBanner.style.display = '';
+          // Pre-select schedule environment
+          if (s.environmentId) {
+            const envSelEl = document.getElementById('exec-env-sel');
+            if (envSelEl) {
+              const opt = envSelEl.querySelector(`option[value="${s.environmentId}"]`);
+              if (opt) envSelEl.value = s.environmentId;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
 
   // Show scripts
   const scriptIds = suite?.scriptIds || [];
