@@ -778,9 +778,8 @@ function suiteOpenModal(id = null) {
     document.getElementById('sm-name').value = '';
     document.getElementById('sm-desc').value = '';
     document.getElementById('sm-retries').value = '0';
-    // Hide schedules for new suites (no ID yet)
-    const schedWrap = document.getElementById('sm-sched-wrap');
-    if (schedWrap) schedWrap.style.display = 'none';
+    // Show empty schedule state for new suites
+    _schedLoadForModal(null);
     _hookInit([], [], false, []);
     _overlayInit([]);
     // Reset preset to Custom and populate Intelligence tab defaults
@@ -806,21 +805,16 @@ async function suiteEditById(id) {
   _hookInit(s.beforeEachSteps || [], s.afterEachSteps || [], s.fastMode || false, s.fastModeSteps || []);
   _overlayInit(s.overlayHandlers || []);
 
-  // Show and load schedules section (edit only)
-  const schedWrap = document.getElementById('sm-sched-wrap');
-  if (schedWrap) {
-    schedWrap.style.display = '';
-    // Populate sched-env and store envs for card view
-    const project = allProjects.find(p => p.id === currentProjectId);
-    const envs = project ? (project.environments || []) : [];
-    const schedEnvSel = document.getElementById('sched-env');
-    if (schedEnvSel) {
-      schedEnvSel.innerHTML = '<option value="">— Select environment —</option>' +
-        envs.map(e => `<option value="${escHtml(e.id)}">${escHtml(e.name)}</option>`).join('');
-    }
-    window._currentProjectEnvs = envs;
-    await _schedLoadForModal(id);
+  // Populate sched-env and load schedule card (edit mode)
+  const project = allProjects.find(p => p.id === currentProjectId);
+  const envs = project ? (project.environments || []) : [];
+  const schedEnvSel = document.getElementById('sched-env');
+  if (schedEnvSel) {
+    schedEnvSel.innerHTML = '<option value="">— Select environment —</option>' +
+      envs.map(e => `<option value="${escHtml(e.id)}">${escHtml(e.name)}</option>`).join('');
   }
+  window._currentProjectEnvs = envs;
+  await _schedLoadForModal(id);
 
   flakyConfigLoad(id, currentProjectId);
   openModal('modal-suite');
