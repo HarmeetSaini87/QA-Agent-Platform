@@ -19,7 +19,7 @@ import dotenv from 'dotenv';
 import { config } from '../framework/config';
 import { logger } from '../utils/logger';
 import { seedDefaults } from '../data/seed';
-import { readAll, writeAll, findById, upsert, USERS, SETTINGS, LOCATORS } from '../data/store';
+import { readAll, writeAll, findById, upsert, USERS, SETTINGS, LOCATORS, SCHEDULES } from '../data/store';
 import type { User, AppSettings, BrowserName, ScheduledRun, TestScript, Locator } from '../data/types';
 import { inferNameSource } from '../utils/locatorIdentity';
 import type { RunRecord, DebugSession } from './helpers/types';
@@ -53,7 +53,7 @@ import { registerScriptsRoutes } from './routes/scripts.routes';
 import { registerSuitesRoutes } from './routes/suites.routes';
 import { registerDebuggerRoutes } from './routes/debugger.routes';
 import { registerFlakyRoutes } from './routes/flaky.routes';
-import { registerSchedulesRoutes } from './routes/schedules.routes';
+import { registerSchedulesRoutes, registerCronJob } from './routes/schedules.routes';
 import { registerLicenseRoutes } from './routes/license.routes';
 import { registerApiTestingRoutes } from './routes/api-testing.routes';
 import { registerDataFileRoutes } from './routes/data-file.routes';
@@ -425,6 +425,14 @@ server.listen(PORT, '0.0.0.0', async () => {
 
   await seedDefaults();
   ensureSystemRunnerKey();
+
+  // Re-register all enabled schedules from persistent store on every startup.
+  // Cron jobs are in-memory only — without this, no schedule fires after a restart.
+  const savedSchedules = readAll<ScheduledRun>(SCHEDULES).filter(s => s.enabled !== false);
+  for (const s of savedSchedules) { registerCronJob(s); }
+  if (savedSchedules.length > 0) {
+    logger.info(`[scheduler] Re-registered ${savedSchedules.length} schedule(s) on startup`);
+  }
 
   // Auto-Trial
   // OLD: if (!getLicensePayload()) — getLicensePayload() returns null for both "no file" AND "expired",

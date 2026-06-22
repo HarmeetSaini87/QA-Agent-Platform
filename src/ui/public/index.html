@@ -4446,8 +4446,8 @@
   <script src="modules.js"></script>
 
 <!-- Clone Suite Modal -->
-<div id="clone-modal" class="modal-overlay" style="display:none" onclick="if(event.target===this)cloneModalClose()">
-  <div class="modal-box" style="max-width:440px">
+<div id="clone-modal" class="modal-backdrop" style="display:none" onclick="if(event.target===this)cloneModalClose()">
+  <div class="modal" style="max-width:440px">
     <div class="modal-header">
       <span>Clone Suite</span>
       <button class="modal-close" onclick="cloneModalClose()">✕</button>
@@ -4458,7 +4458,7 @@
         <input id="clone-name-input" class="fm-input" placeholder="e.g. Login Suite [QA]" oninput="cloneNameCheck()" />
       </div>
       <div style="background:var(--neutral-100);border-radius:6px;padding:10px;font-size:12px;color:var(--neutral-600);margin-bottom:16px">
-        ℹ️ All scripts are <strong>shared</strong> with the original. Changes to scripts apply to both suites automatically.<br><br>
+        ℹ️ All scripts are <strong>fully copied</strong> into the new suite. Changes to scripts in one suite will <strong>not</strong> affect the other.<br><br>
         Schedule and environment will <strong>not</strong> be copied — configure them after cloning.
       </div>
       <div style="display:flex;gap:8px">
@@ -4469,6 +4469,7 @@
     </div>
   </div>
 </div>
+
 
 </body>
 
