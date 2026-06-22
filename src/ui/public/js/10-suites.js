@@ -1009,7 +1009,7 @@ function schedFreqSelect(freq, skipRender) {
       c.classList.toggle('sched-chip-active', c.dataset.freq === freq);
     });
   }
-  const showDow = freq === 'weekly' || freq === 'fortnightly';
+  const showDow = freq === 'weekly';
   const showDom = freq === 'monthly';
   const showTime = freq !== 'hourly';
   const dowWrap = document.getElementById('sched-dow-wrap');
