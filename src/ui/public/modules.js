@@ -5960,9 +5960,8 @@ function suiteOpenModal(id = null) {
     document.getElementById('sm-name').value = '';
     document.getElementById('sm-desc').value = '';
     document.getElementById('sm-retries').value = '0';
-    // Hide schedules for new suites (no ID yet)
-    const schedWrap = document.getElementById('sm-sched-wrap');
-    if (schedWrap) schedWrap.style.display = 'none';
+    // Show empty schedule state for new suites
+    _schedLoadForModal(null);
     _hookInit([], [], false, []);
     _overlayInit([]);
     // Reset preset to Custom and populate Intelligence tab defaults
@@ -5988,21 +5987,16 @@ async function suiteEditById(id) {
   _hookInit(s.beforeEachSteps || [], s.afterEachSteps || [], s.fastMode || false, s.fastModeSteps || []);
   _overlayInit(s.overlayHandlers || []);
 
-  // Show and load schedules section (edit only)
-  const schedWrap = document.getElementById('sm-sched-wrap');
-  if (schedWrap) {
-    schedWrap.style.display = '';
-    // Populate sched-env and store envs for card view
-    const project = allProjects.find(p => p.id === currentProjectId);
-    const envs = project ? (project.environments || []) : [];
-    const schedEnvSel = document.getElementById('sched-env');
-    if (schedEnvSel) {
-      schedEnvSel.innerHTML = '<option value="">— Select environment —</option>' +
-        envs.map(e => `<option value="${escHtml(e.id)}">${escHtml(e.name)}</option>`).join('');
-    }
-    window._currentProjectEnvs = envs;
-    await _schedLoadForModal(id);
+  // Populate sched-env and load schedule card (edit mode)
+  const project = allProjects.find(p => p.id === currentProjectId);
+  const envs = project ? (project.environments || []) : [];
+  const schedEnvSel = document.getElementById('sched-env');
+  if (schedEnvSel) {
+    schedEnvSel.innerHTML = '<option value="">— Select environment —</option>' +
+      envs.map(e => `<option value="${escHtml(e.id)}">${escHtml(e.name)}</option>`).join('');
   }
+  window._currentProjectEnvs = envs;
+  await _schedLoadForModal(id);
 
   flakyConfigLoad(id, currentProjectId);
   openModal('modal-suite');
@@ -6081,8 +6075,12 @@ let _schedCurrentCard = null;
 let _schedCronOpen = false;
 
 // ── Schedule helper functions ─────────────────────────────────────────────────
-function _schedToCron(freq, dow, dom, hour, min) {
-  if (freq === 'hourly')      return `0 * * * *`;
+function _schedToCron(freq, dow, dom, hour, min, hourInterval, hourMin) {
+  if (freq === 'hourly') {
+    const interval = Number(hourInterval) || 1;
+    const atMin = Number(hourMin) || 0;
+    return interval === 1 ? `${atMin} * * * *` : `${atMin} */${interval} * * *`;
+  }
   if (freq === 'daily')       return `${min} ${hour} * * *`;
   if (freq === 'weekly')      return `${min} ${hour} * * ${dow}`;
   if (freq === 'fortnightly') return `${min} ${hour} 1,15 * *`;
@@ -6090,10 +6088,14 @@ function _schedToCron(freq, dow, dom, hour, min) {
   return `${min} ${hour} * * *`;
 }
 
-function _schedFreqLabel(freq, dow, dom, hour, min) {
+function _schedFreqLabel(freq, dow, dom, hour, min, hourInterval, hourMin) {
   const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const h = String(hour).padStart(2,'0'), m = String(min).padStart(2,'0');
-  if (freq === 'hourly')      return `Every hour`;
+  if (freq === 'hourly') {
+    const interval = Number(hourInterval) || 1;
+    const atMin = String(Number(hourMin) || 0).padStart(2, '0');
+    return interval === 1 ? `Every hour at :${atMin} UTC` : `Every ${interval} hours at :${atMin} UTC`;
+  }
   if (freq === 'daily')       return `Daily at ${h}:${m} UTC`;
   if (freq === 'weekly')      return `Every ${days[dow]} at ${h}:${m} UTC`;
   if (freq === 'fortnightly') return `Every 2 weeks (1st & 15th) at ${h}:${m} UTC`;
@@ -6101,13 +6103,21 @@ function _schedFreqLabel(freq, dow, dom, hour, min) {
   return '';
 }
 
-function _schedNextRun(freq, dow, dom, hour, min) {
+function _schedNextRun(freq, dow, dom, hour, min, hourInterval, hourMin) {
   const now = new Date();
   let next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), Number(hour), Number(min), 0));
 
   if (freq === 'hourly') {
-    next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), 0, 0));
-    if (next <= now) next.setUTCHours(next.getUTCHours() + 1);
+    const interval = Number(hourInterval) || 1;
+    const atMin = Number(hourMin) || 0;
+    next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), atMin, 0));
+    if (next <= now) next.setUTCHours(next.getUTCHours() + interval);
+    if (interval > 1) {
+      const aligned = Math.ceil(next.getUTCHours() / interval) * interval;
+      next.setUTCHours(aligned % 24);
+      if (aligned >= 24) next.setUTCDate(next.getUTCDate() + Math.floor(aligned / 24));
+      next.setUTCMinutes(atMin);
+    }
   } else if (freq === 'daily') {
     if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
   } else if (freq === 'weekly') {
@@ -6144,9 +6154,12 @@ function _schedInitBuilder() {
     }
   }
   const domSel = document.getElementById('sched-dom');
-  if (domSel && !domSel.options.length) {
-    const suffixes = {1:'st',2:'nd',3:'rd'};
-    for (let i = 1; i <= 28; i++) {
+  if (domSel) {
+    domSel.innerHTML = '';
+    const now = new Date();
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const suffixes = {1:'st',2:'nd',3:'rd',21:'st',22:'nd',23:'rd',31:'st'};
+    for (let i = 1; i <= daysInMonth; i++) {
       const s = suffixes[i] || 'th';
       const o = document.createElement('option');
       o.value = i; o.textContent = `${i}${s}`; domSel.appendChild(o);
@@ -6195,12 +6208,15 @@ function schedFreqSelect(freq, skipRender) {
   const showDow = freq === 'weekly';
   const showDom = freq === 'monthly';
   const showTime = freq !== 'hourly';
+  const showHourly = freq === 'hourly';
   const dowWrap = document.getElementById('sched-dow-wrap');
   const domWrap = document.getElementById('sched-dom-wrap');
   const timeWrap = document.getElementById('sched-time-wrap');
+  const hourlyWrap = document.getElementById('sched-hourly-wrap');
   if (dowWrap) dowWrap.style.display = showDow ? '' : 'none';
   if (domWrap) domWrap.style.display = showDom ? '' : 'none';
   if (timeWrap) timeWrap.style.display = showTime ? '' : 'none';
+  if (hourlyWrap) hourlyWrap.style.display = showHourly ? '' : 'none';
   schedUpdatePreview();
 }
 
@@ -6219,11 +6235,13 @@ function schedUpdatePreview() {
   const dom  = Number(document.getElementById('sched-dom')?.value ?? 1);
   const hour = Number(document.getElementById('sched-hour')?.value ?? 9);
   const min  = Number(document.getElementById('sched-min')?.value ?? 0);
+  const hourInterval = Number(document.getElementById('sched-hour-interval')?.value ?? 1);
+  const hourMin      = Number(document.getElementById('sched-hour-min')?.value ?? 0);
   const label = (document.getElementById('sched-label')?.value ?? '').trim();
   const envId = document.getElementById('sched-env')?.value ?? '';
 
-  const cron = _schedToCron(_schedFreq, dow, dom, hour, min);
-  const next = _schedNextRun(_schedFreq, dow, dom, hour, min);
+  const cron = _schedToCron(_schedFreq, dow, dom, hour, min, hourInterval, hourMin);
+  const next = _schedNextRun(_schedFreq, dow, dom, hour, min, hourInterval, hourMin);
 
   const previewEl = document.getElementById('sched-preview-text');
   if (previewEl) previewEl.textContent = next;
@@ -6241,9 +6259,11 @@ async function schedBuilderSave() {
   const dom  = Number(document.getElementById('sched-dom')?.value ?? 1);
   const hour = Number(document.getElementById('sched-hour')?.value ?? 9);
   const min  = Number(document.getElementById('sched-min')?.value ?? 0);
+  const hourInterval = Number(document.getElementById('sched-hour-interval')?.value ?? 1);
+  const hourMin      = Number(document.getElementById('sched-hour-min')?.value ?? 0);
   const label = document.getElementById('sched-label').value.trim();
   const envId = document.getElementById('sched-env').value;
-  const cronExpression = _schedToCron(_schedFreq, dow, dom, hour, min);
+  const cronExpression = _schedToCron(_schedFreq, dow, dom, hour, min, hourInterval, hourMin);
   const suiteId = editingSuiteId;
 
   if (!label || !envId) return modAlert('suite-modal-alert', 'error', 'Schedule Name and Environment are required');
@@ -6296,20 +6316,21 @@ async function _schedLoadForModal(suiteId) {
   const cardNext = document.getElementById('sched-card-next');
 
   if (cardLabel) cardLabel.textContent = s.label || '—';
-  // Parse cron to derive freq/dow/dom/hour/min for human label
+  // Parse cron to derive freq + sub-options for human label
   (function() {
     const parts = (s.cronExpression || '0 9 * * 1').split(' ');
-    const min = Number(parts[0]) || 0;
-    const hour = parts[1] === '*' ? 0 : (Number(parts[1]) || 9);
-    const dom = parts[2];
-    const dow = parts[4];
-    let freq;
-    if (parts[1] === '*') { freq = 'hourly'; }
-    else if (dom === '1,15') { freq = 'fortnightly'; }
+    const minPart = parts[0], hourPart = parts[1], dom = parts[2], dow = parts[4];
+    const atMin = Number(minPart) || 0;
+    let freq, hourInterval = 1;
+    if (hourPart === '*' || hourPart.startsWith('*/')) {
+      freq = 'hourly';
+      hourInterval = hourPart.startsWith('*/') ? (parseInt(hourPart.slice(2)) || 1) : 1;
+    } else if (dom === '1,15') { freq = 'fortnightly'; }
     else if (dow !== '*') { freq = 'weekly'; }
     else if (dom !== '*') { freq = 'monthly'; }
     else { freq = 'daily'; }
-    if (cardFreq) cardFreq.textContent = _schedFreqLabel(freq, Number(dow) || 1, Number(dom) || 1, hour, min);
+    const hour = freq === 'hourly' ? 0 : (Number(hourPart) || 9);
+    if (cardFreq) cardFreq.textContent = _schedFreqLabel(freq, Number(dow) || 1, Number(dom) || 1, hour, atMin, hourInterval, atMin);
   })();
   if (cardEnv) cardEnv.textContent = envObj ? envObj.name : (s.environmentId || '—');
   if (cardLast) cardLast.textContent = s.lastRunAt ? new Date(s.lastRunAt).toLocaleString() : 'Never';
@@ -6338,7 +6359,7 @@ function schedCardEdit() {
   const parts = (_schedCurrentCard.cronExpression || '0 9 * * 1').split(' ');
   const min = parts[0], hour = parts[1], dom = parts[2], dow = parts[4];
 
-  if (hour === '*') { _schedFreq = 'hourly'; }
+  if (hour === '*' || hour.startsWith('*/')) { _schedFreq = 'hourly'; }
   else if (dom === '1,15') { _schedFreq = 'fortnightly'; }
   else if (dow !== '*') { _schedFreq = 'weekly'; }
   else if (dom !== '*') { _schedFreq = 'monthly'; }
@@ -6359,9 +6380,16 @@ function schedCardEdit() {
     const envSel = document.getElementById('sched-env');
     if (envSel && _schedCurrentCard.environmentId) envSel.value = _schedCurrentCard.environmentId;
     const hourSel = document.getElementById('sched-hour');
-    if (hourSel && hour !== '*') hourSel.value = Number(hour);
+    if (hourSel && _schedFreq !== 'hourly') hourSel.value = Number(hour);
     const minSel = document.getElementById('sched-min');
     if (minSel) minSel.value = Number(min) || 0;
+    if (_schedFreq === 'hourly') {
+      const intervalSel = document.getElementById('sched-hour-interval');
+      const hourMinSel = document.getElementById('sched-hour-min');
+      const parsedInterval = hour.startsWith('*/') ? (parseInt(hour.slice(2)) || 1) : 1;
+      if (intervalSel) intervalSel.value = parsedInterval;
+      if (hourMinSel) hourMinSel.value = Number(min) || 0;
+    }
     if (_schedFreq === 'weekly' && dow !== '*') {
       const dowSel = document.getElementById('sched-dow');
       if (dowSel) dowSel.value = Number(dow);

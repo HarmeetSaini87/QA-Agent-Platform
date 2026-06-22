@@ -972,9 +972,12 @@ function _schedInitBuilder() {
     }
   }
   const domSel = document.getElementById('sched-dom');
-  if (domSel && !domSel.options.length) {
-    const suffixes = {1:'st',2:'nd',3:'rd'};
-    for (let i = 1; i <= 28; i++) {
+  if (domSel) {
+    domSel.innerHTML = '';
+    const now = new Date();
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const suffixes = {1:'st',2:'nd',3:'rd',21:'st',22:'nd',23:'rd',31:'st'};
+    for (let i = 1; i <= daysInMonth; i++) {
       const s = suffixes[i] || 'th';
       const o = document.createElement('option');
       o.value = i; o.textContent = `${i}${s}`; domSel.appendChild(o);
