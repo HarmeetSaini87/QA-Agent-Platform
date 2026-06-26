@@ -2,7 +2,7 @@
 
 **Date:** 2026-06-25
 **Author:** Harmeet Saini / Antigravity
-**Status:** DRAFT
+**Status:** REVIEWED — v2 (2026-06-26)
 **Scope:** `recorder-extension/content_script.js` — `buildAlternatives()` replacement only
 
 ---
@@ -155,11 +155,18 @@ All strategies are listed in priority order (highest base score first). Each str
       if (text && text.length >= 2 && text.length <= 60) accessibleName = text;
     }
     if (accessibleName) {
-      candidates.push({ locator: `role:${role}:${accessibleName}`, selectorType: 'role', score: 85 });
+      // Stored as JSON to avoid colon-delimiter ambiguity (accessible names can contain colons).
+      // Codegen uses JSON.parse(locator) to reconstruct { role, name }.
+      candidates.push({
+        locator: JSON.stringify({ role, name: accessibleName }),
+        selectorType: 'role',
+        score: 85
+      });
     }
   }
   ```
 - **Rationale:** Playwright-native `getByRole` is the most resilient locator to HTML refactors. Role + name combination is almost always unique.
+- **Accessible name matching for uniqueness check:** When verifying matchCount at record time, accessible name comparison uses **case-sensitive exact string equality after whitespace normalization** (`name.trim().replace(/\s+/g, ' ')`). This is an approximation — Playwright's actual `getByRole` uses the full Accessibility Tree, not DOM-visible text. Document this discrepancy in code comments.
 
 ### Strategy 4 — `label[for]` Association → `getByLabel`
 - **Base Score:** 82
@@ -181,8 +188,13 @@ All strategies are listed in priority order (highest base score first). Each str
     // Implicit label wrapping (element is inside a <label>)
     const wrappingLabel = el.closest('label');
     if (!el.id && wrappingLabel) {
-      const labelText = (wrappingLabel.innerText || wrappingLabel.textContent || '').trim()
-        .replace((el.value || el.placeholder || ''), '').trim();
+      const fullText = (wrappingLabel.innerText || wrappingLabel.textContent || '').trim();
+      const stripTarget = (el.value || el.placeholder || '').trim();
+      // Use replaceAll with string literal to avoid regex special-char issues in value/placeholder.
+      // Guard against empty stripTarget (replaceAll('', ...) replaces between every char).
+      const labelText = stripTarget
+        ? fullText.split(stripTarget).join('').trim()
+        : fullText;
       if (labelText) {
         candidates.push({ locator: `label:${labelText}`, selectorType: 'label', score: 78 });
       }
@@ -216,7 +228,7 @@ All strategies are listed in priority order (highest base score first). Each str
 - **Rationale:** `name` is stable on server-rendered forms. Score reduced if not unique (uniqueness check applies).
 
 ### Strategy 7 — Stable `id` Attribute
-- **Base Score:** 68
+- **Base Score:** 80
 - **selectorType:** `css`
 - **Dynamic ID heuristic:** An id is considered dynamic if it contains a run of 4+ consecutive digits (e.g., `input-1748302912`, `mat-input-3`).
 - **JS extraction:**
@@ -225,10 +237,10 @@ All strategies are listed in priority order (highest base score first). Each str
     return /\d{4,}/.test(id) || /^[a-f0-9]{8,}$/i.test(id);
   }
   if (el.id && !isDynamicId(el.id)) {
-    candidates.push({ locator: `#${el.id}`, selectorType: 'css', score: 68 });
+    candidates.push({ locator: `#${el.id}`, selectorType: 'css', score: 80 });
   }
   ```
-- **Note:** `isDynamicId` already exists in content_script.js — reuse it. Score lower than current (60) because uniqueness is enforced via `countMatches` at record time; if unique it retains 68, if non-unique it receives the 0.6 penalty → effective 40.8.
+- **Note:** `isDynamicId` already exists in content_script.js — reuse it. Score raised to 80 (behind label[for]=82) because `isDynamicId` already excludes dynamic ids; the remaining stable ids are deterministic, singular, and fast. Non-unique penalty (×0.6) → effective 48.
 
 ### Strategy 8 — Text Content Exact Match
 - **Base Score:** 65
@@ -238,13 +250,14 @@ All strategies are listed in priority order (highest base score first). Each str
   ```js
   if (['button', 'a'].includes(tag) || elRole === 'button' || elRole === 'link') {
     const text = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
-    // Exclude: purely numeric, empty, >50 chars
-    if (text && text.length >= 2 && text.length <= 50 && !/^\d+$/.test(text)) {
+    const wordCount = text.split(/\s+/).length;
+    // Exclude: purely numeric, empty, >50 chars, >8 words (avoids rich-text CMS paragraph buttons)
+    if (text && text.length >= 2 && text.length <= 50 && wordCount <= 8 && !/^\d+$/.test(text)) {
       candidates.push({ locator: `text:${text}`, selectorType: 'text', score: 65 });
     }
   }
   ```
-- **Rationale:** Text-stable buttons (e.g., "Submit", "Save Changes") are reliably identified by content. Excluded for inputs/labels to avoid false matches.
+- **Rationale:** Text-stable buttons (e.g., "Submit", "Save Changes") are reliably identified by content. Excluded for inputs/labels to avoid false matches. The 50-char + 8-word dual gate excludes rich-text paragraph content that happens to be inside a `<button>` (common in CMS editors).
 
 ### Strategy 9 — nth-child Relational Anchor
 - **Base Score:** 50
@@ -324,13 +337,48 @@ This function is reused without modification.
 | `label` | Count `label` elements whose text matches + verify the associated input exists: `document.querySelectorAll('label')` filtered by text content. |
 | `text` | Count elements whose `innerText`/`textContent` matches the target text within the relevant tag scope. |
 
-### 4.3 Candidate Lifecycle Rules
+### 4.3 Shadow DOM Limitation (Out of Scope for Phase 1a)
+
+`document.querySelectorAll` and `document.getElementById` do **not** pierce shadow roots. Elements hosted inside a shadow root will return `matchCount === 0` for CSS/XPath strategies, triggering the discard rule even though the element exists.
+
+**Phase 1a handling:** When a candidate is discarded due to `matchCount === 0`, record the reason:
+
+```js
+// Instead of silently discarding:
+discardedCandidates.push({
+  locator,
+  selectorType,
+  score,
+  discardedReason: 'match-count-zero',
+  // If the target element is known to be shadow-hosted, set:
+  // discardedReason: 'shadow-dom-not-supported'
+});
+```
+
+Shadow DOM piercing (using TreeWalker + shadowRoot traversal) is deferred to **Phase 1b**. The `discardedReason` field preserves these candidates for Phase 1b recovery rather than losing them silently.
+
+**Shadow DOM detection heuristic (record-time only):**
+```js
+function isShadowHosted(el) {
+  let node = el.parentNode;
+  while (node) {
+    if (node instanceof ShadowRoot) return true;
+    node = node.parentNode || (node.host ? null : null);
+  }
+  return false;
+}
+```
+If `isShadowHosted(el)` is true, tag all discarded candidates with `discardedReason: 'shadow-dom-not-supported'`.
+
+### 4.4 Candidate Lifecycle Rules
 
 ```
 matchCount = countMatches(locator, document)
 
 if matchCount === 0:
-  → DISCARD candidate entirely (selector invalid on current page)
+  → DISCARD candidate (store in discardedCandidates with discardedReason)
+  → If isShadowHosted(el): discardedReason = 'shadow-dom-not-supported'
+  → Else: discardedReason = 'match-count-zero'
 
 if matchCount === 1:
   → uniqueAtRecordTime = true
@@ -342,7 +390,7 @@ if matchCount > 1:
   → KEEP candidate (ambiguous is better than no fallback)
 ```
 
-### 4.4 Storage
+### 4.5 Storage
 
 Candidates are sorted by `effectiveScore` descending. Top 10 are stored in `HealingProfile.alternatives[]`. The `score` field stores the **base score**; consumers can recompute `effectiveScore` using `uniqueAtRecordTime` and `matchCount`.
 
@@ -371,14 +419,26 @@ Running all 10 strategies plus uniqueness checks synchronously in the event hand
 
 **Strategies included:** All remaining strategies (3–6, 8–10) plus uniqueness checks for all candidates including those from the sync phase.
 
-**Implementation outline:**
+**Element reference safety:** SPA frameworks (React, Angular, Vue) can repaint synchronously after an event, detaching the recorded DOM node before the rIC callback fires. `el.getAttribute(...)` on a detached node still works, but `aria-labelledby` resolution via `document.getElementById` will return stale data.
+
+**Fix — snapshot all attributes synchronously at record time:**
 ```js
+function snapshotElement(el) {
+  return {
+    tag:         el.tagName.toLowerCase(),
+    id:          el.id || null,
+    innerText:   (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' '),
+    attrs:       Object.fromEntries([...el.attributes].map(a => [a.name, a.value])),
+    shadowHosted: isShadowHosted(el),
+  };
+}
+
 function scheduleUniversalEnrichment(el, primarySel, stepId) {
+  const elSnap = snapshotElement(el);  // captured synchronously while el is live
   const rIC = window.requestIdleCallback || ((fn, opts) => setTimeout(fn, opts?.timeout ?? 200));
   rIC(() => {
-    const enriched = buildUniversalAlternatives(el, primarySel, { fullScan: true });
-    // Merge with existing sync candidates already stored for stepId
-    // Write enriched alternatives to HealingProfile in storage (indexedDB / chrome.storage.local)
+    // elSnap is a plain object — no live DOM reference; safe after SPA re-render
+    const enriched = buildUniversalAlternatives(elSnap, primarySel, { fullScan: true });
     updateHealingProfileAlternatives(stepId, enriched);
   }, { timeout: 200 });
 }
@@ -428,7 +488,7 @@ Previously, only `css`, `xpath`, `id`, `testId`, `name`, `placeholder`, `role` (
 Add an explicit pass-through allowlist guard for new selectorTypes in any N-rule that filters alternatives:
 
 ```typescript
-const PASSTHROUGH_SELECTOR_TYPES = new Set(['role', 'label', 'text', 'css', 'xpath']);
+const PASSTHROUGH_SELECTOR_TYPES: ReadonlySet<string> = Object.freeze(new Set(['role', 'label', 'text', 'css', 'xpath']));
 
 // In the N13 dynamic-id stripping guard:
 if (alt.selectorType === 'id' && isDynamicId(alt.locator)) {
@@ -468,20 +528,25 @@ Recorder → Repo → Codegen → Debugger → Healer
 - Required addition (3 new cases):
 
 ```typescript
+function escapeStr(s: string): string {
+  return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
 case 'role': {
-  // locator format: "role:button:Submit"
-  const [, roleName, accessibleName] = locator.split(':');
-  return `page.getByRole('${roleName}', { name: '${accessibleName}' })`;
+  // locator is JSON: { role: string, name: string } — avoids colon-delimiter ambiguity
+  // (accessible names can contain colons, e.g. "Save: Draft")
+  const { role: roleName, name: accessibleName } = JSON.parse(locator);
+  return `page.getByRole('${escapeStr(roleName)}', { name: '${escapeStr(accessibleName)}' })`;
 }
 case 'label': {
   // locator format: "label:Email address"
   const labelText = locator.replace(/^label:/, '');
-  return `page.getByLabel('${labelText}')`;
+  return `page.getByLabel('${escapeStr(labelText)}')`;
 }
 case 'text': {
   // locator format: "text:Submit"
   const textContent = locator.replace(/^text:/, '');
-  return `page.getByText('${textContent}', { exact: true })`;
+  return `page.getByText('${escapeStr(textContent)}', { exact: true })`;
 }
 ```
 
@@ -539,7 +604,14 @@ Phase 1a is complete when all of the following are true:
 Every recorded step has **≥5 alternatives** in `HealingProfile.alternatives[]` for pages with standard HTML form elements. Steps on canvas-only or highly dynamic pages may have fewer; this is acceptable.
 
 ### SC-2: Uniqueness Rate
-**≥80% of stored alternatives** have `uniqueAtRecordTime: true` across a representative sample of 50 recorded interactions on the test application.
+Targets depend on app type (test-attribute richness varies significantly by codebase):
+
+| App Category | Definition | Uniqueness Target |
+|---|---|---|
+| Test-attribute-rich | ≥40% of elements have `data-testid`/`data-cy`/`data-qa` | **≥80%** of stored alternatives have `uniqueAtRecordTime: true` |
+| Legacy DOM | <10% of elements have test attributes | **≥50%** of stored alternatives have `uniqueAtRecordTime: true` |
+
+The target applies to **strategies 1–4 candidates only** (data-attrs, aria-label, role, label). nth-child and XPath fallbacks (strategies 9–10) are not counted in this metric — they are expected to produce non-unique results and are scored accordingly.
 
 ### SC-3: No Dead Alternatives
 **0% of stored alternatives** have `matchCount === 0` (enforced by the discard rule in Section 4.3 — this is a hard invariant, not a target).
@@ -551,7 +623,7 @@ Every recorded step has **≥5 alternatives** in `HealingProfile.alternatives[]`
 **Zero failures** in existing healing integration tests. T1/T2 pass rates must not decrease.
 
 ### SC-6: Performance
-Deferred enrichment for any recorded page completes within **200ms** (enforced by `requestIdleCallback` timeout). Sync phase adds **≤5ms** to the event handler on a page with ≤2000 DOM nodes.
+Deferred enrichment completes within **200ms** (enforced by `requestIdleCallback` timeout). Sync phase adds **≤5ms** to the event handler on pages with ≤2000 DOM nodes. On larger pages (5000+ nodes — common in data-heavy grids or CI-generated pages), the sync phase is restricted to attribute-only strategies (1, 2, 7) which are O(1) DOM reads; DOM-traversal strategies (3, 4, 8, 9) are deferred to the rIC callback regardless of page size.
 
 ### SC-7: Codegen Correctness
 Playwright scripts generated from steps using `role`, `label`, or `text` selectorType alternatives are **syntactically valid** and executable without modification.
@@ -577,7 +649,7 @@ Playwright scripts generated from steps using `role`, `label`, or `text` selecto
 | label[for] → getByLabel | 82 | 49.2 | label |
 | placeholder attr | 75 | 45 | css |
 | name attr | 70 | 42 | css |
-| stable id | 68 | 40.8 | css |
+| stable id | 80 | 48 | css |
 | text content exact | 65 | 39 | text |
 | nth-child relational anchor | 50 | 30 | css |
 | XPath with text() | 40 | 24 | xpath |
