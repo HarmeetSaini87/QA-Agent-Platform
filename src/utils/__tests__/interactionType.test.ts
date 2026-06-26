@@ -56,8 +56,9 @@ describe('isCompatible', () => {
     expect(isCompatible('ASSERT TOAST', ['clickable'])).toBe(true);
     expect(isCompatible('GOTO', [])).toBe(true);
   });
-  it('rejects a required-class keyword when candidate has no classes', () => {
-    expect(isCompatible('FILL', [])).toBe(false);
-    expect(isCompatible('FILL', undefined)).toBe(false);
+  it('does NOT gate when classification is unknown (empty/undefined) — only known-wrong types are rejected', () => {
+    expect(isCompatible('FILL', [])).toBe(true);          // unknown → allow (don't over-reject)
+    expect(isCompatible('FILL', undefined)).toBe(true);   // unknown → allow
+    expect(isCompatible('FILL', ['clickable'])).toBe(false); // KNOWN wrong type → still rejected (D1)
   });
 });

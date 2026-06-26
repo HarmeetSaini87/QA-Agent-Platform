@@ -79,7 +79,10 @@ export function classifyElement(el: ElementShape): InteractionClass[] {
 
 export function isCompatible(keyword: string, candidateClasses: string[] | null | undefined): boolean {
   const req = requiredClasses(keyword);
-  if (req === null) return true;                          // relaxed
-  if (!candidateClasses || candidateClasses.length === 0) return false;
+  if (req === null) return true;                          // relaxed: keyword has no element-type requirement
+  // Unknown classification (field absent/empty) → do NOT gate. Only reject elements we KNOW are the
+  // wrong type (e.g. a button [clickable] for a FILL). Fixes over-rejection of candidates that
+  // predate interactionClasses tagging; the real DOM scanner always populates this field.
+  if (!candidateClasses || candidateClasses.length === 0) return true;
   return req.some(r => candidateClasses.includes(r));
 }
