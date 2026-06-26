@@ -9,6 +9,7 @@ import type { DebugSession } from '../helpers/types';
 import { requireAuth } from '../../auth/middleware';
 import { logAudit } from '../../auth/audit';
 import { logger } from '../../utils/logger';
+import { isValidKeyword, keywordNeedsValue } from '../../utils/keywordRegistry';
 import { generateDebugSpec } from '../../utils/codegenGenerator';
 import { dbEnvForProject } from '../helpers/run-spawner';
 import { config } from '../../framework/config';
@@ -254,13 +255,15 @@ export function registerDebuggerRoutes(app: express.Application): void {
   });
 
   app.post('/api/debug/patch-step', requireAuth, (req: Request, res: Response) => {
-    const { sessionId, stepOrder, locator, locatorType, value, frameContext } = req.body as {
+    // OLD: const { sessionId, stepOrder, locator, locatorType, value, frameContext } = req.body as { sessionId: string; stepOrder: number; locator?: string; locatorType?: string; value?: string; frameContext?: string | null; };
+    const { sessionId, stepOrder, locator, locatorType, value, frameContext, keyword } = req.body as {
       sessionId: string;
       stepOrder: number;
       locator?: string;
       locatorType?: string;
       value?: string;
       frameContext?: string | null;
+      keyword?: string;
     };
 
     const session = debugSessions.get(sessionId);
@@ -271,6 +274,21 @@ export function registerDebuggerRoutes(app: express.Application): void {
 
     const step = script.steps.find(s => s.order === stepOrder);
     if (!step) { res.status(404).json({ error: 'Step not found' }); return; }
+
+    // Phase 0: optional live keyword edit. keyword lives on the step (NOT the Locator repo).
+    let warning: string | undefined;
+    if (keyword !== undefined) {
+      if (!isValidKeyword(keyword)) {
+        res.status(400).json({ error: `Unknown keyword: ${keyword}` });
+        return;
+      }
+      step.keyword = keyword.toUpperCase().trim();
+    }
+    const effectiveKeyword = step.keyword;
+    const effectiveValue = value !== undefined ? value : step.value;
+    if (keywordNeedsValue(effectiveKeyword) && (effectiveValue === undefined || effectiveValue === null || String(effectiveValue).trim() === '')) {
+      warning = `${effectiveKeyword} expects a value, but none is set.`;
+    }
 
     let locatorRepoUpdated = false;
 
@@ -297,7 +315,8 @@ export function registerDebuggerRoutes(app: express.Application): void {
     logAudit({ userId: req.session.userId!, username: req.session.username!, action: 'SCRIPT_UPDATED', resourceType: 'script', resourceId: script.id, details: `debugger patch step ${stepOrder}: ${script.title}`, ip: req.ip ?? null });
 
     logger.info(`[debug:patch] Patched step ${stepOrder} of script ${script.id} (session ${sessionId.slice(0, 8)}) locatorRepoUpdated=${locatorRepoUpdated}`);
-    res.json({ ok: true, locatorRepoUpdated });
+    // OLD: res.json({ ok: true, locatorRepoUpdated });
+    res.json({ ok: true, locatorRepoUpdated, ...(warning ? { warning } : {}) });
   });
 
   app.get('/api/debug/session/:id', requireAuth, (req: Request, res: Response) => {
