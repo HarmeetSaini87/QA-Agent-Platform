@@ -226,7 +226,10 @@ function buildUniversalAlternatives(elSnap, primarySel, opts) {
 
   // Strategy 9: nth-child relational anchor (score 50) — requires live DOM
   {
-    // Re-query the live element by id or data-testid for anchor climbing
+    // Re-query the live element by id or data-testid for anchor climbing.
+    // If element has no id and no data-testid/data-cy, liveEl stays null and this strategy
+    // produces no candidate — this is CORRECT behavior, not a bug. The element will rely on
+    // strategies 1–8.
     let liveEl = elSnap.id ? document.getElementById(elSnap.id) : null;
     if (!liveEl) {
       const tid = attrs['data-testid'] || attrs['data-cy'];
@@ -269,7 +272,7 @@ function buildUniversalAlternatives(elSnap, primarySel, opts) {
 **Implementation notes:**
 
 - Strategies for `role`, `label`, `placeholder`, `text` selectorTypes cannot be DOM-verified via `querySelectorAll` at record time. `tryCandidate` assigns `matchCount = 1` and `uniqueAtRecordTime = true` for these — they will be verified at T2 play-time when the healer probes each alternative against the live DOM.
-- `isDynamicId` is assumed to exist in the file already (it is used by other parts of `buildAlternatives`). If not present, add: `function isDynamicId(id) { return /[0-9a-f]{8,}|^\d+$/.test(id); }`
+- `isDynamicId` is assumed to exist in the file already (it is used by other parts of `content_script.js`). If not present, add the spec-correct version: `function isDynamicId(id) { return /\d{4,}/.test(id) || /^[a-f0-9]{8,}$/i.test(id); }` — this catches both "4+ consecutive digits anywhere" (e.g. `mat-input-1234`) and hex UUIDs.
 - The `discarded` array is built but not returned in the current slice — it is available for future debug logging if needed.
 
 **Steps:**
@@ -284,35 +287,27 @@ function buildUniversalAlternatives(elSnap, primarySel, opts) {
 **Files:**
 - Modify: `recorder-extension/content_script.js`
 
-### 3a — Add merge helper and enrichment scheduler
+### 3a — Add enrichment scheduler
 
 Add after `buildUniversalAlternatives`:
 
 ```js
-function updateHealingProfileAlternatives(stepId, enrichedAlts) {
-  // Merge enriched alternatives into the already-stored step's alternatives array.
-  // recordedSteps is the in-memory array maintained by the recorder.
-  if (!Array.isArray(recordedSteps)) return;
-  const step = recordedSteps.find(s => s.order === stepId || s.stepId === stepId);
-  if (!step) return;
-  const existing = Array.isArray(step.alternatives) ? step.alternatives : [];
-  const seen = new Set(existing.map(a => a.locator || a.selector));
-  const merged = [...existing];
-  for (const alt of enrichedAlts) {
-    const key = alt.locator || alt.selector;
-    if (key && !seen.has(key)) { seen.add(key); merged.push(alt); }
-  }
-  merged.sort((a, b) => (b.effectiveScore || b.score || 0) - (a.effectiveScore || a.score || 0));
-  step.alternatives = merged.slice(0, 10);
-}
-
-function scheduleUniversalEnrichment(el, primarySel, stepId) {
+function scheduleUniversalEnrichment(el, stepRef, primarySel) {
+  // stepRef is the actual step object reference — no index lookup needed, no push-order ambiguity.
   const elSnap = snapshotElement(el);
   const rIC = window.requestIdleCallback
     || function(fn, opts) { setTimeout(fn, (opts && opts.timeout) || 200); };
   rIC(function() {
     const enriched = buildUniversalAlternatives(elSnap, primarySel, { fullScan: true });
-    updateHealingProfileAlternatives(stepId, enriched);
+    const existing = Array.isArray(stepRef.alternatives) ? stepRef.alternatives : [];
+    const seen = new Set(existing.map(function(a) { return a.locator || a.selector; }));
+    const merged = existing.slice();
+    for (var i = 0; i < enriched.length; i++) {
+      var key = enriched[i].locator || enriched[i].selector;
+      if (key && !seen.has(key)) { seen.add(key); merged.push(enriched[i]); }
+    }
+    merged.sort(function(a, b) { return (b.effectiveScore || b.score || 0) - (a.effectiveScore || a.score || 0); });
+    stepRef.alternatives = merged.slice(0, 10);
   }, { timeout: 200 });
 }
 ```
@@ -337,22 +332,23 @@ Find `buildStepMeta` (line ~1123) and update it to call `scheduleUniversalEnrich
 ```js
 function buildStepMeta(el, primarySel) {
   if (!el || el.nodeType !== 1) return {};
-  // stepId = current length = index this step will occupy after push
-  const stepId = (Array.isArray(recordedSteps) && recordedSteps.length) ? recordedSteps.length : 0;
-  scheduleUniversalEnrichment(el, primarySel, stepId);
-  return {
+  const meta = {
     healingProfile:  buildHealingProfile(el),
     alternatives:    buildAlternatives(el, primarySel),   // sync phase result (≤3 candidates)
     importanceScore: computeImportanceScore(el),
     pageKey:         normalizePageKey(location.href),
   };
+  // Pass meta itself as stepRef — the rIC callback mutates meta.alternatives in place.
+  // This sidesteps push-order timing and index-lookup ambiguity entirely.
+  scheduleUniversalEnrichment(el, meta, primarySel);
+  return meta;
 }
 ```
 
-**Important:** Verify how the caller of `buildStepMeta` pushes the step into `recordedSteps`. If the step is pushed BEFORE `buildStepMeta` is called, adjust `stepId` to `recordedSteps.length - 1`. Read the call site before editing.
+**Why object reference instead of index:** The previous approach passed a numeric `stepId` and looked up the step in `recordedSteps` by `order` or `stepId` property — both unreliable if the step uses a UUID or timestamp. Since `buildStepMeta` creates and returns `meta`, and the caller will push or embed that same object, the rIC callback can mutate it directly by reference. No lookup, no timing issue.
 
 **Steps:**
-- [ ] Add `updateHealingProfileAlternatives` and `scheduleUniversalEnrichment` after `buildUniversalAlternatives`
+- [ ] Add `scheduleUniversalEnrichment` after `buildUniversalAlternatives`
 - [ ] Replace body of `buildAlternatives` with the sync-only call
 - [ ] Read `buildStepMeta` and its call site to determine push order, then update `buildStepMeta` accordingly
 - [ ] Commit: `git add recorder-extension/content_script.js && git commit -m "feat(recorder): wire scheduleUniversalEnrichment + refactor buildAlternatives to two-phase capture"`
@@ -510,6 +506,6 @@ No schema migrations, no database changes, no API contract changes.
 | SC-4 | Role locator stored as `role:roleName:accessibleName` (not JSON) | Task 5c |
 | SC-5 | Placeholder locator stored as plain text | Task 5c |
 | SC-6 | Text strategy only fires for button/a/role=button/role=link | Task 5c |
-| SC-7 | Generated Playwright script is syntactically valid and executes | Task 5d |
+| SC-7 | Generated Playwright script is syntactically valid and executes. Shadow DOM elements are out of scope for Phase 1a — the `discardedReason: 'shadow-dom-not-supported'` path exists but is not smoke-tested here. | Task 5d |
 | SC-8 | `getByText` codegen uses `{ exact: true }` | Task 4d (unit tests) |
 | SC-9 | No regression in existing codegen unit tests | Task 4d |
