@@ -560,6 +560,29 @@
     try { return (root || document).querySelectorAll(selector).length; } catch { return 0; }
   }
 
+  // ── Shadow DOM hosting check ──────────────────────────────────────────────────
+  function isShadowHosted(el) {
+    let node = el.parentNode;
+    while (node) {
+      if (node instanceof ShadowRoot) return true;
+      node = node.parentNode;
+    }
+    return false;
+  }
+
+  // ── Element snapshot for comparison ───────────────────────────────────────────
+  function snapshotElement(el) {
+    const attrs = {};
+    for (const a of el.attributes) attrs[a.name] = a.value;
+    return {
+      tag:          el.tagName.toLowerCase(),
+      id:           el.id || null,
+      innerText:    (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' '),
+      attrs,
+      shadowHosted: isShadowHosted(el),
+    };
+  }
+
   // ── Parent context qualifier — makes a non-unique selector unique ─────────────
   function addParentContext(baseCSS, el, maxClimb) {
     let parent = el.parentElement;
@@ -815,6 +838,26 @@
         const phEl = el.querySelector && el.querySelector('.p-dropdown-label, .p-placeholder');
         const phText = phEl ? (phEl.textContent || '').trim().replace(/\s+/g, ' ') : '';
         if (phText) return { sel: `combobox-ph:${phText}`, type: 'role' };
+        // No aria-label AND no visible placeholder (e.g. app-dropdown custom wrapper with no
+        // ariaLabel binding) — walk ancestors to find a custom component with formcontrolname
+        // and emit customTag[formcontrolname="X"] [role="combobox"] as a scoped CSS locator.
+        // Example: app-dropdown[formcontrolname="martialStatus"] [role="combobox"]
+        //          app-dropdown[formcontrolname="careProfessionalSpecialtyGroupIDP"] [role="combobox"]
+        {
+          let cbAnc = el.parentElement;
+          let cbClimb = 0;
+          while (cbAnc && cbAnc !== document.body && cbClimb < 10) {
+            const cbAncTag = (cbAnc.tagName || '').toLowerCase();
+            const cbFc = cbAnc.getAttribute('formcontrolname');
+            if (cbFc && cbFc !== 'null' && cbFc !== '' && cbAncTag.includes('-')) {
+              const css = `${cbAncTag}[formcontrolname="${cbFc}"] [role="combobox"]`;
+              if (countMatches(css, r) === 1) return { sel: css, type: 'css' };
+              break; // found custom ancestor but not unique — stop climbing
+            }
+            cbAnc = cbAnc.parentElement;
+            cbClimb++;
+          }
+        }
       }
     }
 
@@ -831,24 +874,32 @@
       } catch {}
     }
 
-    // 4.5. PrimeNG p-calendar input: no id/name/testid/aria-label on the raw input element.
-    // Walk up to find p-calendar[formcontrolname] ancestor and emit stable scoped CSS.
-    // WHY: without this, bestSelector falls all the way to absolute XPath (step 11).
-    if (tag === 'input') {
-      let calAncestor = el.parentElement;
-      let calClimb = 0;
-      while (calAncestor && calAncestor !== document.body && calClimb < 4) {
-        const calTag = (calAncestor.tagName || '').toLowerCase();
-        if (calTag === 'p-calendar') {
-          const fcn = calAncestor.getAttribute('formcontrolname') || calAncestor.getAttribute('ng-reflect-name');
-          if (fcn) {
-            const css = `p-calendar[formcontrolname="${fcn}"] input`;
-            if (countMatches(css, r) === 1) return { sel: css, type: 'css' };
-          }
+    // 4.5. Angular/PrimeNG custom component ancestor with formcontrolname — for input elements
+    // that lack id/name/aria-label. Generalised from the original p-calendar-only check.
+    // Strategy A: formcontrolname directly on the input itself (e.g. <input formcontrolname="aadhaarNumber">)
+    // Strategy B: custom component ancestor (tag with hyphen) that carries formcontrolname
+    //             e.g. <p-calendar formcontrolname="dob"><input>  →  p-calendar[formcontrolname="dob"] input
+    //                  <app-input formcontrolname="mobile"><input> → app-input[formcontrolname="mobile"] input
+    if (tag === 'input' || tag === 'textarea') {
+      // Strategy A — direct attribute on element
+      const directFc = el.getAttribute('formcontrolname');
+      if (directFc && directFc !== 'null' && directFc !== '') {
+        const css = `${tag}[formcontrolname="${directFc}"]`;
+        if (countMatches(css, r) === 1) return { sel: css, type: 'css' };
+      }
+      // Strategy B — custom component ancestor
+      let fcAnc = el.parentElement;
+      let fcClimb = 0;
+      while (fcAnc && fcAnc !== document.body && fcClimb < 8) {
+        const fcAncTag = (fcAnc.tagName || '').toLowerCase();
+        const fc = fcAnc.getAttribute('formcontrolname') || fcAnc.getAttribute('ng-reflect-name');
+        if (fc && fc !== 'null' && fc !== '' && fcAncTag.includes('-')) {
+          const css = `${fcAncTag}[formcontrolname="${fc}"] ${tag}`;
+          if (countMatches(css, r) === 1) return { sel: css, type: 'css' };
           break;
         }
-        calAncestor = calAncestor.parentElement;
-        calClimb++;
+        fcAnc = fcAnc.parentElement;
+        fcClimb++;
       }
     }
 
@@ -1294,6 +1345,28 @@
         const tooltipAncestor = el.closest && el.closest('[id]');
         if (tooltipAncestor && /^pn_id_\d+_(tooltip|panel|content)/i.test(tooltipAncestor.id || '')) return;
 
+        // For PrimeNG toasts (.p-toast-message, .p-toast-detail): bestSelector falls to
+        // XPath normalize-space(.) which includes icon + close-button text and breaks at
+        // playback. Instead, always use the stable .p-toast-summary span as the text source
+        // and .p-toast-message-content as the locator — unambiguous and works with toContainText.
+        const isPrimeNgToast = el.classList.contains('p-toast-message') ||
+                               el.classList.contains('p-toast-detail') ||
+                               el.classList.contains('p-toast-message-content') ||
+                               el.classList.contains('p-toast-summary');
+        if (isPrimeNgToast) {
+          const summaryEl = el.classList.contains('p-toast-summary')
+            ? el
+            : el.querySelector('.p-toast-summary') ||
+              el.closest('.p-toast-message')?.querySelector('.p-toast-summary');
+          const toastText = summaryEl
+            ? (summaryEl.textContent || '').trim()
+            : _getVisibleText(el);
+          if (!toastText || toastText.length < 2) return;
+          _seenToastNodes.add(el);
+          _emitToastAssert(toastText, '.p-toast-message-content', 'css');
+          return;
+        }
+
         const text = _getVisibleText(el);
         if (!text || text.length < 2) return;
 
@@ -1332,6 +1405,23 @@
         if (_seenToastNodes.has(el)) return;
         if (!_isToastVisible(el)) return;
         if (_isRecorderOwnToast(el)) return;
+        const isPrimeNgToast2 = el.classList.contains('p-toast-message') ||
+                                el.classList.contains('p-toast-detail') ||
+                                el.classList.contains('p-toast-message-content') ||
+                                el.classList.contains('p-toast-summary');
+        if (isPrimeNgToast2) {
+          const summaryEl2 = el.classList.contains('p-toast-summary')
+            ? el
+            : el.querySelector('.p-toast-summary') ||
+              el.closest('.p-toast-message')?.querySelector('.p-toast-summary');
+          const toastText2 = summaryEl2
+            ? (summaryEl2.textContent || '').trim()
+            : _getVisibleText(el);
+          if (!toastText2 || toastText2.length < 2) return;
+          _seenToastNodes.add(el);
+          _emitToastAssert(toastText2, '.p-toast-message-content', 'css');
+          return;
+        }
         const text = _getVisibleText(el);
         if (!text || text.length < 2) return;
         _seenToastNodes.add(el);
