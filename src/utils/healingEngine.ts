@@ -56,6 +56,8 @@ export interface DomCandidate {
   // Selector strings (built client-side for efficiency)
   cssSelector:  string;   // unique CSS path built by scanner
   xpathSelector?: string; // semantic XPath if available
+  // Phase 0: interaction classes for the heal-safety type gate (fillable/clickable/selectable/checkable)
+  interactionClasses?: string[];
 }
 
 // ── Scoring result ────────────────────────────────────────────────────────────
@@ -198,6 +200,26 @@ export function toLocatorAlternative(sc: ScoredCandidate): LocatorAlternative {
   };
 }
 
+// Phase 0: element interaction classifier, shared between the DOM scanner (embedded below)
+// and its unit test. Browser-side function (uses tagName/getAttribute/isContentEditable).
+export const ELEMENT_CLASSIFY_FN = `
+function clsOf(el) {
+  var out = [];
+  var tag = (el.tagName || '').toLowerCase();
+  var type = (el.getAttribute('type') || '').toLowerCase();
+  var role = (el.getAttribute('role') || '').toLowerCase();
+  var FILL = ['','text','email','password','search','tel','url','number','date','datetime-local','month','week','time'];
+  if ((tag === 'input' && FILL.indexOf(type) !== -1) || tag === 'textarea' || el.isContentEditable) out.push('fillable');
+  if (tag === 'input' && type === 'file') { if (out.indexOf('fillable') === -1) out.push('fillable'); }
+  if (tag === 'select' || role === 'combobox' || role === 'listbox') out.push('selectable');
+  if ((tag === 'input' && (type === 'checkbox' || type === 'radio')) || role === 'checkbox' || role === 'radio' || role === 'switch') out.push('checkable');
+  if (tag === 'button' || (tag === 'a' && el.getAttribute('href') != null) || tag === 'summary' ||
+      role === 'button' || role === 'link' || role === 'menuitem' || role === 'tab' ||
+      (tag === 'input' && ['button','submit','reset','image'].indexOf(type) !== -1) ||
+      (tag === 'label' && el.getAttribute('for') != null) || el.getAttribute('onclick') != null || el.getAttribute('tabindex') != null) out.push('clickable');
+  return out;
+}`.trim();
+
 // ── DOM scanner script injected into spec via page.evaluate() ─────────────────
 // Returns a plain function string to be embedded in the generated spec.
 // Must be a named function (NOT an IIFE) so Node.js does not invoke it at
@@ -243,6 +265,8 @@ function __qaDomScan() {
       .slice(0, 8);
   }
 
+  ${ELEMENT_CLASSIFY_FN}
+
   const INTERACTIVE = 'button,a,input:not([type="hidden"]),select,textarea,[role],[data-testid],[aria-label]';
   const nodes = Array.from(document.querySelectorAll(INTERACTIVE)).slice(0, 500);
 
@@ -268,6 +292,7 @@ function __qaDomScan() {
       domDepth:     getDepth(el),
       siblingIndex: siblings.indexOf(el),
       cssSelector:  buildCss(el),
+      interactionClasses: clsOf(el),
     };
   });
 }

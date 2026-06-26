@@ -205,3 +205,31 @@ describe('toLocatorAlternative', () => {
     expect(alt.selectorType).toBe('testid');
   });
 });
+
+import { ELEMENT_CLASSIFY_FN } from '../healingEngine';
+
+describe('DOM scanner interaction classifier (clsOf)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func
+  const clsOf = new Function(ELEMENT_CLASSIFY_FN + '; return clsOf;')() as (el: any) => string[];
+  const stub = (tag: string, attrs: Record<string, string> = {}, isCE = false) => ({
+    tagName: tag.toUpperCase(),
+    isContentEditable: isCE,
+    getAttribute: (n: string) => (n in attrs ? attrs[n] : null),
+  });
+  it('classifies a text input as fillable', () => {
+    expect(clsOf(stub('input', { type: 'text' }))).toContain('fillable');
+  });
+  it('classifies a button as clickable but not fillable', () => {
+    expect(clsOf(stub('button'))).toContain('clickable');
+    expect(clsOf(stub('button'))).not.toContain('fillable');
+  });
+  it('classifies a select as selectable', () => {
+    expect(clsOf(stub('select'))).toContain('selectable');
+  });
+  it('classifies a checkbox as checkable', () => {
+    expect(clsOf(stub('input', { type: 'checkbox' }))).toContain('checkable');
+  });
+  it('classifies an anchor with href as clickable', () => {
+    expect(clsOf(stub('a', { href: '/x' }))).toContain('clickable');
+  });
+});
