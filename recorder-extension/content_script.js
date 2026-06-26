@@ -583,6 +583,191 @@
     };
   }
 
+  function buildUniversalAlternatives(elSnap, primarySel, opts) {
+    var fullScan = opts && opts.fullScan;
+    var tag = elSnap.tag;
+    var attrs = elSnap.attrs || {};
+    var seen = new Set([primarySel]);
+    var candidates = [];
+    var discarded = [];
+
+    function tryCandidate(locator, selectorType, score) {
+      if (!locator || seen.has(locator)) return;
+      seen.add(locator);
+
+      var matchCount = 0;
+      try {
+        if (selectorType === 'xpath') {
+          matchCount = document.evaluate(
+            locator, document, null,
+            XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null
+          ).snapshotLength;
+        } else if (selectorType === 'role' || selectorType === 'label' ||
+                   selectorType === 'placeholder' || selectorType === 'text') {
+          // These locator types cannot be verified via querySelectorAll at record time.
+          // Assign matchCount=1 (uniqueAtRecordTime=true); verified at T2 play-time by healer.
+          matchCount = 1;
+        } else {
+          matchCount = document.querySelectorAll(locator).length;
+        }
+      } catch (e) { matchCount = 0; }
+
+      if (matchCount === 0) {
+        discarded.push({
+          locator: locator, selectorType: selectorType, score: score,
+          discardedReason: elSnap.shadowHosted ? 'shadow-dom-not-supported' : 'match-count-zero',
+        });
+        return;
+      }
+      var uniqueAtRecordTime = matchCount === 1;
+      var effectiveScore = uniqueAtRecordTime ? score : score * 0.6;
+      candidates.push({
+        locator: locator, selectorType: selectorType,
+        score: score, effectiveScore: effectiveScore,
+        uniqueAtRecordTime: uniqueAtRecordTime, matchCount: matchCount,
+      });
+    }
+
+    // ── Strategy 1: test-authored data attributes (score 95) ─────────────────────
+    var testAttrs = ['data-testid', 'data-cy', 'data-qa', 'data-automation'];
+    for (var i = 0; i < testAttrs.length; i++) {
+      var val = attrs[testAttrs[i]];
+      if (val && val.trim()) tryCandidate('[' + testAttrs[i] + '="' + val.trim() + '"]', 'css', 95);
+    }
+
+    // ── Strategy 2: aria-label CSS attribute selector (score 88) ─────────────────
+    var ariaLabel = attrs['aria-label'];
+    if (ariaLabel && ariaLabel.trim()) {
+      tryCandidate('[aria-label="' + ariaLabel.trim() + '"]', 'css', 88);
+    }
+
+    // ── Strategy 7: stable id (score 80) ─────────────────────────────────────────
+    if (elSnap.id && !isDynamicId(elSnap.id)) {
+      tryCandidate('#' + elSnap.id, 'css', 80);
+    }
+
+    if (!fullScan) {
+      // Sync phase only — return top-3 fast candidates (O(1) attribute reads)
+      candidates.sort(function(a, b) { return b.effectiveScore - a.effectiveScore; });
+      return candidates.slice(0, 3);
+    }
+
+    // ── Full scan (deferred phase) — strategies 3–10 ─────────────────────────────
+
+    // Strategy 3: getByRole + accessible name (score 85)
+    var implicitRoleMap = {
+      button: 'button', a: 'link', select: 'combobox', textarea: 'textbox',
+      h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading',
+      h5: 'heading', h6: 'heading', nav: 'navigation', main: 'main',
+    };
+    var inputType = (attrs['type'] || '').toLowerCase();
+    var implicitInputRole = inputType === 'checkbox' ? 'checkbox'
+      : inputType === 'radio' ? 'radio' : 'textbox';
+    var elRole = attrs['role'] || (tag === 'input' ? implicitInputRole : implicitRoleMap[tag]) || null;
+    if (elRole) {
+      var accessibleName = null;
+      if (ariaLabel && ariaLabel.trim()) {
+        accessibleName = ariaLabel.trim();
+      } else if (attrs['aria-labelledby']) {
+        var labelledByEl = document.getElementById(attrs['aria-labelledby']);
+        if (labelledByEl) {
+          accessibleName = (labelledByEl.innerText || labelledByEl.textContent || '').trim().replace(/\s+/g, ' ');
+        }
+      } else if (elSnap.innerText && elSnap.innerText.length >= 2 && elSnap.innerText.length <= 60) {
+        accessibleName = elSnap.innerText;
+      }
+      if (accessibleName) {
+        // Format: "role:roleName:accessibleName" — decodeSelector in recorderParser strips the
+        // leading "role:" prefix before handing to buildLocatorExpr which uses split+join(':').
+        tryCandidate('role:' + elRole + ':' + accessibleName, 'role', 85);
+      }
+    }
+
+    // Strategy 4: label[for] association → getByLabel (score 82) + implicit label (score 78)
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') {
+      if (elSnap.id) {
+        var labelForEl = document.querySelector('label[for="' + elSnap.id + '"]');
+        if (labelForEl) {
+          var labelForText = (labelForEl.innerText || labelForEl.textContent || '').trim();
+          if (labelForText) tryCandidate('label:' + labelForText, 'label', 82);
+        }
+      }
+      // Implicit wrapping label — re-query live element via data attribute
+      if (!elSnap.id) {
+        var implicitTid = attrs['data-testid'] || attrs['data-cy'];
+        var liveByAttr = implicitTid
+          ? document.querySelector('[data-testid="' + implicitTid + '"], [data-cy="' + implicitTid + '"]')
+          : null;
+        var wrappingLabel = liveByAttr ? liveByAttr.closest('label') : null;
+        if (wrappingLabel) {
+          var fullLabelText = (wrappingLabel.innerText || wrappingLabel.textContent || '').trim();
+          var stripTarget = (attrs['value'] || attrs['placeholder'] || '').trim();
+          var labelText = stripTarget ? fullLabelText.split(stripTarget).join('').trim() : fullLabelText;
+          if (labelText) tryCandidate('label:' + labelText, 'label', 78);
+        }
+      }
+    }
+
+    // Strategy 5: placeholder attribute (score 75)
+    var ph = attrs['placeholder'];
+    if (ph && ph.trim()) tryCandidate(ph.trim(), 'placeholder', 75);
+
+    // Strategy 6: name attribute (score 70)
+    var nm = attrs['name'];
+    if (nm && nm.trim()) tryCandidate(tag + '[name="' + nm.trim() + '"]', 'css', 70);
+
+    // Strategy 8: text content exact match (score 65)
+    if (tag === 'button' || tag === 'a' || attrs['role'] === 'button' || attrs['role'] === 'link') {
+      var btnText = elSnap.innerText;
+      var wordCount = btnText ? btnText.split(/\s+/).length : 0;
+      if (btnText && btnText.length >= 2 && btnText.length <= 50 && wordCount <= 8 && !/^\d+$/.test(btnText)) {
+        tryCandidate(btnText, 'text', 65);
+      }
+    }
+
+    // Strategy 9: nth-child relational anchor (score 50) — requires live DOM re-query
+    {
+      // If element has no id and no data-testid/data-cy, liveEl stays null.
+      // Strategy 9 simply produces no candidate — this is correct behavior, not a bug.
+      var liveEl9 = elSnap.id ? document.getElementById(elSnap.id) : null;
+      if (!liveEl9) {
+        var tid9 = attrs['data-testid'] || attrs['data-cy'];
+        if (tid9) liveEl9 = document.querySelector('[data-testid="' + tid9 + '"], [data-cy="' + tid9 + '"]');
+      }
+      if (liveEl9) {
+        var anchor = liveEl9.parentElement;
+        var climb = 0;
+        while (anchor && anchor !== document.body && climb < 5) {
+          var anchorTestId = anchor.getAttribute('data-testid') || anchor.getAttribute('data-cy');
+          var anchorId = anchor.id && !isDynamicId(anchor.id) ? anchor.id : null;
+          if (anchorTestId || anchorId) {
+            var anchorSel = anchorTestId ? '[data-testid="' + anchorTestId + '"]' : '#' + anchorId;
+            var siblings9 = Array.from(anchor.querySelectorAll(tag));
+            var idx9 = siblings9.indexOf(liveEl9);
+            if (idx9 >= 0) {
+              tryCandidate(anchorSel + ' ' + tag + ':nth-of-type(' + (idx9 + 1) + ')', 'css', 50);
+            }
+            break;
+          }
+          anchor = anchor.parentElement;
+          climb++;
+        }
+      }
+    }
+
+    // Strategy 10: XPath with text() (score 40)
+    if (tag === 'button' || tag === 'a' || tag === 'h1' || tag === 'h2' ||
+        tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
+      var xpText = elSnap.innerText;
+      if (xpText && xpText.length >= 2 && xpText.length <= 60) {
+        tryCandidate('//' + tag + '[normalize-space(text())="' + xpText + '"]', 'xpath', 40);
+      }
+    }
+
+    candidates.sort(function(a, b) { return b.effectiveScore - a.effectiveScore; });
+    return candidates.slice(0, 10);
+  }
+
   // ── Parent context qualifier — makes a non-unique selector unique ─────────────
   function addParentContext(baseCSS, el, maxClimb) {
     let parent = el.parentElement;
