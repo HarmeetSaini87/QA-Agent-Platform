@@ -5,8 +5,10 @@
   "pageName": "qa.bmchealth.in/front-desk/voucher/finance-voucher",
   "locatorIds": [
     "a48bb077-77c4-4527-8e88-e5bee5842f27",
-    "ef9475e2-5558-4372-87cd-befb6469c910"
+    "ef9475e2-5558-4372-87cd-befb6469c910",
+    "bdea657d-6dd0-466c-ac61-fc9da383ab29",
+    "03fffdfc-b402-421c-9e5b-1fb821413991"
   ],
-  "capturedAt": "2026-06-13T11:33:22.232Z",
+  "capturedAt": "2026-06-23T17:34:04.061Z",
   "capturedFrom": "recorder"
 }

@@ -70,10 +70,22 @@ function buildLocatorExpr(locatorType: string | null | undefined, locator: strin
     case 'testid':  return `${root}.getByTestId("${dq(locator)}")`;
     case 'role': {
       const [role, ...nameParts] = locator.split(':');
+      const roleName = role.trim();
       const name = nameParts.join(':').trim();
+      // PrimeNG combobox triggers: getByRole() fails for body-appended panels and elements
+      // whose aria-label reflects selected value (e.g. "Mr." breaks Playwright name regex).
+      // Use CSS [role][aria-label] which is proven reliable on qa.bmchealth.in (2026-06-22 RCA).
+      if (roleName === 'combobox' && name) {
+        return `${root}.locator('[role="combobox"][aria-label="${dq(name)}"]')`;
+      }
+      // combobox-ph: trigger had no aria-label (unselected dropdown — placeholder text used).
+      // Use :has-text() to locate the combobox whose placeholder span contains the label text.
+      if (roleName === 'combobox-ph' && name) {
+        return `${root}.locator('[role="combobox"]:has-text("${dq(name)}")')`;
+      }
       return name
-        ? `${root}.getByRole("${dq(role.trim())}", { name: "${dq(name)}" })`
-        : `${root}.getByRole("${dq(role.trim())}")`;
+        ? `${root}.getByRole("${dq(roleName)}", { name: "${dq(name)}" })`
+        : `${root}.getByRole("${dq(roleName)}")`;
     }
     case 'xpath':   return `${root}.locator("xpath=${dq(locator)}")`;
     case 'id':      return `${root}.locator("#${dq(locator.replace(/^#/, ''))}")`;
@@ -873,17 +885,21 @@ function _generateStepCode(
     case 'FILL':
     case 'TYPE': {
       const fillVal = val === "''" ? `''` : val;
+      // PrimeNG p-calendar: fill() only fires input/change events — Angular keydown handlers never run.
+      // pressSequentially() fires keydown per char, triggering the appautoslash directive and date parser.
+      const isPCalendar = (step.locator || '').includes('p-calendar');
+      const fillMethod = isPCalendar ? 'pressSequentially' : 'fill';
       if (step.storeAs && locExpr) {
         // OLD: used fillVal inline — dynamic tokens produce different values for action vs store
         // return line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.fill(${fillVal});`)
         return line(
           `const ${pinValIdent(step.order)} = ${fillVal};\n` +
           `${indent}await ${locExpr}.waitFor({ state: 'visible' });\n` +
-          `${indent}await ${locExpr}.fill(${pinValIdent(step.order)});`
+          `${indent}await ${locExpr}.${fillMethod}(${pinValIdent(step.order)});`
         );
       }
       return locExpr
-        ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.fill(${fillVal});`)
+        ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.${fillMethod}(${fillVal});`)
         : line(`// FILL: missing locator`);
     }
 
@@ -891,6 +907,27 @@ function _generateStepCode(
       return locExpr
         ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.clear();`)
         : line(`// CLEAR: missing locator`);
+
+    case 'COMBOBOX SELECT': {
+      // Opens a custom combobox trigger (PrimeNG p-dropdown, Angular Material, etc.) and selects
+      // an option by visible text. Two-step interaction in one atomic keyword:
+      //   1. click trigger to open the floating panel
+      //   2. wait for the option li with matching aria-label, then click it
+      // WHY li[role="option"][aria-label=...] instead of getByRole('option', { name: ... }):
+      // PrimeNG appends the options panel to <body> with appendTo="body". Playwright's getByRole
+      // accessible-name matching fails on these dynamically-appended PrimeNG panels — confirmed
+      // live on qa.bmchealth.in: CSS aria-label selector clicks successfully, getByRole does not.
+      if (!locExpr) return line(`// COMBOBOX SELECT: missing locator`);
+      const cbVal = (step.value || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      // OLD: no .first() — strict-mode violation when dropdown list contains duplicate labels
+      //   (e.g. "India" appears twice in a 276-item country list: once at posinset 107, once at 269)
+      return line([
+        `await ${locExpr}.waitFor({ state: 'visible' });`,
+        `await ${locExpr}.click();`,
+        `await page.locator('li[role="option"][aria-label="${cbVal}"]').first().waitFor({ state: 'visible' });`,
+        `await page.locator('li[role="option"][aria-label="${cbVal}"]').first().click();`,
+      ].join(`\n${indent}`));
+    }
 
     case 'SELECT':
       if (step.storeAs && locExpr) {
@@ -1553,7 +1590,11 @@ ${indent}}`
 
     case 'WAIT PAGE LOAD':
     case 'WAIT NAVIGATION':
-      return line(`await page.waitForLoadState('networkidle');`);
+      // OLD: await page.waitForLoadState('networkidle');  // hung forever on slow / never-idle
+      // apps (analytics, websockets, long-polling) → consumed the whole test timeout → false
+      // "Test timeout" failures. Now bounded + non-throwing: wait up to 15s for networkidle,
+      // otherwise fall back to 'load' and proceed. Fast apps unchanged; slow apps no longer hang.
+      return line(`await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(async () => { await page.waitForLoadState('load').catch(() => {}); });`);
 
     case 'WAIT RESPONSE':
       return line(`await page.waitForResponse(${val});`);
@@ -1962,12 +2003,13 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`  }`);
   lines.push(`  return null;`);
   lines.push(`}`);
-  lines.push(`async function __execWithLoc(page: any, keyword: string, loc: any, value: string): Promise<void> {`);
+  lines.push(`async function __execWithLoc(page: any, keyword: string, loc: any, value: string, rawLocator = ''): Promise<void> {`);
   lines.push(`  const kw = keyword.toUpperCase().trim();`);
   lines.push(`  switch (kw) {`);
   lines.push(`    case 'CLICK':          await loc.waitFor({ state: 'visible', timeout: 5000 }); await loc.click(); break;`);
   lines.push(`    case 'DBLCLICK':       await loc.waitFor({ state: 'visible', timeout: 5000 }); await loc.dblclick(); break;`);
-  lines.push(`    case 'FILL': case 'TYPE': await loc.waitFor({ state: 'visible', timeout: 5000 }); await loc.fill(value); break;`);
+  // PrimeNG p-calendar: pressSequentially fires keydown per char so Angular date parser runs (confirmed 2026-06-22)
+  lines.push(`    case 'FILL': case 'TYPE': await loc.waitFor({ state: 'visible', timeout: 5000 }); if (rawLocator.includes('p-calendar')) { await loc.pressSequentially(value); } else { await loc.fill(value); } break;`);
   lines.push(`    case 'CLEAR':          await loc.clear(); break;`);
   lines.push(`    case 'HOVER':          await loc.hover(); break;`);
   lines.push(`    case 'FOCUS':          await loc.focus(); break;`);
@@ -2190,6 +2232,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
 
   // ── afterEach: screenshot on failure + console error report ──────────────────
   lines.push(`  test.afterEach(async ({ page: __fixturePage, browserName }, testInfo) => {`);
+  lines.push(`    console.log('[QA_DBG] afterEach-start ' + Date.now());`);
   lines.push(`    const __curIdx = __testIdx; // captured at afterEach time (global, used for QA_TEST_ID)`);
   lines.push(`    const __brIdx  = __browserIdx[browserName] ?? __curIdx; // per-browser index for FAILED filename`);
   if (fastMode && fastModeSteps.length > 0) {
@@ -2203,7 +2246,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`    if (testInfo.status !== testInfo.expectedStatus) {`);
   lines.push(`      // Use per-browser index — matches attachFailureScreenshots() grouping in run-spawner`);
   lines.push(`      const __failPath = \`\${__SS_DIR}/FAILED-\${__brIdx}-\${browserName}.png\`;`);
-  lines.push(`      await __ssPage.screenshot({ path: __failPath, fullPage: true }).catch(() => {});`);
+  lines.push(`      await __ssPage.screenshot({ path: __failPath, fullPage: true, timeout: 15000 }).catch(() => {});`);
   lines.push(`      await testInfo.attach('failure-screenshot', { path: __failPath, contentType: 'image/png' }).catch(() => {});`);
   lines.push(`    }`);
   if (fastMode && fastModeSteps.length > 0) {
@@ -2228,6 +2271,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`      // Phase A: emit structured log so server.ts stdout parser picks it up`);
   lines.push(`      console.log(\`[QA_CONSOLE_ERRORS]:\${__curIdx}:\${JSON.stringify(__errs)}\`);`);
   lines.push(`    }`);
+  lines.push(`    console.log('[QA_DBG] afterEach-end ' + Date.now());`);
   lines.push(`  });`);
   lines.push(``);
 
@@ -2278,18 +2322,27 @@ export function generateCodegenSpec(input: CodegenInput): string {
     // hit the early return immediately with zero browser activity.
     lines.push(`  // P5: Pre-scan — chromium only, raw browser outside fixture system (no fixture lifecycle conflict)`);
     lines.push(`  test.beforeAll(async ({}, testInfo) => {`);
+    // Hooks ignore the per-test test.setTimeout in the body, so a beforeAll falls back to the
+    // flat config timeout (30s). On a SLOW app-under-test the prescan navigation/DOM-scan can
+    // cross that → "Test timeout of 30000ms exceeded" in the hook. Give the setup a generous
+    // budget. Fast apps finish in ~1s, so this changes nothing for them.
+    lines.push(`    test.setTimeout(120000); // generous prescan-setup budget (slow AUT); fast apps unaffected`);
     lines.push(`    if (!testInfo.project.name.toLowerCase().includes('chromium')) return;`);
     lines.push(`    try {`);
     lines.push(`      // eslint-disable-next-line @typescript-eslint/no-var-requires`);
     lines.push(`      const { chromium } = require('playwright') as typeof import('playwright');`);
-    lines.push(`      const __psBrowser = await chromium.launch({ headless: true });`);
+    // OLD: chromium.launch({ headless: true }) — no GPU flags → browser.close() hangs on Windows Server
+    lines.push(`      const __psBrowser = await chromium.launch({ headless: true, args: ['--disable-gpu','--disable-dev-shm-usage','--no-sandbox'] });`);
     lines.push(`      const __psCtx     = await __psBrowser.newContext({ ignoreHTTPSErrors: true });`);
     lines.push(`      const __psPage    = await __psCtx.newPage();`);
     lines.push(`      await __psPage.goto('${esc(prescanUrl)}', { waitUntil: 'domcontentloaded', timeout: 20000 });`);
     lines.push(`      await __psPage.waitForTimeout(1500);`);
     lines.push(`      const __psCandidates = await __psPage.evaluate(__DOM_SCAN).catch(() => []);`);
-    lines.push(`      await __psCtx.close().catch(() => {});`);
-    lines.push(`      await __psBrowser.close().catch(() => {});`);
+    // OLD: bare .close().catch(() => {}) — suppresses throws but NOT hangs; browser.close() on
+    // headless Windows Server stalls the GPU/helper process and blocks the beforeAll indefinitely.
+    // Fix: race each close against a 5 s timeout so the hook is never blocked regardless of flags.
+    lines.push(`      await Promise.race([__psCtx.close(), new Promise(r => setTimeout(r, 5000))]).catch(() => {});`);
+    lines.push(`      await Promise.race([__psBrowser.close(), new Promise(r => setTimeout(r, 5000))]).catch(() => {});`);
     lines.push(`      await fetch(__PLATFORM_URL + '/api/prescan', {`);
     lines.push(`        method: 'POST',`);
     lines.push(`        headers: { 'Content-Type': 'application/json' },`);
@@ -2346,6 +2399,10 @@ export function generateCodegenSpec(input: CodegenInput): string {
       const testId = makeTestId(suiteId, fullTestTitle);
       if (isFastMode) {
         lines.push(`  test('${testName}${runLabel.replace(/'/g, "\\'")}', async ({ browser, browserName }) => {`);
+        // Generic per-test budget = navigation (Step Zero) allowance + per-step headroom.
+        // Replaces the flat DEFAULT_TIMEOUT so slow apps / large tests don't falsely time out;
+        // each step still auto-waits and a broken step fails fast at its own action timeout.
+        lines.push(`    test.setTimeout(${60000 + sortedSteps.length * 20000}); // 60s nav + 20s/step (${sortedSteps.length} steps)`);
         lines.push(`    __testIdx++;`);
         lines.push(`    __browserIdx[browserName] = (__browserIdx[browserName] ?? -1) + 1;`);
         lines.push(`    console.log(\`[QA_TEST_ID]:\${__testIdx}:${testId}\`);`);
@@ -2361,6 +2418,8 @@ export function generateCodegenSpec(input: CodegenInput): string {
         lines.push(`    await page.goto('${__fastEscUrl}', { waitUntil: 'domcontentloaded' });`);
       } else {
         lines.push(`  test('${testName}${runLabel.replace(/'/g, "\\'")}', async ({ page, browserName }) => {`);
+        // Generic per-test budget = navigation (Step Zero) allowance + per-step headroom.
+        lines.push(`    test.setTimeout(${60000 + sortedSteps.length * 20000}); // 60s nav + 20s/step (${sortedSteps.length} steps)`);
         lines.push(`    __testIdx++;`);
         lines.push(`    __browserIdx[browserName] = (__browserIdx[browserName] ?? -1) + 1;`);
         lines.push(`    console.log(\`[QA_TEST_ID]:\${__testIdx}:${testId}\`);`);
@@ -2467,7 +2526,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
             : [];
           const locatorIdStr = (step.locatorId || '').replace(/'/g, "\\'");
           lines.push(`      const __alt_${step.order}: Array<{selector:string;selectorType:string;confidence:number}> = ${JSON.stringify(stepAlts)};`);
-          lines.push(`      await page.screenshot({ path: \`\${__SS_DIR}/${testIdx}-\${__browser}-before-${step.order}.png\`, fullPage: false }).catch(() => {});`);
+          lines.push(`      await page.screenshot({ path: \`\${__SS_DIR}/${testIdx}-\${__browser}-before-${step.order}.png\`, fullPage: false, timeout: 15000 }).catch(() => {});`);
           lines.push(`      try {`);
           const innerCode = generateStepCode(step, project, environment, allFunctions, dataMap, '        ', runIdx);
           if (innerCode) lines.push(innerCode);
@@ -2476,7 +2535,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
           const pinLine = storeAsLine(step, step.locator ? buildLocatorExpr(step.locatorType || 'css', step.locator, (step as any).frameContext) : null, '        ', valueExpr(step, dataMap, runIdx));
           if (pinLine) lines.push(pinLine);
           lines.push(`      } catch (__e_${step.order}: any) {`);
-          lines.push(`        await page.screenshot({ path: \`\${__SS_DIR}/${testIdx}-\${__browser}-after-${step.order}.png\`, fullPage: false }).catch(() => {});`);
+          lines.push(`        await page.screenshot({ path: \`\${__SS_DIR}/${testIdx}-\${__browser}-after-${step.order}.png\`, fullPage: false, timeout: 15000 }).catch(() => {});`);
           // stepVal needed in both T2/T3 and T4 (ASSERT) branches
           const stepVal = valueExpr(step, dataMap, runIdx);
           if (!isAssert && !isFnCall) {
@@ -2487,7 +2546,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
             lines.push(`        if (__healed_${step.order}) {`);
             lines.push(`          try {`);
             lines.push(`            const __healLoc_${step.order} = await __buildLoc(page, __healed_${step.order}.selector, __healed_${step.order}.selectorType);`);
-            lines.push(`            await __execWithLoc(page, '${kw}', __healLoc_${step.order}, ${stepVal});`);
+            lines.push(`            await __execWithLoc(page, '${kw}', __healLoc_${step.order}, ${stepVal}, '${(step.locator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');`);
             lines.push(`          } catch { throw __e_${step.order}; }`);
             lines.push(`        } else {`);
             // T3: DOM scan + server-side similarity scoring
@@ -2497,7 +2556,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
             lines.push(`          if (__t3Result_${step.order} && __t3Result_${step.order}.score >= 75) {`);
             lines.push(`            try {`);
             lines.push(`              const __t3Loc_${step.order} = await __buildLoc(page, __t3Result_${step.order}.selector, __t3Result_${step.order}.selectorType);`);
-            lines.push(`              await __execWithLoc(page, '${kw}', __t3Loc_${step.order}, ${stepVal});`);
+            lines.push(`              await __execWithLoc(page, '${kw}', __t3Loc_${step.order}, ${stepVal}, '${(step.locator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');`);
             lines.push(`            } catch { throw __e_${step.order}; }`);
             lines.push(`          } else {`);
             lines.push(`            // T4-nonblocking: score 50–74 → use candidate + queue for human review`);
@@ -2505,7 +2564,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
             lines.push(`            if (__t4Dec_${step.order}) {`);
             lines.push(`              try {`);
             lines.push(`                const __t4Loc_${step.order} = await __buildLoc(page, __t4Dec_${step.order}.selector, __t4Dec_${step.order}.selectorType);`);
-            lines.push(`                await __execWithLoc(page, '${kw}', __t4Loc_${step.order}, ${stepVal});`);
+            lines.push(`                await __execWithLoc(page, '${kw}', __t4Loc_${step.order}, ${stepVal}, '${(step.locator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');`);
             lines.push(`              } catch { throw __e_${step.order}; }`);
             lines.push(`            } else { throw __e_${step.order}; }`);
             lines.push(`          }`);
@@ -2520,7 +2579,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
             lines.push(`        if (__t4AssertDec_${step.order}) {`);
             lines.push(`          try {`);
             lines.push(`            const __t4AssertLoc_${step.order} = await __buildLoc(page, __t4AssertDec_${step.order}.selector, __t4AssertDec_${step.order}.selectorType);`);
-            lines.push(`            await __execWithLoc(page, '${kw}', __t4AssertLoc_${step.order}, ${stepVal});`);
+            lines.push(`            await __execWithLoc(page, '${kw}', __t4AssertLoc_${step.order}, ${stepVal}, '${(step.locator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');`);
             lines.push(`          } catch { throw __e_${step.order}; }`);
             lines.push(`        } else { throw __e_${step.order}; }`);
           } else {
@@ -2553,6 +2612,12 @@ export function generateCodegenSpec(input: CodegenInput): string {
         // OLD: closed __fastCtx here — caused afterEach fixture page to be blank + status mismatch for passing tests
         // context is now closed in afterEach after screenshot is taken
       }
+      lines.push(`    console.log('[QA_DBG] body-end ' + Date.now());`);
+      lines.push(`    // Teardown safety: park on about:blank so trace/video/context finalize on an EMPTY`);
+      lines.push(`    // page. Heavy app pages (ads/trackers/lazy content) can stall headless artifact`);
+      lines.push(`    // finalization → the test "passes all steps" then hangs to a false "Test timeout".`);
+      lines.push(`    await page.goto('about:blank', { timeout: 5000, waitUntil: 'commit' }).catch(() => {});`);
+      lines.push(`    console.log('[QA_DBG] parked ' + Date.now());`);
       lines.push(`    // VRT soft-fail: throw after all steps have run`);
       lines.push(`    if (__vrtFailures.length) throw new Error('Visual regression failures:\\n' + __vrtFailures.join('\\n'));`);
       lines.push(`  });`);
@@ -2684,7 +2749,13 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   lines.push(`    case 'name':        return loc.includes('[name=') ? root.locator(loc) : root.locator('[name="' + loc + '"]');`);
   lines.push(`    case 'role': {`);
   lines.push(`      const ci = loc.lastIndexOf(':');`);
-  lines.push(`      if (ci > -1) return root.getByRole(loc.slice(0, ci) as any, { name: loc.slice(ci + 1) });`);
+  lines.push(`      const _rp = ci > -1 ? loc.slice(0, ci) : loc;`);
+  lines.push(`      const _rn = ci > -1 ? loc.slice(ci + 1) : '';`);
+  lines.push(`      // PrimeNG combobox: getByRole() fails for body-appended panels — use CSS aria-label (2026-06-22)`);
+  lines.push(`      if (_rp === 'combobox' && _rn) return root.locator('[role="combobox"][aria-label="' + _rn + '"]');`);
+  lines.push(`      // combobox-ph: unselected dropdown (no aria-label) — locate by placeholder text`);
+  lines.push(`      if (_rp === 'combobox-ph' && _rn) return root.locator('[role="combobox"]:has-text("' + _rn + '")');`);
+  lines.push(`      if (ci > -1) return root.getByRole(_rp as any, { name: _rn });`);
   lines.push(`      return root.getByRole(loc as any);`);
   lines.push(`    }`);
   lines.push(`    case 'nth': {`);
@@ -2842,7 +2913,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   lines.push(`    // Resolves the moment the SPA finishes rendering its UI — no blind timeouts.`);
   lines.push(`    await page.waitForSelector('input:not([type="hidden"]), button', { timeout: 15000 }).catch(() => {});`);
   lines.push(`    await page.waitForTimeout(200); // brief CSS/paint buffer`);
-  lines.push(`    await page.screenshot({ path: \`\${__SS_DIR}/0-NAV.jpg\`, fullPage: false, type: 'jpeg', quality: 80 }).catch(() => {});`);
+  lines.push(`    await page.screenshot({ path: \`\${__SS_DIR}/0-NAV.jpg\`, fullPage: false, type: 'jpeg', quality: 80, timeout: 15000 }).catch(() => {});`);
   lines.push(`    // Ensure screenshot file exists on disk before signaling server`);
   lines.push(`    await new Promise<void>(r => { const iv = setInterval(() => { if (_fs.existsSync(\`\${__SS_DIR}/0-NAV.jpg\`)) { clearInterval(iv); r(); } }, 50); setTimeout(() => { clearInterval(iv); r(); }, 5000); });`);
   lines.push(`    _fs.writeFileSync(__PENDING, JSON.stringify({ stepIdx: 0, keyword: 'NAVIGATE', locator: '', value: '', screenshotPath: \`\${__SS_DIR}/0-NAV.jpg\` }));`);
@@ -2881,7 +2952,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       lines.push(`    // Step ${step.order}: ${kw} — auto-handled (dialog ${dlgAction} by preceding step)`);
       lines.push(`    {`);
       lines.push(`      const ${dlgSsVar} = \`\${__SS_DIR}/${step.order}-${kwSlug}.jpg\`;`);
-      lines.push(`      await page.screenshot({ path: ${dlgSsVar}, fullPage: false, type: 'jpeg', quality: 80 }).catch(() => {});`);
+      lines.push(`      await page.screenshot({ path: ${dlgSsVar}, fullPage: false, type: 'jpeg', quality: 80, timeout: 15000 }).catch(() => {});`);
       lines.push(`      await __debugPause(${step.order}, '${kw}', '', 'Dialog ${dlgAction} ✓', ${dlgSsVar});`);
       lines.push(`    }`);
       lines.push(``);
@@ -2903,7 +2974,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       lines.push(`    // Step ${step.order}: CALL FUNCTION — ${fnName || '(unknown)'}${fn ? ` (${fnSortedSteps.length} sub-steps)` : ' — not found'}`);
       lines.push(`    {`);
       lines.push(`      const ${parentSsVar} = \`\${__SS_DIR}/${step.order}-CALL_FUNCTION.jpg\`;`);
-      lines.push(`      await page.screenshot({ path: ${parentSsVar}, fullPage: false, type: 'jpeg', quality: 80 }).catch(() => {});`);
+      lines.push(`      await page.screenshot({ path: ${parentSsVar}, fullPage: false, type: 'jpeg', quality: 80, timeout: 15000 }).catch(() => {});`);
       lines.push(`      const __act_${step.order}_fn = await __debugPause(${step.order}, 'CALL FUNCTION', '', '${fnName.replace(/'/g, "\\'")}', ${parentSsVar});`);
       lines.push(`      if (__act_${step.order}_fn.action === 'stop') { await page.close().catch(() => {}); return; }`);
       lines.push(`      if (__act_${step.order}_fn.action !== 'skip') {`);
@@ -2947,7 +3018,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
           }
 
           lines.push(`          const ${subSsVar} = \`\${__SS_DIR}/${step.order}.${subNum}-${subKwSlug}.jpg\`;`);
-          lines.push(`          await page.screenshot({ path: ${subSsVar}, fullPage: false, type: 'jpeg', quality: 80 }).catch(() => {});`);
+          lines.push(`          await page.screenshot({ path: ${subSsVar}, fullPage: false, type: 'jpeg', quality: 80, timeout: 15000 }).catch(() => {});`);
           lines.push(`          const ${subActVar} = await __debugPause(${subStepIdx}, '${subKw}', '${subDispLoc}', '${subDispVal}', ${subSsVar});`);
           lines.push(`          if (${subActVar}.action === 'stop') { await page.close().catch(() => {}); return; }`);
           lines.push(`          if (${subActVar}.action !== 'skip') {`);
@@ -2964,7 +3035,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
           lines.push(`                const __errMsg_${step.order}_${subNum} = __err_${step.order}_${subNum} instanceof Error ? __err_${step.order}_${subNum}.message : String(__err_${step.order}_${subNum});`);
           lines.push(`                try { _fs.writeFileSync(__ERROR, JSON.stringify({ stepIdx: ${subStepIdx}, keyword: '${subKw}', locator: '${subDispLoc}', errorMessage: __errMsg_${step.order}_${subNum}, errorType: __err_${step.order}_${subNum}?.constructor?.name || 'Error' })); } catch {}`);
           lines.push(`                const __reSub_${step.order}_${subNum} = \`\${__SS_DIR}/${step.order}.${subNum}-${subKwSlug}-err.jpg\`;`);
-          lines.push(`                await page.screenshot({ path: __reSub_${step.order}_${subNum}, fullPage: false, type: 'jpeg', quality: 80 }).catch(() => {});`);
+          lines.push(`                await page.screenshot({ path: __reSub_${step.order}_${subNum}, fullPage: false, type: 'jpeg', quality: 80, timeout: 15000 }).catch(() => {});`);
           lines.push(`                const __reSubGate_${step.order}_${subNum} = await __debugPause(${subStepIdx}, '${subKw}', '${subDispLoc}', '${subDispVal}', __reSub_${step.order}_${subNum});`);
           lines.push(`                if (__reSubGate_${step.order}_${subNum}.action === 'stop') { await page.close().catch(() => {}); return; }`);
           lines.push(`                if (__reSubGate_${step.order}_${subNum}.action === 'skip') break;`);
@@ -2999,7 +3070,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
 
     // Capture step screenshot — JPEG for 5× smaller file vs PNG
     lines.push(`      const ${ssVar} = \`\${__SS_DIR}/${step.order}-${kwSlug}.jpg\`;`);
-    lines.push(`      await page.screenshot({ path: ${ssVar}, fullPage: false, type: 'jpeg', quality: 80 }).catch(() => {});`);
+    lines.push(`      await page.screenshot({ path: ${ssVar}, fullPage: false, type: 'jpeg', quality: 80, timeout: 15000 }).catch(() => {});`);
 
     // Pause — long-poll until UI acts
     lines.push(`      const __gate_${step.order} = await __debugPause(${step.order}, '${kw}', '${dispLoc}', '${dispVal}', ${ssVar});`);
@@ -3047,7 +3118,19 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       lines.push(`                await __retryLoc_${o}.click({ button: 'right' }); break;`);
       lines.push(`              case 'FILL': case 'TYPE':`);
       lines.push(`                await __retryLoc_${o}.waitFor({ state: 'visible', timeout: 10000 });`);
-      lines.push(`                await __retryLoc_${o}.fill(__patchedVal_${o}); break;`);
+      // PrimeNG p-calendar: pressSequentially fires keydown per char (confirmed 2026-06-22)
+      if ((step.locator || '').includes('p-calendar')) {
+        lines.push(`                await __retryLoc_${o}.pressSequentially(__patchedVal_${o}); break;`);
+      } else {
+        lines.push(`                await __retryLoc_${o}.fill(__patchedVal_${o}); break;`);
+      }
+      lines.push(`              case 'COMBOBOX SELECT': {`);
+      lines.push(`                // PrimeNG p-dropdown: click trigger, wait for panel, click option by aria-label`);
+      lines.push(`                await __retryLoc_${o}.waitFor({ state: 'visible', timeout: 10000 });`);
+      lines.push(`                await __retryLoc_${o}.click();`);
+      lines.push(`                await page.locator('li[role="option"][aria-label="' + __patchedVal_${o} + '"]').first().waitFor({ state: 'visible', timeout: 10000 });`);
+      lines.push(`                await page.locator('li[role="option"][aria-label="' + __patchedVal_${o} + '"]').first().click();`);
+      lines.push(`                break; }`);
       lines.push(`              case 'SELECT':`);
       lines.push(`                await __retryLoc_${o}.selectOption(__patchedVal_${o}); break;`);
       lines.push(`              case 'HOVER': case 'HOVER AND CLICK':`);
@@ -3341,7 +3424,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
     lines.push(`            try { _fs.writeFileSync(__ERROR, JSON.stringify({ stepIdx: ${step.order}, keyword: '${kw}', locator: __patchedLoc_${step.order}, errorMessage: __errMsg_${step.order}, errorType: __err_${step.order}?.constructor?.name || 'Error' })); } catch {}`);
     lines.push(`            // Browser stays open — user must Stop or Skip to exit. Loop back to __debugPause.`);
     lines.push(`            const __reSsPath_${step.order} = \`\${__SS_DIR}/${step.order}-${kwSlug}-retry\${++__retryCount_${step.order}}.jpg\`;`);
-    lines.push(`            await page.screenshot({ path: __reSsPath_${step.order}, fullPage: false, type: 'jpeg', quality: 80 }).catch(() => {});`);
+    lines.push(`            await page.screenshot({ path: __reSsPath_${step.order}, fullPage: false, type: 'jpeg', quality: 80, timeout: 15000 }).catch(() => {});`);
     lines.push(`            const __reGate_${step.order} = await __debugPause(${step.order}, '${kw}', __patchedLoc_${step.order}, __patchedVal_${step.order}, __reSsPath_${step.order});`);
     lines.push(`            if (__reGate_${step.order}.action === 'stop') { await page.close().catch(() => {}); return; }`);
     lines.push(`            if (__reGate_${step.order}.action === 'skip') break;`);
@@ -3364,7 +3447,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   lines.push(`    // ── Final step: all steps complete — wait for user to close ──`);
   lines.push(`    {`);
   lines.push(`      const ${finalSsVar} = \`\${__SS_DIR}/final-done.jpg\`;`);
-  lines.push(`      await page.screenshot({ path: ${finalSsVar}, fullPage: false, type: 'jpeg', quality: 80 }).catch(() => {});`);
+  lines.push(`      await page.screenshot({ path: ${finalSsVar}, fullPage: false, type: 'jpeg', quality: 80, timeout: 15000 }).catch(() => {});`);
   lines.push(`      await __debugPause(9999, 'DONE', '', 'All steps complete', ${finalSsVar});`);
   lines.push(`    }`);
   lines.push(``);

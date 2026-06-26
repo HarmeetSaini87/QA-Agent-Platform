@@ -26,6 +26,7 @@ import * as os          from 'os';
 import * as path        from 'path';
 import { execSync }     from 'child_process';
 import { LicensePayload, FeatureKey } from '../data/types';
+import { logger }       from './logger';
 
 // VENDOR_SECRET retained for backward compat (existing stored HMAC keys in license.json).
 // New license issuance uses RSA .lic files only — HMAC keys no longer accepted via API.
@@ -349,6 +350,35 @@ export function reVerifyStoredLic(licPath: string): boolean {
   return validateLicFile(licPath, undefined, false) !== null;
 }
 
+// ── RSA-mandatory enforcement (truly forgery-proof) ──────────────────────────
+//
+// A paid license is ONLY trusted when it is backed by a valid RSA-signed .lic
+// (signature verified with the bundled vendor public key). This closes the
+// local-forgery path: a local admin who extracts QA_SECRET_KEY from .env could
+// otherwise fabricate an AES-encrypted payload (any tier/expiry) with NO .lic and
+// have it trusted. Without the vendor PRIVATE key, a valid RSA signature cannot
+// be produced — so RSA-backing cannot be forged.
+//
+// Migration grace: existing installs activated via the old (pre-RSA) path have no
+// .lic. To avoid locking them out instantly, unsigned paid licenses are still
+// honored — WITH loud warnings — until an ABSOLUTE deadline (non-resettable; a
+// per-install clock could be reset by a local admin to keep the window open
+// forever). After the deadline, an RSA-signed .lic is mandatory.
+//
+// Override the deadline via QA_LEGACY_LICENSE_DEADLINE (ISO date) for testing.
+const LEGACY_LICENSE_DEADLINE = new Date(
+  process.env.QA_LEGACY_LICENSE_DEADLINE ?? '2026-09-30T23:59:59Z'
+);
+
+// True when the stored license is backed by a valid, RSA-signature-verified .lic.
+export function isRsaBacked(stored: { payload: LicensePayload; licFilePath?: string } | null): boolean {
+  if (!stored?.licFilePath) return false;
+  try {
+    if (!fs.existsSync(stored.licFilePath)) return false;
+  } catch { return false; }
+  return validateLicFile(stored.licFilePath, undefined, false) !== null;
+}
+
 // ── P1-EG-03: Persistent storage — fully encrypted, no plaintext payload ────────
 //
 // Gap fix: entire LicensePayload (including expiresAt) is AES-256-GCM encrypted.
@@ -475,6 +505,31 @@ export function getLicensePayload(): LicensePayload | null {
   const stored = loadStoredLicense();
   if (!stored)                { _cachedPayload = null; return null; }
   if (isExpired(stored.payload)) { _cachedPayload = null; return null; }
+
+  // NEW (RSA-mandatory): a PAID license must be backed by a valid RSA-signed .lic.
+  // Trial licenses (auto-trial, no .lic) remain allowed. Legacy unsigned paid
+  // licenses are honored only until the migration deadline, then rejected
+  // (server falls back to read-only / auto-trial). This is what makes licensing
+  // truly forgery-proof — see isRsaBacked + LEGACY_LICENSE_DEADLINE above.
+  // OLD: _cachedPayload = stored.payload; return _cachedPayload;
+  const isTrial = stored.payload.tier === 'trial';
+  if (!isTrial && !isRsaBacked(stored)) {
+    if (new Date() <= LEGACY_LICENSE_DEADLINE) {
+      logger.warn(
+        `[license] UNSIGNED license honored under migration grace until ` +
+        `${LEGACY_LICENSE_DEADLINE.toISOString().slice(0, 10)}. Re-issue an RSA-signed ` +
+        `.lic before then, or the server will drop to read-only.`
+      );
+    } else {
+      logger.error(
+        '[license] Unsigned (non-RSA) license REJECTED — an RSA-signed .lic is now ' +
+        'mandatory. Entering read-only/trial. Re-activate with a valid .lic file.'
+      );
+      _cachedPayload = null;
+      return null;
+    }
+  }
+
   _cachedPayload = stored.payload;
   return _cachedPayload;
 }

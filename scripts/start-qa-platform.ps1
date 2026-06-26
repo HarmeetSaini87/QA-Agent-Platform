@@ -1,10 +1,10 @@
-##############################################################################
+﻿##############################################################################
 #  start-qa-platform.ps1
 #  Startup script for QA Agent Platform (Windows)
 #
 #  Usage:
 #    Run manually:    powershell -ExecutionPolicy Bypass -File "C:\qa-agent-platform\scripts\start-qa-platform.ps1"
-#    As a service:    Installed via NSSM — see docs\INSTALLATION_GUIDE.md Section 8
+#    As a service:    Installed via NSSM - see docs\INSTALLATION_GUIDE.md Section 8
 #
 #  What this script does:
 #    1. Verifies Node.js is installed
@@ -83,17 +83,25 @@ if (!(Test-Path $nodeModules)) {
     }
 }
 
-# -- Step 4: Verify TypeScript build ------------------------------------------
+# -- Step 4: Determine run mode (dev source vs compiled dist) ------------------
+# IMPORTANT: PREFER src/ (tsx) when source is present. The dev/prod boxes have
+# src/ and run via tsx, which serves static assets from src/ui/public. The
+# compiled dist/ from `tsc` does NOT contain static assets (index.html, css,
+# frontend js, *.json) - running it directly breaks page serving (ENOENT).
+# Only hardened CUSTOMER packages (which ship NO src/ and a fully-assembled
+# dist/ that already includes the static assets) fall through to dist mode.
 
 $distServer = Join-Path $INSTALL_DIR "dist\ui\server.js"
-if (!(Test-Path $distServer)) {
-    Write-Log "Build output not found - running npm run build..." "WARN"
-    try {
-        npm run build 2>&1 | Tee-Object -FilePath $LOG_FILE -Append
-        Write-Log "Build completed."
-    } catch {
-        Exit-WithError "Build failed. Contact the vendor with the error above."
-    }
+$srcServer  = Join-Path $INSTALL_DIR "src\ui\server.ts"
+
+if (Test-Path $srcServer) {
+    $RUN_MODE = "src"
+    Write-Log "Run mode: source (tsx src\ui\server.ts)"
+} elseif (Test-Path $distServer) {
+    $RUN_MODE = "dist"
+    Write-Log "Run mode: compiled (node dist\ui\server.js)"
+} else {
+    Exit-WithError "Neither src\ui\server.ts nor dist\ui\server.js found. Package is incomplete."
 }
 
 # -- Step 5: Verify .env -------------------------------------------------------
@@ -141,18 +149,28 @@ while ($restartCount -le $MAX_RESTARTS) {
     Write-Log "------------------------------------------------------------"
 
     try {
-        # Use tsx to run TypeScript directly (no separate build step needed at runtime)
-        $process = Start-Process -FilePath "node" `
-            -ArgumentList "node_modules\tsx\dist\cli.mjs", "src\ui\server.ts" `
-            -WorkingDirectory $INSTALL_DIR `
-            -NoNewWindow `
-            -PassThru `
-            -Wait
+        if ($RUN_MODE -eq "dist") {
+            # Hardened/customer mode: run pre-built compiled output. No source on disk.
+            $process = Start-Process -FilePath "node" `
+                -ArgumentList "dist\ui\server.js" `
+                -WorkingDirectory $INSTALL_DIR `
+                -NoNewWindow `
+                -PassThru `
+                -Wait
+        } else {
+            # Dev mode: run TypeScript directly via tsx (no build step needed).
+            $process = Start-Process -FilePath "node" `
+                -ArgumentList "node_modules\tsx\dist\cli.mjs", "src\ui\server.ts" `
+                -WorkingDirectory $INSTALL_DIR `
+                -NoNewWindow `
+                -PassThru `
+                -Wait
+        }
 
         $exitCode = $process.ExitCode
         Write-Log "Server exited with code: $exitCode" "WARN"
 
-        # Exit code 0 = clean shutdown (e.g. NSSM stop command) — do not restart
+        # Exit code 0 = clean shutdown (e.g. NSSM stop command) - do not restart
         if ($exitCode -eq 0) {
             Write-Log "Clean shutdown detected. Not restarting."
             break

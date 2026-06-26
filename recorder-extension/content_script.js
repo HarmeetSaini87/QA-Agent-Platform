@@ -333,6 +333,11 @@
     // on qa.bmchealth.in Gender dropdown: same option rendered pn_id_1180_1 in one session and
     // pn_id_249_0 in another. 2026-06-16 BM-03 RCA.
     /^pn_id_\d+(_\d+)?$/i,
+    // PrimeNG compound panel/content/tooltip IDs (e.g. pn_id_627_panel, pn_id_654_content,
+    // pn_id_592_tooltip) — all session-scoped, counter changes per page load.
+    /^pn_id_\d+_/i,
+    // Angular/PrimeNG session-scoped short IDs: ny3, ny12 etc.
+    /^ny\d+$/i,
   ];
 
   function isDynamicId(id) {
@@ -797,6 +802,22 @@
       if (parentCtx) return parentCtx;
     }
 
+    // 3.5. Combobox role: PrimeNG p-dropdown trigger has role="combobox".
+    // Return combobox:<ariaLabel> BEFORE step 4 so N15 collapse in recorderParser fires.
+    // When no aria-label (unselected dropdown), fall back to placeholder span text and emit
+    // combobox-ph:<text> instead. Codegen generates :has-text() CSS for this variant.
+    {
+      const cbRole = el.getAttribute('role');
+      if (cbRole === 'combobox') {
+        const cbAl = (el.getAttribute('aria-label') || '').trim();
+        if (cbAl) return { sel: `combobox:${cbAl}`, type: 'role' };
+        // No aria-label: try placeholder span (unselected PrimeNG p-dropdown)
+        const phEl = el.querySelector && el.querySelector('.p-dropdown-label, .p-placeholder');
+        const phText = phEl ? (phEl.textContent || '').trim().replace(/\s+/g, ' ') : '';
+        if (phText) return { sel: `combobox-ph:${phText}`, type: 'role' };
+      }
+    }
+
     // 4. aria-label — uniqueness verified via XPath count
     const ariaLabel = el.getAttribute('aria-label');
     if (ariaLabel && ariaLabel.trim()) {
@@ -810,9 +831,31 @@
       } catch {}
     }
 
+    // 4.5. PrimeNG p-calendar input: no id/name/testid/aria-label on the raw input element.
+    // Walk up to find p-calendar[formcontrolname] ancestor and emit stable scoped CSS.
+    // WHY: without this, bestSelector falls all the way to absolute XPath (step 11).
+    if (tag === 'input') {
+      let calAncestor = el.parentElement;
+      let calClimb = 0;
+      while (calAncestor && calAncestor !== document.body && calClimb < 4) {
+        const calTag = (calAncestor.tagName || '').toLowerCase();
+        if (calTag === 'p-calendar') {
+          const fcn = calAncestor.getAttribute('formcontrolname') || calAncestor.getAttribute('ng-reflect-name');
+          if (fcn) {
+            const css = `p-calendar[formcontrolname="${fcn}"] input`;
+            if (countMatches(css, r) === 1) return { sel: css, type: 'css' };
+          }
+          break;
+        }
+        calAncestor = calAncestor.parentElement;
+        calClimb++;
+      }
+    }
+
     // 5. Placeholder
     const ph = el.getAttribute('placeholder');
-    if (ph && ph.trim()) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
+    // Skip mask-pattern placeholders like "__/__/____" — they are dynamic initial values
+    if (ph && ph.trim() && !/^[_\/ ]+$/.test(ph.trim())) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
 
     // 6. for attribute on label → label[for="X"]
     if (tag === 'label') {
@@ -1244,6 +1287,13 @@
         if (!_isToastVisible(el)) return;
         if (_isRecorderOwnToast(el)) return;
 
+        // RC4: skip PrimeNG sidebar nav tooltip panels (pn_id_XXX_tooltip, pn_id_XXX_content).
+        // These are nav menu overlays that become visible when the sidebar renders, not real toasts.
+        const elId = el.id || '';
+        if (/^pn_id_\d+_(tooltip|panel|content)/i.test(elId)) return;
+        const tooltipAncestor = el.closest && el.closest('[id]');
+        if (tooltipAncestor && /^pn_id_\d+_(tooltip|panel|content)/i.test(tooltipAncestor.id || '')) return;
+
         const text = _getVisibleText(el);
         if (!text || text.length < 2) return;
 
@@ -1386,6 +1436,24 @@
 
   function resolveClickTarget(el) {
     if (!el || el.nodeType !== 1) return el;
+
+    // RC1 fix: if click lands on a child of a PrimeNG p-dropdown trigger (e.g. chevron SVG,
+    // label span, filter input), bubble up to [role="combobox"] so the trigger is recorded
+    // with a stable role:combobox:<name> locator. Guard: skip if inside an options overlay
+    // panel (body-appended) — those clicks are option selections, not trigger opens.
+    // The options panel has class p-dropdown-panel / p-overlay-panel / p-connected-overlay.
+    const isInsideOptionsPanel = el.closest &&
+      el.closest('.p-dropdown-panel, .p-overlay-panel, .p-connected-overlay, [id*="overlay"]');
+    if (!isInsideOptionsPanel) {
+      let cb = el;
+      let cbClimb = 0;
+      while (cb && cb !== document.body && cbClimb < 5) {
+        if (cb.getAttribute && cb.getAttribute('role') === 'combobox') return cb;
+        cb = cb.parentElement;
+        cbClimb++;
+      }
+    }
+
     const tag = (el.tagName || '').toLowerCase();
     if (!TRANSPARENT_CHILD_TAGS.has(tag)) return el;
     // Only bubble if the element itself has no stable identity
@@ -1456,6 +1524,77 @@
     // CR1: reject invisible elements and non-actionable containers
     if (!isVisibleElement(el)) return;
     if (!isActionableClick(el)) return;
+
+    // ── PrimeNG COMBOBOX_SELECT: detect option-click inside a body-appended panel ──────────
+    // When the user clicks li[role="option"] inside a PrimeNG dropdown panel, emit a single
+    // COMBOBOX_SELECT step directly — locator is the trigger combobox, value is the option text.
+    // This avoids the two-step (trigger CLICK + option CLICK) pattern that N15 tried to normalise
+    // and was unreliable when the trigger had no aria-label (unselected dropdown).
+    {
+      const inPanel = el.closest && el.closest('.p-dropdown-panel, .p-overlay-panel, .p-connected-overlay');
+      if (inPanel && (el.getAttribute('role') || '').toLowerCase() === 'option') {
+        const optionText = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ');
+        if (optionText) {
+          // Find the open combobox trigger. Try multiple strategies because PrimeNG components
+          // differ: some triggers have role="combobox", others role="button" with aria-haspopup.
+          //
+          // Strategy 1: standard role=combobox with aria-expanded=true
+          let openCb = document.querySelector('[role="combobox"][aria-expanded="true"]');
+          //
+          // Strategy 2: PrimeNG role=button trigger (e.g. Marital Status, some dropdown variants)
+          //   The trigger button does NOT have role=combobox but DOES have aria-haspopup.
+          if (!openCb) openCb = document.querySelector('[aria-haspopup][aria-expanded="true"]');
+          //
+          // Strategy 3: use the panel's own id — the trigger has aria-controls="panelId".
+          //   Most reliable across all PrimeNG versions; works even when aria-expanded is absent.
+          if (!openCb && inPanel.id) {
+            openCb = document.querySelector('[aria-controls="' + CSS.escape(inPanel.id) + '"]');
+          }
+
+          if (openCb) {
+            const cbAl  = (openCb.getAttribute('aria-label') || '').trim();
+            const phEl  = openCb.querySelector && openCb.querySelector('.p-dropdown-label, .p-placeholder');
+            const cbPh  = cbAl || (phEl ? (phEl.textContent || '').trim().replace(/\s+/g, ' ') : '');
+            if (cbPh) {
+              const cbLoc  = cbAl ? `combobox:${cbAl}` : `combobox-ph:${cbPh}`;
+              const cbName = `Select "${optionText}" from ${cbPh} combobox`;
+              if (!shouldEmit('COMBOBOX_SELECT', cbLoc, optionText)) return;
+              recordEmit('COMBOBOX_SELECT', cbLoc, optionText);
+              postStep({
+                eventType:    'COMBOBOX_SELECT',
+                selector:     cbLoc,
+                selectorType: 'role',
+                value:        optionText,
+                smartName:    cbName,
+                tagName:      (openCb.tagName || 'div').toLowerCase(),
+                url:          location.href,
+                ...buildStepMeta(openCb, cbLoc),
+              }, _srcDoc);
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    // ── Suppress combobox trigger CLICK: COMBOBOX_SELECT (emitted above on option click) replaces it ──
+    // When the user clicks the trigger to open the dropdown, record nothing — the complete
+    // interaction is captured as a single COMBOBOX_SELECT when the option is selected.
+    // If the user opens and closes without selecting, silently dropping the trigger click is
+    // correct: no meaningful state change occurred, so no test step is needed.
+    //
+    // Two suppression paths:
+    //   a) role="combobox"  — standard PrimeNG p-dropdown outer trigger div
+    //   b) aria-controls pointing to a listbox panel — PrimeNG inner trigger button (role="button")
+    //      e.g. <button aria-controls="pn_id_X_list"> with the panel having role="listbox"
+    if ((el.getAttribute('role') || '').toLowerCase() === 'combobox') return;
+    {
+      const ariaCtrl = el.getAttribute('aria-controls');
+      if (ariaCtrl) {
+        const ctrlEl = document.getElementById(ariaCtrl);
+        if (ctrlEl && (ctrlEl.getAttribute('role') === 'listbox' || (ctrlEl.classList && ctrlEl.classList.contains('p-dropdown-panel')))) return;
+      }
+    }
 
     const loc       = bestSelector(el);
     const now       = Date.now();
@@ -1611,6 +1750,9 @@
       ? (el.innerText || el.textContent || '').trim()
       : el.value;
     if (!value && value !== '0') return;
+    // RC6: skip p-calendar mask placeholder — e.g. "__/__/____" is the initial masked state,
+    // not a user-typed value. pressSequentially will type the real date character-by-character.
+    if (/^[_\/\s]+$/.test(value)) return;
 
     const loc = bestSelector(el);
 

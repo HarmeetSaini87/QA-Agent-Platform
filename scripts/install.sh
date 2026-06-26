@@ -345,6 +345,18 @@ if [[ -n "$HOSTNAME" ]]; then
         log "hosts entry: $ENTRY"
     fi
     warn "Remind each user's PC to also resolve $HOSTNAME (via DNS or local hosts file)."
+
+    # Optional: Apache reverse-proxy site so the friendly URL works on port 80.
+    read -rp "  Set up an Apache reverse-proxy website for http://$HOSTNAME ? [y/N]: " apache_ans
+    if [[ "${apache_ans,,}" == "y" ]]; then
+        step "10b" "Configuring Apache reverse proxy..."
+        if [[ -f "$SCRIPT_DIR/setup-apache.sh" ]]; then
+            bash "$SCRIPT_DIR/setup-apache.sh" --host "$HOSTNAME" --port "$PORT" --add-hosts \
+                || warn "Apache setup did not complete - platform still serves on http://<ip>:$PORT"
+        else
+            warn "scripts/setup-apache.sh not found - skipping Apache site."
+        fi
+    fi
 fi
 
 ##############################################################################

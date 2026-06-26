@@ -99,12 +99,21 @@
           }
         },
         {
+          "key": "COMBOBOX SELECT", "label": "Combobox Select", "needsLocator": true, "needsValue": true, "valueHint": "Option text to select (e.g. Male, Mr., Jain)",
+          "helpLabel": "Opens a custom combobox/PrimeNG dropdown and selects an option by text",
+          "tooltip": {
+            "what": "Clicks the combobox trigger to open its options panel, waits for the panel to appear, then clicks the option matching the given text. Use this for PrimeNG p-dropdown, Angular Material mat-select, and any custom dropdown that is NOT a native <select> element.",
+            "example": "Locator: combobox:Gender  Value: Male\nLocator: combobox:Mr.     Value: Dr.\nLocator: css:p-dropdown[formcontrolname=\"gender\"]  Value: Male",
+            "tip": "The locator targets the combobox trigger element (role=combobox). For PrimeNG dropdowns recorded with the QA Recorder, the locator will be role format: combobox:FieldName. After auto-population (e.g. Gender fills Title), the trigger's name reflects the selected value — use combobox:Mr. not combobox:Title."
+          }
+        },
+        {
           "key": "SELECT", "label": "Select", "needsLocator": true, "needsValue": true, "valueHint": "Option text or value",
           "helpLabel": "Selects an option from a <select> dropdown",
           "tooltip": {
             "what": "Chooses an option from a standard HTML dropdown (select element). Use the visible option text or the option's value attribute.",
             "example": "Locator: select[name=\"GatewayType\"]  Value: HTTP\nLocator: #role-dropdown  Value: Admin",
-            "tip": "⚠️ This only works on standard <select> elements. For custom styled dropdowns (div/ul based), use Click on the trigger then Click on the option."
+            "tip": "⚠️ This only works on standard <select> elements. For custom styled dropdowns (PrimeNG, Angular Material, div/ul based), use COMBOBOX SELECT instead."
           }
         },
         {

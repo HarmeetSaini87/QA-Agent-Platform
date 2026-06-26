@@ -1,6 +1,6 @@
 # QA Agent Platform — Complete Installation Guide
-> **Version:** 2.1 — 2026-05-28
-> **Covers:** Building a release package (vendor) + Installing on a customer server (IT Admin)
+> **Version:** 3.0 — 2026-06-22 (Hardened One-Click Installer)
+> **Covers:** Building a hardened release package (vendor) + One-click install on a customer machine (IT Admin)
 
 ---
 
@@ -22,15 +22,17 @@ You do this once per release from the **dev machine**.
 
 ---
 
-## A.1 — Two Types of Package
+## A.1 — Package Types
 
-| Package | When to use | File size |
-|---|---|---|
-| **Slim** | Customer has good internet access | ~3 MB |
-| **Fat (with browsers)** | Customer has slow / restricted internet | ~460 MB |
+| Package | Flag | When to use | Approx size |
+|---|---|---|---|
+| **Full (hardened)** | *(default)* | **Recommended for all customers.** Obfuscated code, bundled deps + browsers. Zero build/download on the customer machine. | ~900 MB–1 GB |
+| **Full, no browsers** | `-NoBrowsers` | Customer already has Playwright browsers, or you bundle them separately. | ~100 MB |
+| **Slim (legacy/dev)** | `-Slim` | **Not for customers.** Ships readable source; customer must build + npm install. | ~3 MB |
 
-The fat package includes all browser engines (Chromium, Firefox, WebKit) pre-bundled.
-The installer detects them automatically and skips all downloads on the customer machine.
+The **Full** package is the foolproof one: the customer runs the installer and it does **no compilation, no `npm install`, and no browser download** — every failure-prone step has already been done and verified on your machine.
+
+**Code hardening:** the Full package ships an **obfuscated `dist/`** (via `javascript-obfuscator`). No TypeScript source is included. See A.5.
 
 ---
 
@@ -38,51 +40,64 @@ The installer detects them automatically and skips all downloads on the customer
 
 Open PowerShell in the project root and run:
 
-**Slim package** (customer downloads browsers during install):
+**Full hardened package (recommended):**
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\package-release.ps1
 ```
 
-**Fat package** (browsers included — recommended for most customers):
+**Full, without bundled browsers:**
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package-release.ps1 -BundleBrowsers
+powershell -ExecutionPolicy Bypass -File scripts\package-release.ps1 -NoBrowsers
 ```
 
+**Faster iteration (reuse existing build, skip `tsc`):** add `-SkipBuild`.
+
 The packager will:
-1. Verify the TypeScript build is current
-2. Copy only the files the customer needs into a clean staging folder
-3. Run a safety check — blocks the build if any dev files (`.env`, `data/`, licenses, AI configs) leaked in
-4. Bundle browser engines if `-BundleBrowsers` was specified
-5. Create the ZIP in the `releases\` folder
+1. Build TypeScript + frontend modules (`npm run build` + `build:js`) unless `-SkipBuild`
+2. Copy only customer-facing files into a clean staging folder (compiled `dist/`, not `src/`)
+3. **Obfuscate** the staged `dist/` and strip source maps + `.d.ts`
+4. **Bundle `node_modules`** (so the customer never runs `npm install`)
+5. **Bundle Playwright browsers** unless `-NoBrowsers`
+6. Run safety checks — blocks the build if any dev file (`.env`, `data/`, license, `src/` in a hardened build) leaked in, and asserts the dist is actually obfuscated
+7. Create a ZIP (forward-slash entries, 7-Zip/Linux-safe) in `releases\`
 
 **Output example:**
 ```
-releases\qa-agent-platform-v1.0.0-browsers.zip   (fat)
-releases\qa-agent-platform-v1.0.0.zip             (slim)
+releases\qa-agent-platform-v1.0.0-full.zip
 ```
 
 ---
 
-## A.3 — What Is and Is Not in the Package
+## A.3 — What Is and Is Not in the Full Package
 
 | Included | Not Included (intentionally) |
 |---|---|
-| `src/` — platform source code | `node_modules/` — reinstalled by installer |
-| `scripts/` — installer scripts | `dist/` — rebuilt by installer |
-| `docs/` — documentation | `.env` — installer generates a fresh one with new secrets |
-| `tools/` — license generator | `data/` — dev users, dev licenses, dev test data |
-| `package.json`, build configs | `.git/`, `.claude/`, `.gemini/` — dev tooling |
-| `.env.example` — reference only | `CLAUDE.md`, `AGENTS.md` — AI assistant configs |
-| `.playwright-browsers/` (fat only) | `results/`, `logs/`, `screenshots/` — dev artifacts |
+| `dist/` — **obfuscated** compiled JS (no source) | `src/` — TypeScript source (hardened build excludes it) |
+| `node_modules/` — **pre-installed** | `.env` — installer generates a fresh one with new secrets |
+| `.playwright-browsers/` — **pre-bundled** | `data/` — dev users, dev licenses, dev test data |
+| `scripts/` — `install.ps1`, `start-qa-platform.ps1`, `setup-iis.ps1`, `setup-apache.sh`, `install.sh` | `.git/`, `.claude/`, `.gemini/` — dev tooling |
+| `docs/`, `package.json`, playwright configs | `CLAUDE.md`, `AGENTS.md` — AI assistant configs |
+| `.env.example`, `VERSION` | `results/`, `logs/`, `*.js.map`, `*.d.ts` — dev/debug artifacts |
 
 ---
 
 ## A.4 — Future Releases
 
 1. Bump the version number in `package.json`
-2. Run `npm run build` to update the TypeScript build
-3. Run the packager again — the new version number is picked up automatically
-4. Send the new ZIP to the customer
+2. Run the packager — it runs the build, obfuscates, bundles, and picks up the new version automatically
+3. Send the new ZIP to the customer
+
+---
+
+## A.5 — Code Hardening (what it does and does not do)
+
+The Full package obfuscates `dist/` with a Node-safe configuration (`npm run build:harden` = `build` + `build:js` + `obfuscate`). This renames internals, encrypts string literals, flattens control flow, and adds self-defending traps.
+
+**What it achieves:** makes the shipped code impractical to read, reuse, or rebuild — deterrence that makes theft economically irrational.
+
+**What it does NOT do:** it is not encryption. Any code the machine runs is ultimately readable by a determined expert. In particular, `VENDOR_SECRET` is *buried* in the obfuscated output, not removed — because license checksums use symmetric HMAC. **To make licenses forgery-proof, migrate the key checksum to asymmetric (RSA) signing** (sign `.lic` with a private key kept only by the vendor; ship only the public key). Tracked in the product backlog.
+
+**Air-gapped clients:** drop a portable `node-runtime\node.exe`, `tools\nssm\nssm.exe`, and the IIS `rewrite_amd64_en-US.msi` + `requestRouter_amd64.msi` into the package before zipping; the installer uses them automatically with no internet.
 
 ---
 

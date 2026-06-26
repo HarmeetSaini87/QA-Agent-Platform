@@ -71,6 +71,8 @@ const EVENT_TO_KEYWORD: Record<string, string> = {
   SWITCH_FRAME:    'SWITCH FRAME',
   SWITCH_MAIN:     'SWITCH MAIN',   // auto-emitted by recorder when returning to main frame
   CANVAS_DRAG:     'CANVAS DRAG',
+  // ── PrimeNG/Angular dropdown: direct single-step capture (RC2 fix, 2026-06-22) ─────────────
+  COMBOBOX_SELECT: 'COMBOBOX SELECT',
   // ── React Flow semantic actions ───────────────────────────────────────────
   RF_NODE_DRAG:    'RF NODE DRAG',
   RF_CONNECT:      'RF CONNECT',
@@ -550,6 +552,37 @@ export function normalizeRecordedSteps(steps: ScriptStep[]): ScriptStep[] {
     return true;
   });
 
+  // N2a — drop CLICK steps on PrimeNG dynamic session-scoped panel/content/calendar IDs.
+  // pn_id_\d+_panel   = calendar popup opening (not a user intent step)
+  // pn_id_\d+_content = calendar day grid navigation divs
+  // ny\d+             = Angular/PrimeNG session-scoped IDs (e.g. ny3)
+  // These IDs change every page load; the real interaction (FILL DOB, COMBOBOX SELECT) is
+  // captured separately by other rules.
+  const PN_DYNAMIC_LOC_RE = /pn_id_\d+_(panel|content)|\/\*\[@id="ny\d+"\]/i;
+  out = out.filter(s => {
+    if ((s.keyword ?? '').toUpperCase().trim() !== 'CLICK') return true;
+    return !PN_DYNAMIC_LOC_RE.test(s.locator ?? '');
+  });
+
+  // N2b — drop FILL steps where value is a p-calendar input mask placeholder ("__/__/____").
+  // This fires when Angular initialises the masked input on focus before the user types.
+  // The real value is captured in a subsequent FILL step.
+  out = out.filter(s => {
+    if ((s.keyword ?? '').toUpperCase().trim() !== 'FILL') return true;
+    const v = (s.value ?? '').toString().trim();
+    return !/^[_\/\s]+$/.test(v);  // keep steps where value has at least one real char
+  });
+
+  // N2c — drop ASSERT_TOAST/ASSERT_TEXT steps whose locator targets PrimeNG sidebar nav
+  // tooltip overlays (pn_id_\d+_tooltip). These fire when the nav menu renders on page load
+  // and are not real toast assertions — they're sidebar item labels rendered into PrimeNG panels.
+  const PN_TOOLTIP_LOC_RE = /pn_id_\d+_tooltip/i;
+  out = out.filter(s => {
+    const k = (s.keyword ?? '').toUpperCase().trim();
+    if (k !== 'ASSERT TOAST' && k !== 'ASSERT TEXT') return true;
+    return !PN_TOOLTIP_LOC_RE.test(s.locator ?? '');
+  });
+
   // Helper: case-insensitive keyword comparison (stored data is UPPERCASE)
   const kw = (s: ScriptStep) => (s.keyword ?? '').toUpperCase().trim();
 
@@ -643,6 +676,21 @@ export function normalizeRecordedSteps(steps: ScriptStep[]): ScriptStep[] {
   // Runs AFTER N9/N11 so canonical locators are resolved before fingerprinting.
   // Runs BEFORE N13 so re-numbering happens on the cleaned array.
   out = collapseRepeatedSubsequence(out);
+
+  // N15 — CLICK combobox:<name> immediately followed by CLICK option:<value> → COMBOBOX SELECT
+  // Collapses the two-step PrimeNG / custom dropdown interaction into a single atomic step.
+  // The trigger step becomes COMBOBOX SELECT with the option text as the value.
+  // Only fires when the trigger locator starts with "combobox:" (role locator emitted by the
+  // recorder's bestSelector step 8) and the option locator starts with "option:" (same source).
+  // Old recordings with xpath option locators are NOT collapsed here — they need manual update.
+  out = collapseComboboxSelect(out);
+
+  // N16 — consecutive CLICK steps on the same physical element captured twice with different
+  // XPath forms for the same aria-label (e.g. //*[@aria-label="Mumbai"] vs //li[@aria-label="Mumbai"]).
+  // The recorder's N9 dualLocatorCollapse preserves both because they have distinct locatorIds.
+  // N16 extracts the aria-label value from both XPaths; if they match, keeps the more specific
+  // (tag-qualified) form and drops the wildcard //* version.
+  out = collapseAriaLabelDuplicates(out);
 
   // N13 — re-number
   out = out.map((s, i) => ({ ...s, order: i + 1 }));
@@ -809,6 +857,94 @@ function collapseRepeatedSubsequence(steps: ScriptStep[]): ScriptStep[] {
 //   FILL Username → FILL Password → CLICK btnLogin   (+ optional nav CLICKs after)
 //
 // Returns suggestions for wrapping the boilerplate in a CALL FUNCTION.
+// N15 helper: collapse CLICK combobox:<name> + CLICK option:<value> → COMBOBOX SELECT.
+// Handles two trigger locator formats:
+//   combobox:<name>    — trigger had aria-label set (e.g. already-selected value like "Ms.")
+//   combobox-ph:<name> — trigger had no aria-label (unselected); name comes from placeholder text
+// Old xpath-based option clicks are intentionally left as-is; they need a manual script update.
+function collapseComboboxSelect(steps: ScriptStep[]): ScriptStep[] {
+  const result: ScriptStep[] = [];
+  let i = 0;
+  while (i < steps.length) {
+    const cur  = steps[i];
+    const next = steps[i + 1];
+    const curKw  = (cur.keyword  ?? '').toUpperCase().trim();
+    const nextKw = (next?.keyword ?? '').toUpperCase().trim();
+    const curLoc  = (cur.locator  ?? '').toLowerCase();
+    const nextLoc = (next?.locator ?? '').toLowerCase();
+
+    if (
+      curKw === 'CLICK' && nextKw === 'CLICK' && next &&
+      (curLoc.startsWith('combobox:') || curLoc.startsWith('combobox-ph:')) &&
+      (nextLoc.startsWith('option:') || /^\/\/[\w*]+\[@aria-label=/i.test(nextLoc))
+    ) {
+      // Extract option text: "option:Male" → "Male", or aria-label XPath → strip quotes
+      let optionText: string;
+      if (nextLoc.startsWith('option:')) {
+        optionText = (next.locator ?? '').replace(/^option:/i, '').trim();
+      } else {
+        const m = (next.locator ?? '').match(/@aria-label=["']([^"']+)["']/);
+        optionText = m ? m[1] : (cur.description ?? '').replace(/^click\s*/i, '').trim();
+      }
+      const triggerLabel = (cur.locator ?? '').replace(/^combobox(?:-ph)?:/i, '').trim();
+      result.push({
+        ...cur,
+        keyword: 'COMBOBOX SELECT',
+        value: optionText,
+        description: `Select "${optionText}" from ${triggerLabel} combobox`,
+      });
+      i += 2;
+    } else {
+      result.push(cur);
+      i++;
+    }
+  }
+  return result;
+}
+
+// N16 helper: collapse consecutive CLICK steps on the same element recorded with different
+// aria-label XPath forms. The recorder emits both //*[@aria-label="X"] and //tag[@aria-label="X"]
+// for the same element in some DOM configurations. Keep the tag-qualified form (more specific);
+// drop the wildcard //* duplicate. Only fires on empty-value CLICKs.
+function collapseAriaLabelDuplicates(steps: ScriptStep[]): ScriptStep[] {
+  // Extract aria-label value from XPath patterns like //*[@aria-label="X"] or //tag[@aria-label="X"]
+  function xpathAriaLabel(loc: string): string | null {
+    const m = (loc ?? '').match(/@aria-label=["']([^"']+)["']/);
+    return m ? m[1] : null;
+  }
+  function isWildcardXPath(loc: string): boolean {
+    return (loc ?? '').startsWith('//*[@aria-label=');
+  }
+  const result: ScriptStep[] = [];
+  let i = 0;
+  while (i < steps.length) {
+    const cur  = steps[i];
+    const next = steps[i + 1];
+    const curKw  = (cur.keyword  ?? '').toUpperCase().trim();
+    const nextKw = (next?.keyword ?? '').toUpperCase().trim();
+    if (
+      curKw === 'CLICK' && nextKw === 'CLICK' && next &&
+      !cur.value && !next.value &&
+      cur.locatorType === 'xpath' && next.locatorType === 'xpath'
+    ) {
+      const curAl  = xpathAriaLabel(cur.locator ?? '');
+      const nextAl = xpathAriaLabel(next.locator ?? '');
+      if (curAl && nextAl && curAl === nextAl) {
+        // Same aria-label — keep the tag-qualified one, drop the //* wildcard
+        const keepCur  = !isWildcardXPath(cur.locator  ?? '');
+        const keepNext = !isWildcardXPath(next.locator ?? '');
+        if (keepCur && !keepNext) { result.push(cur);  i += 2; continue; }
+        if (keepNext && !keepCur) { result.push(next); i += 2; continue; }
+        // Both //* or both tag-qualified — keep first, drop second
+        result.push(cur); i += 2; continue;
+      }
+    }
+    result.push(cur);
+    i++;
+  }
+  return result;
+}
+
 // Detection only — does NOT modify steps.
 
 export interface BoilerplateSuggestion {

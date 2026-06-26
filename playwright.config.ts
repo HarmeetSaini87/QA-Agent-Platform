@@ -25,8 +25,20 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     headless: isCI ? true : process.env.HEADLESS === 'true',
     screenshot: (process.env.SCREENSHOT_MODE as 'on' | 'only-on-failure' | 'off') || 'on',
+    // Artifacts back ON (proven NOT the cause — with them OFF the run STILL hung 60s in browser
+    // teardown). Trace stays lightweight (snapshots off) for fast finalization.
     video: 'on',
-    trace: (process.env.PLAYWRIGHT_TRACE as 'on' | 'retain-on-failure' | 'off') || 'on',
+    trace: {
+      mode: (process.env.PLAYWRIGHT_TRACE as 'on' | 'retain-on-failure' | 'off') || 'on',
+      snapshots: false,
+      screenshots: true,
+      sources: false,
+    },
+    // ROOT CAUSE: the hang is Playwright's browser CLOSE (confirmed: artifacts off, still 60s).
+    // On some headless Windows-server setups the Chromium GPU/helper process stalls on close, so
+    // browser.close() never returns → false "Test timeout" after all steps pass. These flags
+    // remove that GPU/helper process so close returns instantly. Harmless where not needed.
+    launchOptions: { args: ['--disable-gpu', '--disable-dev-shm-usage', '--no-sandbox'] },
     slowMo: isCI ? 0 : 300,
     actionTimeout: 15000,
     navigationTimeout: 30000,
