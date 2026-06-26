@@ -22,6 +22,7 @@
  */
 
 import { HealingProfile, LocatorAlternative } from '../data/types';
+import { isCompatible } from './interactionType';
 
 export const T3_AUTO_THRESHOLD = 75;   // scores ≥ this → auto-apply
 export const WEIGHTS = {
@@ -182,11 +183,26 @@ function pickBestSelector(c: DomCandidate): { bestSelector: string; bestType: st
 }
 
 // ── Score a batch and return ranked results ───────────────────────────────────
+// OLD (no type gate — allowed FILL to heal onto a <button>, bug D1):
+// export function scoreCandidates(
+//   profile: HealingProfile,
+//   candidates: DomCandidate[],
+// ): ScoredCandidate[] {
+//   return candidates
+//     .map(c => scoreCandidate(profile, c))
+//     .sort((a, b) => b.score - a.score);
+// }
 export function scoreCandidates(
-  profile:    HealingProfile,
+  profile: HealingProfile,
   candidates: DomCandidate[],
+  keyword?: string,
 ): ScoredCandidate[] {
-  return candidates
+  // Phase 0 heal-safety: drop candidates whose interaction class can't satisfy the
+  // step's keyword (e.g. FILL must never heal to a <button>). Omitted/relaxed keyword -> no gate.
+  const gated = keyword
+    ? candidates.filter(c => isCompatible(keyword, c.interactionClasses))
+    : candidates;
+  return gated
     .map(c => scoreCandidate(profile, c))
     .sort((a, b) => b.score - a.score);
 }

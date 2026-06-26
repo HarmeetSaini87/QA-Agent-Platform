@@ -206,6 +206,34 @@ describe('toLocatorAlternative', () => {
   });
 });
 
+const inputProfile: HealingProfile = {
+  tag: 'input', text: null, ariaLabel: 'User Name', role: null, classes: [],
+  placeholder: null, testId: null, parentTag: 'div', parentId: null, parentClass: null,
+  domDepth: 5, siblingIndex: 0, capturedAt: '', capturedFrom: 'recorder',
+};
+const buttonCandidate = {
+  tag: 'button', id: 'btn-normal', testId: null, ariaLabel: 'User Name', role: null,
+  text: 'User Name', classes: [], placeholder: null, name: null, parentTag: 'div',
+  parentId: null, parentClass: null, domDepth: 5, siblingIndex: 0,
+  cssSelector: '#btn-normal', interactionClasses: ['clickable'],
+};
+const inputCandidate = { ...buttonCandidate, tag: 'input', id: 'Username', cssSelector: '#Username', interactionClasses: ['fillable'] };
+
+describe('scoreCandidates keyword gate', () => {
+  it('rejects the button candidate for a FILL step (D1 regression)', () => {
+    const ranked = scoreCandidates(inputProfile, [buttonCandidate], 'FILL');
+    expect(ranked.find(r => r.candidate.id === 'btn-normal')).toBeUndefined();
+  });
+  it('keeps a fillable candidate for a FILL step', () => {
+    const ranked = scoreCandidates(inputProfile, [inputCandidate], 'FILL');
+    expect(ranked.find(r => r.candidate.id === 'Username')).toBeDefined();
+  });
+  it('does not gate when keyword is omitted (relaxed/back-compat)', () => {
+    const ranked = scoreCandidates(inputProfile, [buttonCandidate]);
+    expect(ranked.length).toBe(1);
+  });
+});
+
 import { ELEMENT_CLASSIFY_FN } from '../healingEngine';
 
 describe('DOM scanner interaction classifier (clsOf)', () => {
