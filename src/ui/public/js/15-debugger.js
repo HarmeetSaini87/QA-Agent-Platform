@@ -2,6 +2,48 @@
 // Uses HTTP polling — no WebSocket dependency (works through any proxy/IIS).
 // Polling interval: 800ms while session is active.
 
+// Phase 0: browser mirror of interactionType.classifyElement / isCompatible (warn-only).
+// Used to show a non-blocking warning when the chosen keyword is incompatible with the
+// element interaction class. Note: no live AUT DOM access from the debugger — classify
+// is skipped (client-side element check wired at warning surface only, not classify).
+var _KW_REQUIRED = {
+  FILL:['fillable'],'UPLOAD FILE':['fillable'],'FILE CHOOSER':['fillable'],
+  CLICK:['clickable'],DBLCLICK:['clickable'],'RIGHT CLICK':['clickable'],HOVER:['clickable'],'DRAG DROP':['clickable'],FOCUS:['clickable'],
+  SELECT:['selectable'],'COMBOBOX SELECT':['selectable'],CHECK:['checkable'],UNCHECK:['checkable'],'DATE PICKER':['fillable','clickable']
+};
+function _dbgClassify(el) {
+  if (!el || el.nodeType !== 1) return [];
+  var out = [], tag = el.tagName.toLowerCase(), type = (el.getAttribute('type')||'').toLowerCase(), role = (el.getAttribute('role')||'').toLowerCase();
+  var FILL = ['','text','email','password','search','tel','url','number','date','datetime-local','month','week','time'];
+  if ((tag==='input' && FILL.indexOf(type)!==-1) || tag==='textarea' || el.isContentEditable) out.push('fillable');
+  if (tag==='input' && type==='file' && out.indexOf('fillable')===-1) out.push('fillable');
+  if (tag==='select' || role==='combobox' || role==='listbox') out.push('selectable');
+  if ((tag==='input' && (type==='checkbox'||type==='radio')) || role==='checkbox'||role==='radio'||role==='switch') out.push('checkable');
+  if (tag==='button' || (tag==='a' && el.getAttribute('href')!=null) || tag==='summary' || role==='button'||role==='link'||role==='menuitem'||role==='tab' ||
+     (tag==='input' && ['button','submit','reset','image'].indexOf(type)!==-1) || (tag==='label' && el.getAttribute('for')!=null) || el.getAttribute('onclick')!=null || el.getAttribute('tabindex')!=null) out.push('clickable');
+  return out;
+}
+function _dbgGateWarn(keyword, el) {
+  var req = _KW_REQUIRED[(keyword||'').toUpperCase()];
+  if (!req) return null;                 // relaxed
+  var classes = _dbgClassify(el);
+  if (req.some(function(r){ return classes.indexOf(r) !== -1; })) return null;
+  return (keyword||'') + ' expects ' + req.join('/') + '; selected element is ' + (classes.join('/') || 'unknown') + '.';
+}
+
+// Phase 0: non-blocking notice helper — reuses dbg-parallel-notice (same pattern as
+// the parallel-debug notice, lines ~209-213). Auto-dismisses after 7s.
+function _dbgShowNotice(msg) {
+  var noticeEl = document.getElementById('dbg-parallel-notice');
+  if (noticeEl) {
+    noticeEl.textContent = '⚠ ' + msg;
+    noticeEl.style.display = '';
+    setTimeout(function() { if (noticeEl) noticeEl.style.display = 'none'; }, 7000);
+  } else {
+    console.info('[debugger] notice:', msg);
+  }
+}
+
 let _debugScriptId = null;
 let _debugSessionId = null;
 let _debugTotalSteps = 0;
@@ -490,6 +532,10 @@ function _debugOnError({ stepIdx, keyword, locator, errorMessage, errorType }) {
   const currentLoc = locator || (stepMeta?.locator || '');
   const currentLt = stepMeta?.locatorType || 'css';
   const currentVal = stepMeta?.value || '';
+  // Phase 0: keyword editor — reuse the exact dropdown options from the Script editor.
+  const kwSelectHtml =
+    '<label style="font-size:11px;color:#888">Keyword</label>' +
+    '<select class="fm-select dbg-step-kw" style="font-size:12.5px;width:100%;background:#0f172a;color:#e2e8f0;border-color:#334155">' + _kwOptionsScriptHtml + '</select>';
 
   // Page-level asserts: act on `page` directly — locator fields not applicable
   const PAGE_LEVEL_ASSERT_KW = new Set([
@@ -529,6 +575,7 @@ function _debugOnError({ stepIdx, keyword, locator, errorMessage, errorType }) {
       <input id="dbg-edit-val" class="fm-input" type="text" value="${escHtml(currentVal)}"
         placeholder="Enter corrected value…"
         style="font-size:12px;padding:3px 6px;background:#0f172a;color:#e2e8f0;border-color:#334155">
+      ${kwSelectHtml}
     </div>
     <div style="display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap">
       <button class="btn btn-primary btn-sm" onclick="_debugApplyRetry(${stepIdx}, ${stepNum})">▶ Apply &amp; Retry</button>
@@ -541,6 +588,10 @@ function _debugOnError({ stepIdx, keyword, locator, errorMessage, errorType }) {
     </div>`;
 
   if (panel) panel.appendChild(editPanel);
+
+  // Phase 0: pre-select current keyword in the keyword dropdown now that it's in DOM.
+  var kwSel = editPanel.querySelector('.dbg-step-kw');
+  if (kwSel) kwSel.value = (keyword || '').toUpperCase();
 
   // Disable Step + Skip buttons (handled by edit panel now)
   const btnStep = document.getElementById('dbg-btn-step');
@@ -568,10 +619,15 @@ async function _debugApplyRetry(stepIdx, stepNum) {
   // Locator is optional for page-level asserts (no locator field shown); required only when field is visible
   if (document.getElementById('dbg-edit-loc') && !locator) { alert('Locator cannot be empty'); return; }
 
+  // Phase 0: read selected keyword from the keyword dropdown in the edit panel.
+  const kwVal = (document.querySelector('#dbg-inline-edit .dbg-step-kw') || {}).value;
+
   // Persist changes to script + locator repo
   if (persist && _debugSessionId) {
     try {
-      await fetch('/api/debug/patch-step', {
+      // Phase 0: include keyword in patch body; old body sent only locator/locatorType/value/frameContext.
+      // OLD: body: JSON.stringify({ sessionId, stepOrder, locator, locatorType, value, frameContext })
+      const patchRes = await fetch('/api/debug/patch-step', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -581,12 +637,26 @@ async function _debugApplyRetry(stepIdx, stepNum) {
           locatorType,
           value,
           frameContext,
+          keyword: kwVal,   // Phase 0: keyword field
         }),
       });
+      // Phase 0: surface server-side warning (e.g. keyword/interaction-class mismatch) non-blocking.
+      if (patchRes.ok) {
+        try {
+          const patchData = await patchRes.json();
+          if (patchData && patchData.warning) {
+            _dbgShowNotice(patchData.warning);
+          }
+        } catch (_) { /* non-JSON or empty body — ignore */ }
+      }
     } catch (e) {
       console.warn('[debugger] patch-step failed:', e);
     }
   }
+  // Phase 0: client-side element classify check — SKIPPED.
+  // The debugger operates via screenshots and does not hold a live reference to the
+  // AUT DOM element that was targeted. No element ref is available in this scope,
+  // so _dbgGateWarn() cannot be called here. Server-side warning (above) covers this.
 
   // Remove the inline edit panel
   document.getElementById('dbg-inline-edit')?.remove();
