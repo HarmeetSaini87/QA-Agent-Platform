@@ -2061,6 +2061,12 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`    if (!resp || !resp.ok) return null;`);
   lines.push(`    const result = await resp.json().catch(() => null);`);
   lines.push(`    if (!result || !result.selector) return null;`);
+  lines.push(`    // Phase 0: re-verify the healed selector resolves to exactly ONE live node before trusting it.`);
+  lines.push(`    try {`);
+  lines.push(`      const __verifyLoc = await __buildLoc(page, result.selector, result.selectorType);`);
+  lines.push(`      const __cnt = await __verifyLoc.count();`);
+  lines.push(`      if (__cnt !== 1) return null;  // ambiguous / not-found -> treat as heal miss -> pending/fail path`);
+  lines.push(`    } catch { return null; }`);
   lines.push(`    // Log T3 heal event`);
   lines.push(`    const evt = { stepOrder, keyword, locatorId, healed: result.selector, healedType: result.selectorType, confidence: result.score, tier: 'T3', at: new Date().toISOString() };`);
   lines.push(`    try { _fs.appendFileSync(__HEAL_LOG, JSON.stringify(evt) + '\\n'); } catch {}`);
