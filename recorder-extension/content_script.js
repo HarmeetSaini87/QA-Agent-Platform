@@ -629,7 +629,9 @@
       var uniqueAtRecordTime = matchCount === 1;
       var effectiveScore = uniqueAtRecordTime ? score : score * 0.6;
       candidates.push({
-        locator: locator, selectorType: selectorType,
+        locator: locator,
+        selector: locator,            // backward-compat alias — healing engine uses this field
+        selectorType: selectorType,
         score: score, effectiveScore: effectiveScore,
         uniqueAtRecordTime: uniqueAtRecordTime, matchCount: matchCount,
       });
@@ -1297,9 +1299,9 @@
   function buildAlternatives(el, primarySel) {
     if (!el || el.nodeType !== 1) return [];
     var elSnap = snapshotElement(el);
-    // Sync phase: O(1) attribute-only strategies (data-attrs, aria-label, stable id).
-    // Deferred full scan is scheduled by buildStepMeta via scheduleUniversalEnrichment.
-    return buildUniversalAlternatives(elSnap, primarySel, { fullScan: false });
+    // Run full scan synchronously — postStep() serializes immediately so deferred enrichment
+    // via rIC would be too late (step already POSTed to server by the time rIC fires).
+    return buildUniversalAlternatives(elSnap, primarySel, { fullScan: true });
   }
 
   function buildStepMeta(el, primarySel) {
@@ -1310,9 +1312,6 @@
       importanceScore: computeImportanceScore(el),
       pageKey:         normalizePageKey(location.href),
     };
-    // Pass meta as stepRef — rIC callback mutates meta.alternatives in place after full scan.
-    // No push-order timing issue: meta is the same object the caller will embed in the step.
-    scheduleUniversalEnrichment(el, meta, primarySel);
     return meta;
   }
 
