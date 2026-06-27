@@ -591,6 +591,13 @@
     var candidates = [];
     var discarded = [];
 
+    function cssAttrVal(v) { return v.replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
+    function xpathStr(s) {
+      if (s.indexOf('"') === -1) return '"' + s + '"';
+      if (s.indexOf("'") === -1) return "'" + s + "'";
+      return 'concat("' + s.split('"').join('",\'"\',\"') + '")';
+    }
+
     function tryCandidate(locator, selectorType, score) {
       if (!locator || seen.has(locator)) return;
       seen.add(locator);
@@ -632,13 +639,13 @@
     var testAttrs = ['data-testid', 'data-cy', 'data-qa', 'data-automation'];
     for (var i = 0; i < testAttrs.length; i++) {
       var val = attrs[testAttrs[i]];
-      if (val && val.trim()) tryCandidate('[' + testAttrs[i] + '="' + val.trim() + '"]', 'css', 95);
+      if (val && val.trim()) tryCandidate('[' + testAttrs[i] + '="' + cssAttrVal(val.trim()) + '"]', 'css', 95);
     }
 
     // ── Strategy 2: aria-label CSS attribute selector (score 88) ─────────────────
     var ariaLabel = attrs['aria-label'];
     if (ariaLabel && ariaLabel.trim()) {
-      tryCandidate('[aria-label="' + ariaLabel.trim() + '"]', 'css', 88);
+      tryCandidate('[aria-label="' + cssAttrVal(ariaLabel.trim()) + '"]', 'css', 88);
     }
 
     // ── Strategy 7: stable id (score 80) ─────────────────────────────────────────
@@ -686,7 +693,8 @@
     // Strategy 4: label[for] association → getByLabel (score 82) + implicit label (score 78)
     if (tag === 'input' || tag === 'select' || tag === 'textarea') {
       if (elSnap.id) {
-        var labelForEl = document.querySelector('label[for="' + elSnap.id + '"]');
+        var labelForEl = null;
+        try { labelForEl = document.querySelector('label[for="' + cssAttrVal(elSnap.id) + '"]'); } catch(e) {}
         if (labelForEl) {
           var labelForText = (labelForEl.innerText || labelForEl.textContent || '').trim();
           if (labelForText) tryCandidate('label:' + labelForText, 'label', 82);
@@ -714,7 +722,7 @@
 
     // Strategy 6: name attribute (score 70)
     var nm = attrs['name'];
-    if (nm && nm.trim()) tryCandidate(tag + '[name="' + nm.trim() + '"]', 'css', 70);
+    if (nm && nm.trim()) tryCandidate(tag + '[name="' + cssAttrVal(nm.trim()) + '"]', 'css', 70);
 
     // Strategy 8: text content exact match (score 65)
     if (tag === 'button' || tag === 'a' || attrs['role'] === 'button' || attrs['role'] === 'link') {
@@ -741,8 +749,8 @@
           var anchorTestId = anchor.getAttribute('data-testid') || anchor.getAttribute('data-cy');
           var anchorId = anchor.id && !isDynamicId(anchor.id) ? anchor.id : null;
           if (anchorTestId || anchorId) {
-            var anchorSel = anchorTestId ? '[data-testid="' + anchorTestId + '"]' : '#' + anchorId;
-            var siblings9 = Array.from(anchor.querySelectorAll(tag));
+            var anchorSel = anchorTestId ? '[data-testid="' + cssAttrVal(anchorTestId) + '"]' : '#' + anchorId;
+            var siblings9 = Array.from(anchor.children).filter(function(c) { return c.tagName.toLowerCase() === tag; });
             var idx9 = siblings9.indexOf(liveEl9);
             if (idx9 >= 0) {
               tryCandidate(anchorSel + ' ' + tag + ':nth-of-type(' + (idx9 + 1) + ')', 'css', 50);
@@ -760,7 +768,7 @@
         tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
       var xpText = elSnap.innerText;
       if (xpText && xpText.length >= 2 && xpText.length <= 60) {
-        tryCandidate('//' + tag + '[normalize-space(text())="' + xpText + '"]', 'xpath', 40);
+        tryCandidate('//' + tag + '[normalize-space(text())=' + xpathStr(xpText) + ']', 'xpath', 40);
       }
     }
 
