@@ -924,8 +924,8 @@ function _generateStepCode(
       return line([
         `await ${locExpr}.waitFor({ state: 'visible' });`,
         `await ${locExpr}.click();`,
-        `await page.locator('li[role="option"][aria-label*="${cbVal}"]').first().waitFor({ state: 'visible' });`,
-        `await page.locator('li[role="option"][aria-label*="${cbVal}"]').first().click();`,
+        `await page.locator('li[role="option"][aria-label="${cbVal}"]').first().waitFor({ state: 'visible' });`,
+        `await page.locator('li[role="option"][aria-label="${cbVal}"]').first().click();`,
       ].join(`\n${indent}`));
     }
 
@@ -3128,8 +3128,8 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       lines.push(`                // PrimeNG p-dropdown: click trigger, wait for panel, click option by aria-label`);
       lines.push(`                await __retryLoc_${o}.waitFor({ state: 'visible', timeout: 10000 });`);
       lines.push(`                await __retryLoc_${o}.click();`);
-      lines.push(`                await page.locator('li[role="option"][aria-label*="' + __patchedVal_${o} + '"]').first().waitFor({ state: 'visible', timeout: 10000 });`);
-      lines.push(`                await page.locator('li[role="option"][aria-label*="' + __patchedVal_${o} + '"]').first().click();`);
+      lines.push(`                await page.locator('li[role="option"][aria-label="' + __patchedVal_${o} + '"]').first().waitFor({ state: 'visible', timeout: 10000 });`);
+      lines.push(`                await page.locator('li[role="option"][aria-label="' + __patchedVal_${o} + '"]').first().click();`);
       lines.push(`                break; }`);
       lines.push(`              case 'SELECT':`);
       lines.push(`                await __retryLoc_${o}.selectOption(__patchedVal_${o}); break;`);
