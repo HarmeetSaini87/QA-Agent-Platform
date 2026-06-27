@@ -652,6 +652,19 @@
     var candidates = [];
     var discarded = [];
 
+    // ── Shadow DOM piercing path (Phase 1b-i) ─────────────────────────────────────
+    var shadowHost = elSnap.shadowHostSelector || null;
+    // ── Portal scoping path (Phase 1b-i) ──────────────────────────────────────────
+    var portalScope = elSnap.portalContainer || null;
+    function scopedCssLocator(innerSelector) {
+      if (shadowHost) return shadowHost + ' >>> ' + innerSelector;
+      if (portalScope) return portalScope + ' ' + innerSelector;
+      return innerSelector;
+    }
+    function scopedCssType() {
+      return shadowHost ? 'shadow-css' : 'css';
+    }
+
     function cssAttrVal(v) { return v.replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
     function xpathStr(s) {
       if (s.indexOf('"') === -1) return '"' + s + '"';
@@ -665,7 +678,13 @@
 
       var matchCount = 0;
       try {
-        if (selectorType === 'xpath') {
+        if (selectorType === 'shadow-css') {
+          var sepIdx = locator.indexOf(' >>> ');
+          if (sepIdx !== -1) {
+            matchCount = countMatchesShadow(locator.slice(0, sepIdx), locator.slice(sepIdx + 5));
+          }
+          // sepIdx === -1 means malformed locator → matchCount stays 0 → discarded below
+        } else if (selectorType === 'xpath') {
           matchCount = document.evaluate(
             locator, document, null,
             XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null
@@ -683,7 +702,7 @@
       if (matchCount === 0) {
         discarded.push({
           locator: locator, selectorType: selectorType, score: score,
-          discardedReason: elSnap.shadowHosted ? 'shadow-dom-not-supported' : 'match-count-zero',
+          discardedReason: (selectorType === 'shadow-css') ? 'shadow-host-not-reachable' : (elSnap.shadowHosted ? 'shadow-dom-not-supported' : 'match-count-zero'),
         });
         return;
       }
@@ -702,18 +721,18 @@
     var testAttrs = ['data-testid', 'data-cy', 'data-qa', 'data-automation'];
     for (var i = 0; i < testAttrs.length; i++) {
       var val = attrs[testAttrs[i]];
-      if (val && val.trim()) tryCandidate('[' + testAttrs[i] + '="' + cssAttrVal(val.trim()) + '"]', 'css', 95);
+      if (val && val.trim()) tryCandidate(scopedCssLocator('[' + testAttrs[i] + '="' + cssAttrVal(val.trim()) + '"]'), scopedCssType(), 95);
     }
 
     // ── Strategy 2: aria-label CSS attribute selector (score 88) ─────────────────
     var ariaLabel = attrs['aria-label'];
     if (ariaLabel && ariaLabel.trim()) {
-      tryCandidate('[aria-label="' + cssAttrVal(ariaLabel.trim()) + '"]', 'css', 88);
+      tryCandidate(scopedCssLocator('[aria-label="' + cssAttrVal(ariaLabel.trim()) + '"]'), scopedCssType(), 88);
     }
 
     // ── Strategy 7: stable id (score 80) ─────────────────────────────────────────
     if (elSnap.id && !isDynamicId(elSnap.id)) {
-      tryCandidate('#' + elSnap.id, 'css', 80);
+      tryCandidate(scopedCssLocator('#' + elSnap.id), scopedCssType(), 80);
     }
 
     if (!fullScan) {
@@ -785,7 +804,7 @@
 
     // Strategy 6: name attribute (score 70)
     var nm = attrs['name'];
-    if (nm && nm.trim()) tryCandidate(tag + '[name="' + cssAttrVal(nm.trim()) + '"]', 'css', 70);
+    if (nm && nm.trim()) tryCandidate(scopedCssLocator(tag + '[name="' + cssAttrVal(nm.trim()) + '"]'), scopedCssType(), 70);
 
     // Strategy 8: text content exact match (score 65)
     if (tag === 'button' || tag === 'a' || attrs['role'] === 'button' || attrs['role'] === 'link') {
@@ -816,7 +835,7 @@
             var siblings9 = Array.from(anchor.children).filter(function(c) { return c.tagName.toLowerCase() === tag; });
             var idx9 = siblings9.indexOf(liveEl9);
             if (idx9 >= 0) {
-              tryCandidate(anchorSel + ' ' + tag + ':nth-of-type(' + (idx9 + 1) + ')', 'css', 50);
+              tryCandidate(scopedCssLocator(anchorSel + ' ' + tag + ':nth-of-type(' + (idx9 + 1) + ')'), scopedCssType(), 50);
             }
             break;
           }
