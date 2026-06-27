@@ -560,6 +560,27 @@
     try { return (root || document).querySelectorAll(selector).length; } catch { return 0; }
   }
 
+  var PORTAL_CONTAINER_SELECTORS = [
+    '.p-dropdown-panel',
+    '.p-overlay-panel',
+    '.p-connected-overlay',
+    '.p-multiselect-panel',
+    '.p-autocomplete-panel',
+    '.p-tieredmenu',
+    '.p-menu',
+    '.p-contextmenu',
+    '.cdk-overlay-container',
+    '.cdk-overlay-pane',
+    '.mat-autocomplete-panel',
+    '.mat-select-panel',
+    '.mat-menu-content',
+    '.mat-option-list',
+    '.ant-select-dropdown',
+    '.ant-dropdown',
+    '.ng-dropdown-panel',
+  ];
+  var PORTAL_CONTAINER_SELECTOR_STR = PORTAL_CONTAINER_SELECTORS.join(', ');
+
   // ── Shadow DOM hosting check ──────────────────────────────────────────────────
   function isShadowHosted(el) {
     let node = el.parentNode;
@@ -570,16 +591,56 @@
     return false;
   }
 
+  function bestStableHostSelector(host) {
+    var dt = host.getAttribute && host.getAttribute('data-testid');
+    if (dt) return '[data-testid="' + dt.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]';
+    if (host.id && !isDynamicId(host.id)) return '#' + host.id;
+    return null; // tagName alone is ambiguous — caller treats null as "no stable host" → discard
+  }
+
+  function countMatchesShadow(hostSelector, innerSelector) {
+    try {
+      var hosts = Array.from(document.querySelectorAll(hostSelector));
+      var total = 0;
+      for (var i = 0; i < hosts.length; i++) {
+        if (hosts[i].shadowRoot) {
+          total += hosts[i].shadowRoot.querySelectorAll(innerSelector).length;
+        }
+      }
+      return total;
+    } catch (e) { return 0; }
+  }
+
   // ── Element snapshot for comparison ───────────────────────────────────────────
   function snapshotElement(el) {
-    const attrs = {};
-    for (const a of el.attributes) attrs[a.name] = a.value;
+    var attrs = {};
+    for (var i = 0; i < el.attributes.length; i++) {
+      attrs[el.attributes[i].name] = el.attributes[i].value;
+    }
+    var shadowHosted = isShadowHosted(el);
+    var shadowHostSelector = null;
+    if (shadowHosted) {
+      var node = el.parentNode;
+      while (node) {
+        if (node instanceof ShadowRoot) { shadowHostSelector = bestStableHostSelector(node.host); break; }
+        node = node.parentNode;
+      }
+    }
+    var portalEl = el.closest && el.closest(PORTAL_CONTAINER_SELECTOR_STR);
+    var portalContainer = null;
+    if (portalEl) {
+      for (var j = 0; j < PORTAL_CONTAINER_SELECTORS.length; j++) {
+        try { if (portalEl.matches(PORTAL_CONTAINER_SELECTORS[j])) { portalContainer = PORTAL_CONTAINER_SELECTORS[j]; break; } } catch (e) {}
+      }
+    }
     return {
-      tag:          el.tagName.toLowerCase(),
-      id:           el.id || null,
-      innerText:    (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' '),
-      attrs,
-      shadowHosted: isShadowHosted(el),
+      tag:                el.tagName.toLowerCase(),
+      id:                 el.id || null,
+      innerText:          (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' '),
+      attrs:              attrs,
+      shadowHosted:       shadowHosted,
+      shadowHostSelector: shadowHostSelector,
+      portalContainer:    portalContainer,
     };
   }
 
