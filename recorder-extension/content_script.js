@@ -776,6 +776,26 @@
     return candidates.slice(0, 10);
   }
 
+  function scheduleUniversalEnrichment(el, stepRef, primarySel) {
+    // stepRef is the meta object returned by buildStepMeta — mutated in place by the rIC callback.
+    // Using object reference avoids stepId index lookup and push-order ambiguity.
+    var elSnap = snapshotElement(el);
+    var rIC = window.requestIdleCallback
+      || function(fn, opts) { setTimeout(fn, (opts && opts.timeout) || 200); };
+    rIC(function() {
+      var enriched = buildUniversalAlternatives(elSnap, primarySel, { fullScan: true });
+      var existing = Array.isArray(stepRef.alternatives) ? stepRef.alternatives : [];
+      var seen = new Set(existing.map(function(a) { return a.locator || a.selector; }));
+      var merged = existing.slice();
+      for (var i = 0; i < enriched.length; i++) {
+        var key = enriched[i].locator || enriched[i].selector;
+        if (key && !seen.has(key)) { seen.add(key); merged.push(enriched[i]); }
+      }
+      merged.sort(function(a, b) { return (b.effectiveScore || b.score || 0) - (a.effectiveScore || a.score || 0); });
+      stepRef.alternatives = merged.slice(0, 10);
+    }, { timeout: 200 });
+  }
+
   // ── Parent context qualifier — makes a non-unique selector unique ─────────────
   function addParentContext(baseCSS, el, maxClimb) {
     let parent = el.parentElement;
@@ -1276,74 +1296,24 @@
 
   function buildAlternatives(el, primarySel) {
     if (!el || el.nodeType !== 1) return [];
-    const tag  = el.tagName.toLowerCase();
-    const seen = new Set([primarySel]);
-    const alts = [];
-    function tryAdd(sel, type, confidence) {
-      if (!sel || seen.has(sel)) return;
-      seen.add(sel);
-      alts.push({ selector: sel, selectorType: type, confidence });
-    }
-    const tid = el.getAttribute('data-testid');
-    if (tid) tryAdd(`[data-testid="${tid}"]`, 'testid', 95);
-    // Mirrors bestSelector() step 7b — same scoped-class CSS candidate, offered here as a
-    // fallback alternative (confidence 83) so role:link/role:button isn't the only fallback
-    // for nav-style anchors with no testid/id/name/aria-label.
-    {
-      const stableElClasses = Array.from(el.classList).filter(c =>
-        c && !/\d{3,}|active|selected|hover|focus|open|show|hide|ng-star-inserted|p-ripple|p-element/.test(c));
-      const navText = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
-      if ((tag === 'a' || tag === 'button') && stableElClasses.length && navText && navText.length >= 2 && navText.length <= 60) {
-        let ancestor = el.parentElement;
-        let climb = 0;
-        while (ancestor && ancestor !== document.body && climb < 4) {
-          const ancClasses = Array.from(ancestor.classList).filter(c =>
-            c && !/\d{3,}|active|selected|hover|focus|open|show|hide/.test(c));
-          if (ancClasses.length) {
-            tryAdd(`.${ancClasses[0]} ${tag}.${stableElClasses[0]}:has-text("${navText}")`, 'css', 83);
-            break;
-          }
-          ancestor = ancestor.parentElement;
-          climb++;
-        }
-      }
-    }
-    const elRole = el.getAttribute('role') ||
-      (tag === 'button' ? 'button' : tag === 'a' ? 'link' : tag === 'select' ? 'combobox' : null);
-    if (elRole) {
-      const al   = el.getAttribute('aria-label');
-      if (al && al.trim()) tryAdd(`role:${elRole}:${al.trim()}`, 'role', 85);
-      const text = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
-      if (text && text.length >= 2 && text.length <= 60) tryAdd(`role:${elRole}:${text}`, 'role', 82);
-    }
-    if (tag === 'input' || tag === 'select' || tag === 'textarea') {
-      const lbl = getAssociatedLabel(el);
-      if (lbl) tryAdd(`label:${lbl}`, 'label', 80);
-    }
-    const ariaLabel = el.getAttribute('aria-label');
-    if (ariaLabel && ariaLabel.trim()) tryAdd(`//*[@aria-label="${ariaLabel.trim()}"]`, 'xpath', 75);
-    if (tag === 'label') {
-      const forAttr = el.getAttribute('for');
-      if (forAttr && countMatches(`label[for="${forAttr}"]`) === 1) tryAdd(`label[for="${forAttr}"]`, 'css', 70);
-    }
-    const ph = el.getAttribute('placeholder');
-    if (ph && ph.trim()) tryAdd(`placeholder:${ph.trim()}`, 'placeholder', 65);
-    if (el.id && !isDynamicId(el.id) && countMatches(`#${el.id}`) === 1) tryAdd(`#${el.id}`, 'css', 60);
-    const nm = el.getAttribute('name');
-    if (nm && countMatches(`${tag}[name="${nm}"]`) === 1) tryAdd(`${tag}[name="${nm}"]`, 'name', 55);
-    const xp = buildRelativeXPath(el);
-    if (xp) tryAdd(xp, 'xpath', 40);
-    return alts;
+    var elSnap = snapshotElement(el);
+    // Sync phase: O(1) attribute-only strategies (data-attrs, aria-label, stable id).
+    // Deferred full scan is scheduled by buildStepMeta via scheduleUniversalEnrichment.
+    return buildUniversalAlternatives(elSnap, primarySel, { fullScan: false });
   }
 
   function buildStepMeta(el, primarySel) {
     if (!el || el.nodeType !== 1) return {};
-    return {
+    var meta = {
       healingProfile:  buildHealingProfile(el),
       alternatives:    buildAlternatives(el, primarySel),
       importanceScore: computeImportanceScore(el),
       pageKey:         normalizePageKey(location.href),
     };
+    // Pass meta as stepRef — rIC callback mutates meta.alternatives in place after full scan.
+    // No push-order timing issue: meta is the same object the caller will embed in the step.
+    scheduleUniversalEnrichment(el, meta, primarySel);
+    return meta;
   }
 
   // ── CR3: Smart human-readable name ───────────────────────────────────────────
