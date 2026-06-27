@@ -55,11 +55,13 @@ Expected shape of each entry:
 | SC-5 | Text strategy fires only on correct elements | Only on `button` / `a` / `role=button` / `role=link` — NOT on generic divs or inputs |
 | SC-6 | Generated script syntax | Open generated `.spec.ts` — no red squiggles, no syntax errors |
 | SC-7 | `getByText` in generated script | Includes `{ exact: true }` option |
-| SC-8 | Shadow DOM elements (if any on test page) | Discarded with `discardedReason: 'shadow-dom-not-supported'` — not present in `alternatives[]` |
+| SC-8 | Shadow DOM elements (if any on test page) | Produce ≥1 `shadow-css` candidate in `alternatives[]` with `selectorType: 'shadow-css'` and `locator` matching `hostSelector >>> innerSelector` pattern. Elements with no stable shadow host selector (no `data-testid`, no stable `id`) are discarded with `discardedReason: 'shadow-host-not-reachable'`. |
+| SC-9 | PrimeNG dropdown option (if accessible) | Alternatives contain portal-scoped CSS candidates: `locator` starts with the matched portal container selector (e.g. `.p-dropdown-panel [aria-label="..."]`). At least one candidate has `uniqueAtRecordTime: true`. |
 
 ---
 
 ## Notes
-- Shadow DOM elements are **out of scope for Phase 1a**. The `discardedReason: 'shadow-dom-not-supported'` path exists in code but is not exercised by this smoke test. Phase 1b covers shadow DOM piercing.
+- Shadow DOM elements: Phase 1b-i adds `shadow-css` candidate generation for shadow-hosted elements with a stable host selector (`data-testid` or stable `id` on the host). Elements with only a bare tag name as host are still discarded (no reliable unique scope). SC-8 covers this.
+- Portal-hosted elements (PrimeNG, Angular CDK, Material overlays): Phase 1b-i prefixes CSS candidates with the portal container selector (e.g. `.p-dropdown-panel`) to avoid false matches against trigger elements on the main page. SC-9 covers this.
 - Deferred rIC enrichment is **not active** in Phase 1a (wired up for Phase 2 when a server-side patch endpoint exists). All 10 strategies run synchronously at record time.
 - The `scheduleUniversalEnrichment` function exists in `content_script.js` but has no call site — reserved for Phase 2.
