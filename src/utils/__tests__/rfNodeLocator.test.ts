@@ -107,6 +107,32 @@ describe('codegenGenerator dist — text locatorType', () => {
 });
 
 // ── 4. Verify 'text' selectorType with exact:true option
+describe('codegenGenerator — shadow-css locatorType', () => {
+  // Import buildLocatorExpr via the dist module (not exported — access via re-export shim in dist)
+  // Since buildLocatorExpr is now exported, we load it from dist directly.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { buildLocatorExpr } = require('../../../dist/utils/codegenGenerator.js');
+
+  it('shadow-css locatorType emits chained locator form', () => {
+    // dq('[data-testid="submit-btn"]') → '[data-testid=\"submit-btn\"]' (backslash + quote)
+    // In TS single-quoted string: \" is written as \\"
+    const result = buildLocatorExpr('shadow-css', 'my-widget >>> [data-testid="submit-btn"]');
+    expect(result).toBe('page.locator("my-widget").locator("[data-testid=\\"submit-btn\\"]")');
+  });
+
+  it('shadow-css with malformed locator (no >>>) falls back to plain css', () => {
+    const result = buildLocatorExpr('shadow-css', 'my-widget-broken');
+    expect(result).toBe('page.locator("my-widget-broken")');
+  });
+
+  it('dq helper escapes double-quotes as backslash-quote (contract for shadow-css tests)', () => {
+    // Pins the escaping contract that shadow-css tests depend on.
+    // dq is defined inside buildLocatorExpr — test via known css output.
+    const result = buildLocatorExpr('css', '[data-testid="btn"]');
+    expect(result).toBe('page.locator("[data-testid=\\"btn\\"]")');
+  });
+});
+
 describe('codegenGenerator — text locatorType with exact:true', () => {
   it('text locatorType emits getByText with exact:true option', () => {
     const distPath = path.resolve(__dirname, '../../../dist/utils/codegenGenerator.js');

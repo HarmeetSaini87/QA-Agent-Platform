@@ -300,6 +300,7 @@ function mapSelectorType(raw: string): Locator['selectorType'] {
     placeholder: 'placeholder',
     nth:         'nth',
     last:        'last',
+    'shadow-css': 'shadow-css',
   };
   return map[raw] ?? 'css';
 }

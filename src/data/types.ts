@@ -155,7 +155,8 @@ export interface Locator {
   name:           string;           // human-readable alias e.g. "Login Button"
   selector:       string;           // actual CSS/XPath/id
   selectorType:   'css' | 'xpath' | 'id' | 'name' | 'text' | 'testid' | 'role' | 'label' | 'placeholder' | 'nth' | 'last'
-                | 'accessibility-id' | 'android-uiautomator' | 'class-chain' | 'resource-id' | 'predicate-string';
+                | 'accessibility-id' | 'android-uiautomator' | 'class-chain' | 'resource-id' | 'predicate-string'
+                | 'shadow-css';
   pageModule:     string;           // e.g. "Mediation Config - Gateway Type"
   projectId:      string | null;    // scoped to project or global
   description:    string;

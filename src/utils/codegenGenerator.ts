@@ -103,9 +103,21 @@ function buildLocatorExpr(locatorType: string | null | undefined, locator: strin
       return `${root}.locator("${dq(locator)}").nth(0)`;
     }
     case 'last':    return `${root}.locator("${dq(locator)}").last()`;
+    case 'shadow-css': {
+      const sepIdx = locator.indexOf(' >>> ');
+      if (sepIdx === -1) {
+        return `${root}.locator("${dq(locator)}")`;
+      }
+      const host  = locator.slice(0, sepIdx);
+      const inner = locator.slice(sepIdx + 5);
+      return `${root}.locator("${dq(host)}").locator("${dq(inner)}")`;
+    }
     default:        return `${root}.locator("${dq(locator)}")`;   // css
   }
 }
+
+// Export for testing
+export { buildLocatorExpr };
 
 // ── Dynamic token resolver ─────────────────────────────────────────────────────
 // Converts {{random.text(8)}} etc. to inline JS expression in the spec
