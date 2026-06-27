@@ -48,7 +48,7 @@ No unit tests for this task — the new snapshot fields are exercised in Task 2 
 
 ### Step-by-step
 
-- [ ] Add the `PORTAL_CONTAINER_SELECTORS` constant immediately before `isShadowHosted` (before line 563). Use the `join(', ')` form so `.split(', ')` in `snapshotElement` recovers individual selectors cleanly:
+- [ ] Add two `PORTAL_CONTAINER_SELECTORS` constants immediately before `isShadowHosted` (before line 563). Keep the list as an array and derive the `closest()` argument as a separate string — avoids a fragile `join/split` round-trip where a future grouped selector (e.g. `.a, .b`) would corrupt the split. Note: `.mat-option` (individual option element) is intentionally absent — scoping to a single option is too narrow; `.mat-option-list` (the panel) is the correct container:
 
 ```js
 var PORTAL_CONTAINER_SELECTORS = [
@@ -65,23 +65,26 @@ var PORTAL_CONTAINER_SELECTORS = [
   '.mat-autocomplete-panel',
   '.mat-select-panel',
   '.mat-menu-content',
-  '.mat-option',
+  '.mat-option-list',
   '.ant-select-dropdown',
   '.ant-dropdown',
   '.ng-dropdown-panel',
-].join(', ');
+];
+var PORTAL_CONTAINER_SELECTOR_STR = PORTAL_CONTAINER_SELECTORS.join(', ');
 ```
 
-- [ ] Add `bestStableHostSelector(host)` immediately after the closing `}` of `isShadowHosted` (after line 571). This function produces a short, stable CSS selector for the shadow host element so the `shadow-css` locator has a reliable outer anchor:
+- [ ] Add `bestStableHostSelector(host)` immediately after the closing `}` of `isShadowHosted` (after line 571). This function produces a short, stable CSS selector for the shadow host element. Returns `null` when only the tag name is available — a bare tag name like `div` would match every `<div>`'s shadow root via `countMatchesShadow`, generating a false uniqueness signal. The function lives outside `buildUniversalAlternatives` so it uses its own inline escaping (same logic as `cssAttrVal`, but `cssAttrVal` is a nested function inside `buildUniversalAlternatives` and is not in scope here):
 
 ```js
 function bestStableHostSelector(host) {
   var dt = host.getAttribute && host.getAttribute('data-testid');
   if (dt) return '[data-testid="' + dt.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]';
   if (host.id && !isDynamicId(host.id)) return '#' + host.id;
-  return host.tagName.toLowerCase();
+  return null; // tagName alone is ambiguous — caller treats null as "no stable host" → discard
 }
 ```
+
+**Why null instead of tagName:** `countMatchesShadow('div', innerSelector)` queries the shadow root of every `<div>` on the page. For common tags this almost certainly returns a non-zero count that incorrectly passes `tryCandidate`, storing a junk candidate with `uniqueAtRecordTime: false`. Returning `null` ensures the element follows the `shadow-dom-not-supported` discard path, which is the safe choice for Phase 1b-i. Custom element tags (e.g. `my-widget`) would be stable, but detecting whether a tag is a custom element is a separate complexity deferred to Phase 1c.
 
 - [ ] Add `countMatchesShadow(hostSelector, innerSelector)` immediately after `bestStableHostSelector`. This is the shadow-piercing equivalent of `document.querySelectorAll(locator).length` — it counts how many elements matching `innerSelector` exist inside the shadow roots of all elements matching `hostSelector`:
 
@@ -117,12 +120,11 @@ function snapshotElement(el) {
       node = node.parentNode;
     }
   }
-  var portalEl = el.closest && el.closest(PORTAL_CONTAINER_SELECTORS);
+  var portalEl = el.closest && el.closest(PORTAL_CONTAINER_SELECTOR_STR);
   var portalContainer = null;
   if (portalEl) {
-    var sels = PORTAL_CONTAINER_SELECTORS.split(', ');
-    for (var j = 0; j < sels.length; j++) {
-      try { if (portalEl.matches(sels[j])) { portalContainer = sels[j]; break; } } catch (e) {}
+    for (var j = 0; j < PORTAL_CONTAINER_SELECTORS.length; j++) {
+      try { if (portalEl.matches(PORTAL_CONTAINER_SELECTORS[j])) { portalContainer = PORTAL_CONTAINER_SELECTORS[j]; break; } } catch (e) {}
     }
   }
   return {
@@ -137,9 +139,9 @@ function snapshotElement(el) {
 }
 ```
 
-**Why `el.closest(PORTAL_CONTAINER_SELECTORS)` works:** The CSS `:is()` equivalent is not used here — `closest()` accepts a comma-separated selector string directly and walks up the DOM tree. This is correct and cross-browser.
+**Why `PORTAL_CONTAINER_SELECTOR_STR` for `closest()`:** `closest()` accepts a comma-separated selector string and walks up the DOM tree — standard and cross-browser. The separate `_STR` variable avoids re-joining on every event.
 
-**Why `split(', ')` for the per-selector loop:** `PORTAL_CONTAINER_SELECTORS` is built with `join(', ')` (two characters: comma-space). The split mirrors this exactly, so each entry in `sels` is a single clean class selector like `.p-dropdown-panel`.
+**Why iterate `PORTAL_CONTAINER_SELECTORS` array for `matches()`:** We need to know *which* individual selector matched so we can store it in `portalContainer`. Iterating the array directly (no split) is safe regardless of what future entries contain.
 
 - [ ] Commit:
 
@@ -190,7 +192,9 @@ try {
 discardedReason: (selectorType === 'shadow-css') ? 'shadow-host-not-reachable' : (elSnap.shadowHosted ? 'shadow-dom-not-supported' : 'match-count-zero'),
 ```
 
-- [ ] Add the shadow/portal scoping helpers block at the top of `buildUniversalAlternatives`, immediately after the `discarded` array initialization (after line 593, before Strategy 1). This block introduces `scopedCssLocator` and `scopedCssType` which are called at every CSS candidate construction site:
+- [ ] Add the shadow/portal scoping helpers block at the top of `buildUniversalAlternatives`, immediately after the `discarded` array initialization (after line 593, before Strategy 1). Place these declarations **directly at function scope** — not inside any `if`, `while`, or block statement — to ensure deterministic hoisting in non-strict ES5 mode (the content script uses `var`):
+
+> **cssAttrVal availability:** `cssAttrVal` is a nested function already defined at line 594 inside `buildUniversalAlternatives`. `scopedCssLocator` is also inside `buildUniversalAlternatives`, so it can call `cssAttrVal` freely. `bestStableHostSelector` (Task 1) is outside `buildUniversalAlternatives`, which is why it uses its own inline escaping.
 
 ```js
 // ── Shadow DOM piercing path (Phase 1b-i) ─────────────────────────────────────
@@ -268,6 +272,8 @@ function scopedCssType() {
   tryCandidate(scopedCssLocator(tag + ':nth-of-type(' + idx + ')'), scopedCssType(), 50);
   ```
 
+  > **Shadow DOM limitation in Strategy 9:** Strategy 9 re-queries the live element via `document.getElementById(elSnap.id)` and `document.querySelector(...)` to find a positional anchor. These standard DOM APIs do not pierce shadow roots. For shadow-hosted elements, the live element re-query returns `null`, so Strategy 9 produces no candidate — `tryCandidate` is never called for that element. This is correct and expected behaviour for Phase 1b-i. Do NOT attempt to fix this by querying the shadow root directly: the correct shadow root to query is not known at this point in the code without information from `snapshotElement`. Shadow-aware positional anchoring is deferred to Phase 1c.
+
   **Strategy 10 — XPath:** Already handled by the `selectorType === 'xpath'` branch. No change needed — XPath cannot be shadow-pierced via a host prefix.
 
   **Strategies 3 (role), 4 (label/for), 8 (text):** Use non-CSS selectorTypes. NOT wrapped. Stay as-is.
@@ -290,10 +296,14 @@ git commit -m "feat(recorder): shadow-piercing + portal-scoped candidate paths i
 
 ### 3a — Write failing tests first
 
-- [ ] Open `src/utils/__tests__/rfNodeLocator.test.ts` and add two new `it` blocks at the end of the existing test suite. These test `buildLocatorExpr` directly with the `shadow-css` type:
+- [ ] Open `src/utils/__tests__/rfNodeLocator.test.ts` and add three new `it` blocks at the end of the existing test suite.
+
+> **dq escaping contract** (verify before running): `dq` is `s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')`. A `"` in the input becomes `\"` in the output (a literal backslash followed by a quote). In a TypeScript single-quoted string literal, a literal backslash is written as `\\`, so `\"` is written as `\\"`. The expected value below is correct for this `dq` implementation. The third test below pins this contract explicitly.
 
 ```typescript
 it('shadow-css locatorType emits chained locator form', () => {
+  // dq('[data-testid="submit-btn"]') → '[data-testid=\"submit-btn\"]' (backslash + quote)
+  // In TS single-quoted string: \" is written as \\"
   const result = buildLocatorExpr('shadow-css', 'my-widget >>> [data-testid="submit-btn"]');
   expect(result).toBe('page.locator("my-widget").locator("[data-testid=\\"submit-btn\\"]")');
 });
@@ -301,6 +311,13 @@ it('shadow-css locatorType emits chained locator form', () => {
 it('shadow-css with malformed locator (no >>>) falls back to plain css', () => {
   const result = buildLocatorExpr('shadow-css', 'my-widget-broken');
   expect(result).toBe('page.locator("my-widget-broken")');
+});
+
+it('dq helper escapes double-quotes as backslash-quote (contract for shadow-css tests)', () => {
+  // This test pins the escaping contract that the shadow-css tests above depend on.
+  // dq is defined inside buildLocatorExpr — test it via a known output.
+  const result = buildLocatorExpr('css', '[data-testid="btn"]');
+  expect(result).toBe('page.locator("[data-testid=\\"btn\\"]")');
 });
 ```
 
@@ -411,7 +428,7 @@ git commit -m "docs: update smoke test SC-8 + add SC-9 for Phase 1b-i shadow/por
 
 All changes are additive. To roll back:
 
-1. `content_script.js`: Remove `PORTAL_CONTAINER_SELECTORS`, `bestStableHostSelector`, `countMatchesShadow`. Revert `snapshotElement` to Phase 1a version (remove `shadowHostSelector` and `portalContainer` fields). Revert `tryCandidate` match-count block (remove `shadow-css` branch). Remove `scopedCssLocator`/`scopedCssType` helpers and revert all six candidate construction sites back to `'css'` type with plain inner selector.
+1. `content_script.js`: Remove `PORTAL_CONTAINER_SELECTORS` + `PORTAL_CONTAINER_SELECTOR_STR`, `bestStableHostSelector`, `countMatchesShadow`. Revert `snapshotElement` to Phase 1a version (remove `shadowHostSelector` and `portalContainer` fields). **Also revert `buildUniversalAlternatives`** to remove `elSnap.shadowHostSelector` and `elSnap.portalContainer` references — if `snapshotElement` is reverted but `buildUniversalAlternatives` still reads those fields, it will read `undefined` silently (no throw, but `shadowHost` and `portalScope` will be falsy — harmless in practice, but misleading). Revert `tryCandidate` match-count block (remove `shadow-css` branch and revert `discardedReason`). Remove `scopedCssLocator`/`scopedCssType` helpers and revert all six candidate construction sites back to `'css'` type with plain inner selector.
 2. `codegenGenerator.ts`: Remove `case 'shadow-css':` block.
 3. `recorderParser.ts`: Remove `'shadow-css': 'shadow-css'` entry.
 4. Test file: Remove the 2 new `it` blocks.
@@ -427,7 +444,7 @@ No schema migrations, no database changes, no API contract changes. No server-si
 |---|---|---|
 | SC-1 | Shadow-hosted element with stable host produces ≥1 `shadow-css` candidate | Task 2 (manual smoke) |
 | SC-2 | `shadow-css` candidate locator format is `hostSelector >>> innerSelector` | Task 2 (manual smoke) |
-| SC-3 | Portal-scoped element candidates start with the matched portal container selector | Task 2 (manual smoke) |
+| SC-3 | Portal-scoped element candidates have `locator` prefixed with the matched portal container selector (e.g. `.p-dropdown-panel [aria-label="..."]`) | Task 2 (manual smoke) |
 | SC-4 | Elements with no stable shadow host selector are discarded with `shadow-host-not-reachable` | Task 2 (manual smoke) |
 | SC-5 | `buildLocatorExpr('shadow-css', 'my-widget >>> [data-testid="btn"]')` → chained `.locator()` form | Task 3e (unit test) |
 | SC-6 | Malformed `shadow-css` locator (no `>>>`) falls back to plain `page.locator(...)` | Task 3e (unit test) |
