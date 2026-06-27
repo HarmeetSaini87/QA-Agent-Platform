@@ -634,7 +634,7 @@
       }
     }
     return {
-      tag:                el.tagName.toLowerCase(),
+      tag:                (el.tagName || '').toLowerCase(),
       id:                 el.id || null,
       innerText:          (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' '),
       attrs:              attrs,
