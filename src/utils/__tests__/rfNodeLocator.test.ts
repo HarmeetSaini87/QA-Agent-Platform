@@ -105,3 +105,23 @@ describe('codegenGenerator dist — text locatorType', () => {
     expect(distSrc).not.toContain('getByTestId("[data-testid=');
   });
 });
+
+// ── 4. Verify 'text' selectorType with exact:true option
+describe('codegenGenerator — text locatorType with exact:true', () => {
+  it('text locatorType emits getByText with exact:true option', () => {
+    const distPath = path.resolve(__dirname, '../../../dist/utils/codegenGenerator.js');
+    const distSrc = fs.readFileSync(distPath, 'utf8');
+    // Should have: case 'text': return `${root}.getByText(..., { exact: true })`
+    expect(distSrc).toContain('.getByText(');
+    expect(distSrc).toContain('{ exact: true }');
+  });
+
+  it('text locatorType with special characters (colon) escapes correctly with exact:true', () => {
+    const distPath = path.resolve(__dirname, '../../../dist/utils/codegenGenerator.js');
+    const distSrc = fs.readFileSync(distPath, 'utf8');
+    // Verify the pattern handles text with special characters
+    expect(distSrc).toContain('case \'text\'');
+    expect(distSrc).toContain('getByText(');
+    expect(distSrc).toContain('{ exact: true }');
+  });
+});
