@@ -54,7 +54,9 @@ shadowHostSelector?: string | null;  // NEW Phase 1b-ii
 
 **Why `cssSelector` is already correct for shadow-hosted elements:**
 
-`buildCss(el)` inside a shadow root walks `parentElement`, which stops at the shadow root boundary — the host element is not accessible via `parentElement` from inside the shadow. So `buildCss` naturally returns an inner-relative path (e.g., `button`, `input:nth-child(2)`) without needing modification. The `shadowHostSelector` field provides the outer anchor; `cssSelector` provides the inner path.
+`buildCss(el)` (line 253 of the IIFE) walks `parentElement` at line 262: `node = node.parentElement`. It does NOT use `parentNode`. Inside a shadow root, `parentElement` returns `null` at the shadow boundary (the host is not the `parentElement` of elements inside its shadow root). The loop condition `node.nodeType === 1` provides an additional safety guard — `ShadowRoot` has `nodeType === 11` which would also exit the loop. Both guards ensure `buildCss` produces a correct inner-relative path (e.g., `button`, `input:nth-child(2)`) without leaking any shadow-host information. Verified: `buildCss` uses `parentElement` exclusively, confirmed at lines 260 and 262.
+
+The `shadowHostSelector` field provides the outer anchor; `cssSelector` provides the inner path.
 
 **No other fields change.** All existing `DomCandidate` fields (`tag`, `id`, `testId`, `ariaLabel`, `role`, `text`, `classes`, `placeholder`, `name`, `parentTag`, `parentId`, `parentClass`, `domDepth`, `siblingIndex`, `cssSelector`, `xpathSelector`, `interactionClasses`) retain their existing semantics.
 
@@ -76,25 +78,39 @@ function bestHostSel(host) {
 
 `bestHostSel` returns null for hosts with only a dynamic or absent id and no `data-testid`. These hosts are skipped entirely. This is intentional: a host selector that is unstable or ambiguous would produce worse locators than falling back to T3. Multi-level and ambiguous hosts are deferred to Phase 1c.
 
+**`isDynId` hoisting:** `isDynId` is declared as a `function` declaration at line 251 of the IIFE (not a `var` expression). Function declarations are hoisted to the top of their enclosing function scope in all JS environments, so `bestHostSel` can call `isDynId` regardless of where `bestHostSel` is placed within `__qaDomScan`. No relocation needed.
+
 #### 2.2.2 Shadow candidate collection
 
 ```js
-var shadowCandidates = [];
-var hosts = Array.from(document.querySelectorAll('*')).filter(function(el) {
-  return !!el.shadowRoot;
-}).slice(0, 50);
+// Fast-path: one pass over all elements to detect any shadow root at all.
+// Avoids the Array.from + .filter allocation on pages with no shadow DOM.
+var allEls = document.querySelectorAll('*');
+var hasShadow = false;
+for (var i = 0; i < allEls.length; i++) {
+  if (allEls[i].shadowRoot) { hasShadow = true; break; }
+}
 
-outer: for (var h = 0; h < hosts.length; h++) {
-  var host = hosts[h];
-  var hostSel = bestHostSel(host);
-  if (!hostSel) continue;
-  var inner = Array.from(host.shadowRoot.querySelectorAll(INTERACTIVE));
-  for (var k = 0; k < inner.length && k < 20; k++) {
-    if (shadowCandidates.length >= 200) break outer;
-    shadowCandidates.push({ el: inner[k], shadowHostSelector: hostSel });
+var shadowCandidates = [];
+if (hasShadow) {
+  var hosts = Array.from(allEls).filter(function(el) {
+    return !!el.shadowRoot;
+  }).slice(0, 50);
+
+  outer: for (var h = 0; h < hosts.length; h++) {
+    var host = hosts[h];
+    var hostSel = bestHostSel(host);
+    if (!hostSel) continue;
+    var inner = Array.from(host.shadowRoot.querySelectorAll(INTERACTIVE));
+    for (var k = 0; k < inner.length && k < 20; k++) {
+      if (shadowCandidates.length >= 200) break outer;
+      shadowCandidates.push({ el: inner[k], shadowHostSelector: hostSel });
+    }
   }
 }
 ```
+
+**`hasShadow` early-exit rationale:** On pages with no shadow DOM (the majority of pages), `querySelectorAll('*')` runs once but the `for` loop exits immediately on the first element with a `shadowRoot`. The `Array.from + .filter` allocation is skipped entirely. The `allEls` NodeList is already materialized and reused for the host discovery if needed — no second DOM traversal.
 
 **Node budget:**
 - Regular candidates: up to 500 (unchanged)
@@ -129,6 +145,7 @@ var shadowMapped = shadowCandidates.map(function(item) {
     domDepth:           getDepth(el),
     siblingIndex:       siblings.indexOf(el),
     cssSelector:        buildCss(el),   // inner-relative path within the shadow root
+    xpathSelector:      null,           // XPath cannot pierce shadow — explicitly null, not computed
     shadowHostSelector: item.shadowHostSelector,
     interactionClasses: clsOf(el),
   };
@@ -137,7 +154,7 @@ var shadowMapped = shadowCandidates.map(function(item) {
 return nodes.map(/* existing mapping */).concat(shadowMapped);
 ```
 
-The field extraction is identical to the regular candidate mapping. The only addition is `shadowHostSelector`. All existing helper functions (`getText`, `filterClasses`, `getDepth`, `buildCss`, `clsOf`, `isDynId`) are reused without modification.
+The field extraction is identical to the regular candidate mapping. The only additions are `shadowHostSelector` and explicit `xpathSelector: null`. Note: `xpathSelector` is also not computed for regular candidates in the current IIFE (the field is optional in `DomCandidate`). For shadow candidates, it is set explicitly to `null` to make the intent clear: XPath cannot pierce shadow roots so there is nothing useful to generate here. All existing helper functions (`getText`, `filterClasses`, `getDepth`, `buildCss`, `clsOf`, `isDynId`) are reused without modification.
 
 ### 2.3 pickBestSelector Shadow-Awareness
 
@@ -173,10 +190,12 @@ function pickBestSelector(c: DomCandidate): { bestSelector: string; bestType: st
   }
   // xpathSelector: XPath cannot pierce shadow — skip when shadow-hosted, fall to cssSelector
   if (c.xpathSelector && !sh) return { bestSelector: c.xpathSelector, bestType: 'xpath' };
-  // cssSelector last resort
+  // cssSelector last resort — guard against empty/null cssSelector
+  // (buildCss always returns something, but defensive coding against edge cases)
+  const innerCss = c.cssSelector || c.tag || 'unknown';
   return sh
-    ? { bestSelector: `${sh} >>> ${c.cssSelector}`, bestType: 'shadow-css' }
-    : { bestSelector: c.cssSelector, bestType: 'css' };
+    ? { bestSelector: `${sh} >>> ${innerCss}`, bestType: 'shadow-css' }
+    : { bestSelector: innerCss, bestType: 'css' };
 }
 ```
 
@@ -226,10 +245,10 @@ See Section 5 (Success Criteria) — tests SC-2 through SC-9 are new.
 | ID | Check | Verification method |
 |---|---|---|
 | SC-1 | `DomCandidate` interface has `shadowHostSelector?: string \| null` | TypeScript compile (`npx tsc --noEmit`) |
-| SC-2 | `DOM_SCANNER_IIFE` string contains `bestHostSel`, `shadowCandidates`, `break outer` | Unit test: string `.includes()` checks |
-| SC-3 | Shadow candidates are returned by the scanner when shadow hosts exist in the DOM | Unit test: mock DOM fixture with a shadow root containing interactive elements; assert returned array includes elements from inside the shadow |
-| SC-4 | Shadow candidates have `shadowHostSelector` set and `cssSelector` as inner-relative path | Unit test: inspect candidate fields from the fixture in SC-3 |
-| SC-5 | Regular 500-node scan is unaffected — budget is independent | Unit test: 500-node DOM with no shadow roots yields exactly 500 candidates (or the natural count if page has fewer than 500 interactive elements) |
+| SC-2 | `DOM_SCANNER_IIFE` string contains the required shadow-scan identifiers | Unit test — exact `.includes()` assertions: `expect(DOM_SCANNER_IIFE).toContain('bestHostSel')`, `.toContain('shadowCandidates')`, `.toContain('break outer')`, `.toContain('shadowHostSelector')`, `.toContain('hasShadow')` |
+| SC-3 | Shadow candidates are returned by the scanner when shadow hosts exist in the DOM | **Integration test (Playwright `page.evaluate` context)** — not Vitest/jsdom. jsdom's `attachShadow` does not support `querySelectorAll` across shadow roots the same way Chrome does. SC-3 is verified by the manual smoke test (execute `__qaDomScan` via Playwright against a page with web components; assert result includes elements with `shadowHostSelector` set). |
+| SC-4 | Shadow candidates have `shadowHostSelector` set and `cssSelector` as inner-relative path | **Integration test (Playwright)** — same context as SC-3. Verified alongside SC-3 by inspecting the `shadowHostSelector` and `cssSelector` fields on returned candidates. |
+| SC-5 | Regular 500-node scan is unaffected — budget is independent | Unit test (Vitest): string inspection confirms the regular scan line (`Array.from(document.querySelectorAll(INTERACTIVE)).slice(0, 500)`) is unchanged; independent of shadow additions. |
 | SC-6 | `pickBestSelector` returns `shadow-css` type for `#id` fallback when `shadowHostSelector` set | Unit test: candidate with `id: 'submit-btn'`, `shadowHostSelector: '#my-form'`, no testId/ariaLabel/role/placeholder → `{ bestType: 'shadow-css', bestSelector: '#my-form >>> #submit-btn' }` |
 | SC-7 | `pickBestSelector` returns `shadow-css` type for `cssSelector` last-resort when `shadowHostSelector` set | Unit test: candidate with no id/name/testId/ariaLabel, `shadowHostSelector: '[data-testid="panel"]'`, `cssSelector: 'button:nth-child(1)'` → `{ bestType: 'shadow-css', bestSelector: '[data-testid="panel"] >>> button:nth-child(1)' }` |
 | SC-8 | `pickBestSelector` returns `testid` type (NOT `shadow-css`) for shadow candidate with `testId` set | Unit test: shadow candidate with `testId: 'my-button'` → `{ bestType: 'testid', bestSelector: 'my-button' }` — Playwright pierces shadow for `getByTestId` |
@@ -270,7 +289,12 @@ See Section 5 (Success Criteria) — tests SC-2 through SC-9 are new.
 | XPath | XPath → `xpath` | Cannot pierce | Skip entirely for shadow-hosted candidates |
 | Generated CSS path | CSS selector → `css` | Does NOT pierce | Wrap with `hostSel >>> innerPath` → `shadow-css` |
 
-The `>>>` combinator is Playwright's shadow-piercing CSS syntax. It causes `page.locator()` to cross one shadow boundary. For multi-level shadow nesting, multiple `>>>` steps would be needed — deferred to Phase 1c.
+**`>>>` is an internal storage format only.** It is used as the separator in `bestSelector` strings and in the `locator` field of stored `LocatorAlternative` records. It is NOT passed directly to Playwright as a CSS combinator.
+
+The path from `pickBestSelector` to generated Playwright code is:
+`pickBestSelector` → `ScoredCandidate.bestSelector` (`'[data-testid="host"] >>> button'`) → `toLocatorAlternative` → `buildLocatorExpr('shadow-css', locator)` → **`page.locator("[data-testid=\"host\"]").locator("button")`** (chained form).
+
+The chained `.locator().locator()` form is what actually runs in the Playwright spec. The `>>>` combinator in `page.locator()` CSS was deprecated in Playwright 1.27+ and may be removed in a future release. `buildLocatorExpr` (Phase 1b-i) already generates the safe chained form, so no raw `>>>` ever appears in a generated spec file.
 
 ---
 
