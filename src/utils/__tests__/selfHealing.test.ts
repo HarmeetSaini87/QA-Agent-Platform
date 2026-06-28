@@ -25,6 +25,7 @@ import {
   T3_AUTO_THRESHOLD,
   MAX_SCORE,
   WEIGHTS,
+  DOM_SCANNER_IIFE,
   type DomCandidate,
 } from '../healingEngine';
 import {
@@ -785,5 +786,26 @@ describe('pickBestSelector — Phase 1b-ii shadow-hosted candidates', () => {
     const candidate = makeCandidate({ shadowHostSelector: '#host', cssSelector: '', tag: 'button' });
     const results = scoreCandidates(baseProfile, [candidate]);
     expect(results[0].bestSelector).toBe('#host >>> button');
+  });
+});
+
+describe('DOM_SCANNER_IIFE — Phase 1b-ii shadow piercing', () => {
+  it('SC-2: contains bestHostSel helper', () => {
+    expect(DOM_SCANNER_IIFE).toContain('bestHostSel');
+  });
+  it('SC-2: contains shadowCandidates array', () => {
+    expect(DOM_SCANNER_IIFE).toContain('shadowCandidates');
+  });
+  it('SC-2: contains break outer label', () => {
+    expect(DOM_SCANNER_IIFE).toContain('break outer');
+  });
+  it('SC-2: contains shadowHostSelector field', () => {
+    expect(DOM_SCANNER_IIFE).toContain('shadowHostSelector');
+  });
+  it('SC-2: contains hasShadow early-exit guard', () => {
+    expect(DOM_SCANNER_IIFE).toContain('hasShadow');
+  });
+  it('SC-5: still contains the original 500-node regular scan line', () => {
+    expect(DOM_SCANNER_IIFE).toContain('querySelectorAll(INTERACTIVE)).slice(0, 500)');
   });
 });

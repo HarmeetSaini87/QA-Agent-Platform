@@ -308,11 +308,72 @@ function __qaDomScan() {
   const INTERACTIVE = 'button,a,input:not([type="hidden"]),select,textarea,[role],[data-testid],[aria-label]';
   const nodes = Array.from(document.querySelectorAll(INTERACTIVE)).slice(0, 500);
 
-  return nodes.map(el => {
-    const parent = el.parentElement;
-    const siblings = parent ? Array.from(parent.children) : [];
-    const parentCls = parent && typeof parent.className === 'string'
-      ? parent.className.split(/\\s+/).filter(c => c && c.length >= 2 && c.length <= 40)[0] || null
+  // ── Shadow DOM piercing (Phase 1b-ii — one level only) ──────────────────
+  function bestHostSel(host) {
+    var dt = host.getAttribute && host.getAttribute('data-testid');
+    if (dt) return '[data-testid="' + dt.replace(/\\\\/g, '\\\\\\\\').replace(/"/g, '\\\\"') + '"]';
+    if (host.id && !isDynId(host.id)) return '#' + host.id;
+    return null;
+  }
+
+  var allEls = document.querySelectorAll('*');
+  var hasShadow = false;
+  for (var i = 0; i < allEls.length; i++) {
+    if (allEls[i].shadowRoot) { hasShadow = true; break; }
+  }
+
+  var shadowCandidates = [];
+  if (hasShadow) {
+    var hosts = Array.from(allEls).filter(function(el) {
+      return !!el.shadowRoot;
+    }).slice(0, 50);
+
+    outer: for (var h = 0; h < hosts.length; h++) {
+      var host = hosts[h];
+      var hostSel = bestHostSel(host);
+      if (!hostSel) continue;
+      var inner = Array.from(host.shadowRoot.querySelectorAll(INTERACTIVE));
+      for (var k = 0; k < inner.length && k < 20; k++) {
+        if (shadowCandidates.length >= 200) break outer;
+        shadowCandidates.push({ el: inner[k], shadowHostSelector: hostSel });
+      }
+    }
+  }
+
+  var shadowMapped = shadowCandidates.map(function(item) {
+    var el = item.el;
+    var parent = el.parentElement;
+    var siblings = parent ? Array.from(parent.children) : [];
+    var parentCls = parent && typeof parent.className === 'string'
+      ? parent.className.split(/\\s+/).filter(function(c) { return c && c.length >= 2 && c.length <= 40; })[0] || null
+      : null;
+    return {
+      tag:                el.tagName.toLowerCase(),
+      id:                 (el.id && !isDynId(el.id)) ? el.id : null,
+      testId:             el.getAttribute('data-testid') || null,
+      ariaLabel:          el.getAttribute('aria-label') || null,
+      role:               el.getAttribute('role') || null,
+      text:               getText(el),
+      classes:            filterClasses(el),
+      placeholder:        el.getAttribute('placeholder') || null,
+      name:               el.getAttribute('name') || null,
+      parentTag:          parent ? parent.tagName.toLowerCase() : null,
+      parentId:           (parent && parent.id && !isDynId(parent.id)) ? parent.id : null,
+      parentClass:        parentCls,
+      domDepth:           getDepth(el),
+      siblingIndex:       siblings.indexOf(el),
+      cssSelector:        buildCss(el),
+      xpathSelector:      null,
+      shadowHostSelector: item.shadowHostSelector,
+      interactionClasses: clsOf(el),
+    };
+  });
+
+  return nodes.map(function(el) {
+    var parent = el.parentElement;
+    var siblings = parent ? Array.from(parent.children) : [];
+    var parentCls = parent && typeof parent.className === 'string'
+      ? parent.className.split(/\\s+/).filter(function(c) { return c && c.length >= 2 && c.length <= 40; })[0] || null
       : null;
     return {
       tag:          el.tagName.toLowerCase(),
@@ -332,6 +393,6 @@ function __qaDomScan() {
       cssSelector:  buildCss(el),
       interactionClasses: clsOf(el),
     };
-  });
+  }).concat(shadowMapped);
 }
 `.trim();
