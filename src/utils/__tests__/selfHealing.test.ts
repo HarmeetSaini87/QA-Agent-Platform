@@ -809,3 +809,17 @@ describe('DOM_SCANNER_IIFE — Phase 1b-ii shadow piercing', () => {
     expect(DOM_SCANNER_IIFE).toContain('querySelectorAll(INTERACTIVE)).slice(0, 500)');
   });
 });
+describe('Phase 1b-ii — compile safety', () => {
+  it('SC-1: DomCandidate interface has shadowHostSelector field (TypeScript compile verifies)', () => {
+    // TypeScript compile (npx tsc --noEmit) is the primary gate.
+    // This runtime test documents the field is accessible and correctly typed.
+    const candidate: DomCandidate = {
+      tag: 'button', id: null, testId: null, ariaLabel: null, role: null,
+      text: null, classes: [], placeholder: null, name: null,
+      parentTag: null, parentId: null, parentClass: null,
+      domDepth: 0, siblingIndex: 0, cssSelector: 'button',
+      shadowHostSelector: '[data-testid="host"]',
+    };
+    expect(candidate.shadowHostSelector).toBe('[data-testid="host"]');
+  });
+});

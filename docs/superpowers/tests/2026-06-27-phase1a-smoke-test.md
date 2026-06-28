@@ -65,3 +65,23 @@ Expected shape of each entry:
 - Portal-hosted elements (PrimeNG, Angular CDK, Material overlays): Phase 1b-i prefixes CSS candidates with the portal container selector (e.g. `.p-dropdown-panel`) to avoid false matches against trigger elements on the main page. SC-9 covers this.
 - Deferred rIC enrichment is **not active** in Phase 1a (wired up for Phase 2 when a server-side patch endpoint exists). All 10 strategies run synchronously at record time.
 - The `scheduleUniversalEnrichment` function exists in `content_script.js` but has no call site — reserved for Phase 2.
+
+---
+
+## Phase 1b-ii Integration Test Notes (Playwright context required)
+
+**SC-3 / SC-4** — Shadow candidate scanner verification. jsdom does not support `shadowRoot` attachment, so these criteria cannot be verified with Vitest alone. Verify via Playwright against a real shadow DOM page:
+
+1. Record a step targeting a web component (e.g., an Ionic `<ion-button>` or a custom element with an open shadow root).
+2. Generate a spec and run it with `--headed` (Windows Server requires headed mode) against a page that contains at least one shadow host.
+3. After a failed locator triggers a heal cycle, inspect the heal log (`/api/heal` response body) — the `candidates[]` array should contain entries with `shadowHostSelector` set to the host's `data-testid` or `#id`.
+4. Confirm the healed locator uses `page.locator("hostSel").locator("inner")` chained form (Playwright's recommended shadow-piercing API) — **not** the raw `>>>` CSS combinator — if the executor was updated to translate `shadow-css` type. If the executor is not yet updated, the `>>>` combinator form will be logged; that is acceptable for Phase 1b-ii since Playwright's `locator()` honours `>>>` in CSS mode.
+5. Re-run the spec — it should pass without manual locator edits.
+
+### Shadow DOM caps (Phase 1b-ii)
+
+| Limit | Value | Reason |
+|-------|-------|--------|
+| Shadow hosts scanned | 50 | Prevents scan timeout on component-heavy pages |
+| Inner nodes per host | 20 | Keeps total shadow candidates bounded |
+| Total shadow candidates | 200 (`break outer`) | Combined cap; regular scan cap remains 500 |
