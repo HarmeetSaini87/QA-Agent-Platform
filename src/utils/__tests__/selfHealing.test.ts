@@ -722,3 +722,68 @@ it('SH-1001: null profile fields with distant candidate scores 0', () => {
     expect(true).toBe(true);
   });
 });
+
+describe('pickBestSelector — Phase 1b-ii shadow-hosted candidates', () => {
+  const baseProfile = {
+    tag: 'button', keyword: 'CLICK', testId: null, ariaLabel: null,
+    role: null, text: null, classes: [], placeholder: null, name: null,
+    parentTag: null, parentId: null, parentClass: null, domDepth: 3, siblingIndex: 0,
+  };
+
+  function makeCandidate(overrides: Partial<DomCandidate>): DomCandidate {
+    return {
+      tag: 'button', id: null, testId: null, ariaLabel: null, role: null,
+      text: null, classes: [], placeholder: null, name: null,
+      parentTag: null, parentId: null, parentClass: null,
+      domDepth: 3, siblingIndex: 0,
+      cssSelector: 'button',
+      interactionClasses: ['clickable'],
+      ...overrides,
+    };
+  }
+
+  it('SC-8: testId on shadow candidate returns testid type (Playwright pierces shadow)', () => {
+    const candidate = makeCandidate({ testId: 'my-button', shadowHostSelector: '#my-host' });
+    const results = scoreCandidates(baseProfile, [candidate]);
+    expect(results[0].bestType).toBe('testid');
+    expect(results[0].bestSelector).toBe('my-button');
+  });
+
+  it('SC-6: #id fallback on shadow candidate returns shadow-css type', () => {
+    const candidate = makeCandidate({ id: 'submit-btn', shadowHostSelector: '#my-form', cssSelector: '#submit-btn' });
+    const results = scoreCandidates(baseProfile, [candidate]);
+    expect(results[0].bestType).toBe('shadow-css');
+    expect(results[0].bestSelector).toBe('#my-form >>> #submit-btn');
+  });
+
+  it('SC-7: cssSelector last-resort on shadow candidate returns shadow-css type', () => {
+    const candidate = makeCandidate({ shadowHostSelector: '[data-testid="panel"]', cssSelector: 'button:nth-child(1)' });
+    const results = scoreCandidates(baseProfile, [candidate]);
+    expect(results[0].bestType).toBe('shadow-css');
+    expect(results[0].bestSelector).toBe('[data-testid="panel"] >>> button:nth-child(1)');
+  });
+
+  it('SC-9: xpathSelector is skipped for shadow candidate, falls to shadow-css cssSelector', () => {
+    const candidate = makeCandidate({
+      shadowHostSelector: '#host',
+      cssSelector: 'button',
+      xpathSelector: '//button[1]',
+    });
+    const results = scoreCandidates(baseProfile, [candidate]);
+    expect(results[0].bestType).toBe('shadow-css');
+    expect(results[0].bestSelector).toBe('#host >>> button');
+  });
+
+  it('non-shadow candidate with id still returns css type', () => {
+    const candidate = makeCandidate({ id: 'submit-btn', cssSelector: '#submit-btn' });
+    const results = scoreCandidates(baseProfile, [candidate]);
+    expect(results[0].bestType).toBe('css');
+    expect(results[0].bestSelector).toBe('#submit-btn');
+  });
+
+  it('cssSelector guard: empty cssSelector on shadow candidate uses tag fallback', () => {
+    const candidate = makeCandidate({ shadowHostSelector: '#host', cssSelector: '', tag: 'button' });
+    const results = scoreCandidates(baseProfile, [candidate]);
+    expect(results[0].bestSelector).toBe('#host >>> button');
+  });
+});

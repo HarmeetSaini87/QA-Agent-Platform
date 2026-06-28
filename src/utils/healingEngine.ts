@@ -59,6 +59,9 @@ export interface DomCandidate {
   xpathSelector?: string; // semantic XPath if available
   // Phase 0: interaction classes for the heal-safety type gate (fillable/clickable/selectable/checkable)
   interactionClasses?: string[];
+  // Phase 1b-ii: shadow-hosted candidate. When set, cssSelector is the inner-relative path.
+  // Full locator: `${shadowHostSelector} >>> ${cssSelector}` with selectorType 'shadow-css'
+  shadowHostSelector?: string | null;
 }
 
 // ── Scoring result ────────────────────────────────────────────────────────────
@@ -168,18 +171,37 @@ export function scoreCandidate(
 
 // ── Selector picker — choose the most stable available selector ───────────────
 function pickBestSelector(c: DomCandidate): { bestSelector: string; bestType: string } {
+  const sh = c.shadowHostSelector ?? null;
+
+  // Playwright-native locators pierce shadow roots automatically — no CSS wrapping needed
   if (c.testId)    return { bestSelector: c.testId,    bestType: 'testid' };
   if (c.ariaLabel) {
     const role = c.role || c.tag || 'generic';
     return { bestSelector: `${role}:${c.ariaLabel}`, bestType: 'role' };
   }
   if (c.role && c.text) return { bestSelector: `${c.role}:${c.text}`, bestType: 'role' };
-  if (c.placeholder) return { bestSelector: c.placeholder, bestType: 'placeholder' };
-  if (c.ariaLabel)   return { bestSelector: `//*[@aria-label="${c.ariaLabel}"]`, bestType: 'xpath' };
-  if (c.id && c.id.length > 1) return { bestSelector: `#${c.id}`, bestType: 'css' };
-  if (c.name)        return { bestSelector: `${c.tag}[name="${c.name}"]`, bestType: 'name' };
-  if (c.xpathSelector) return { bestSelector: c.xpathSelector, bestType: 'xpath' };
-  return { bestSelector: c.cssSelector, bestType: 'css' };
+  if (c.placeholder)    return { bestSelector: c.placeholder, bestType: 'placeholder' };
+
+  // CSS / XPath locators do NOT pierce shadow DOM — wrap when shadow-hosted
+  if (c.id && c.id.length > 1) {
+    const inner = `#${c.id}`;
+    return sh
+      ? { bestSelector: `${sh} >>> ${inner}`, bestType: 'shadow-css' }
+      : { bestSelector: inner,                bestType: 'css' };
+  }
+  if (c.name) {
+    const inner = `${c.tag}[name="${c.name}"]`;
+    return sh
+      ? { bestSelector: `${sh} >>> ${inner}`, bestType: 'shadow-css' }
+      : { bestSelector: inner,                bestType: 'name' };
+  }
+  // XPath cannot pierce shadow DOM — skip when shadow-hosted, fall to cssSelector
+  if (c.xpathSelector && !sh) return { bestSelector: c.xpathSelector, bestType: 'xpath' };
+  // cssSelector last resort — guard against empty/null
+  const innerCss = c.cssSelector || c.tag || 'unknown';
+  return sh
+    ? { bestSelector: `${sh} >>> ${innerCss}`, bestType: 'shadow-css' }
+    : { bestSelector: innerCss,                bestType: 'css' };
 }
 
 // ── Score a batch and return ranked results ───────────────────────────────────
