@@ -120,6 +120,35 @@ export interface HealingStats {
   lastHealedBy:   'auto' | 'approved' | null;
 }
 
+// ── Phase 2: Widget Pattern Engine — framework detection payload ──────────────
+// Populated by detectFramework() in content_script.js at startRecording().
+// Travels with every RecorderEvent and stored on Locator for analytics.
+// All flags are performance hints only — rules work correctly when all false.
+export interface FrameworkHints {
+  angular:         boolean;
+  react:           boolean;
+  vue:             boolean;
+  primeng:         boolean;
+  materialAngular: boolean;
+  materialReact:   boolean;
+  antDesign:       boolean;
+  reactFlow:       boolean;
+  jquery:          boolean;
+  jqueryUi:        boolean;
+  knockout:        boolean;
+  extjs:           boolean;
+  salesforceLwc:   boolean;
+  salesforceAura:  boolean;
+  sapUi5:          boolean;
+  blazor:          boolean;
+  aspNetWebForms:  boolean;
+  telerik:         boolean;
+  syncfusion:      boolean;
+  nextJs:          boolean;
+  nuxtJs:          boolean;
+  unknown:         boolean;   // true when no other flag matched (truly unrecognised platform)
+}
+
 export interface PageModel {
   id:           string;
   projectId:    string;
@@ -183,32 +212,6 @@ export interface Locator {
   // ── Phase 2: Widget Pattern Engine ────────────────────────────────────────
   widgetRule?:     string | null;
   frameworkHints?: FrameworkHints | null;
-}
-
-// ── Phase 2: Widget Pattern Engine metadata ────────────────────────────────
-export interface FrameworkHints {
-  angular:         boolean;
-  react:           boolean;
-  vue:             boolean;
-  primeng:         boolean;
-  materialAngular: boolean;
-  materialReact:   boolean;
-  antDesign:       boolean;
-  reactFlow:       boolean;
-  jquery:          boolean;
-  jqueryUi:        boolean;
-  knockout:        boolean;
-  extjs:           boolean;
-  salesforceLwc:   boolean;
-  salesforceAura:  boolean;
-  sapUi5:          boolean;
-  blazor:          boolean;
-  aspNetWebForms:  boolean;
-  telerik:         boolean;
-  syncfusion:      boolean;
-  nextJs:          boolean;
-  nuxtJs:          boolean;
-  unknown:         boolean;
 }
 
 export interface CommonFunction {
