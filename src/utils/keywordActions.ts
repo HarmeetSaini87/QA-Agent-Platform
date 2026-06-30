@@ -33,11 +33,11 @@ export const KEYWORD_RECIPES: Record<string, KeywordRecipe> = {
   // A label containing quotes, brackets, or backslashes breaks '[aria-label="..."]' syntax.
   MULTISELECT: {
     toCode: (loc, value) =>
-      (value || '').split(',').map((v: string) =>
+      (value || '').split(',').filter((v: string) => v.trim() !== '').map((v: string) =>
         `await ${loc}.getByLabel(${JSON.stringify(v.trim())}).click();`
       ).join('\n'),
     execute: async (l, value) => {
-      for (const opt of (value || '').split(',')) {
+      for (const opt of (value || '').split(',').filter(v => v.trim() !== '')) {
         await l.getByLabel(opt.trim()).click();
       }
     },
