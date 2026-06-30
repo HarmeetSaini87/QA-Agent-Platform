@@ -62,3 +62,25 @@ describe('isCompatible', () => {
     expect(isCompatible('FILL', ['clickable'])).toBe(false); // KNOWN wrong type → still rejected (D1)
   });
 });
+
+describe('Phase 2 new keywords in KEYWORD_REQUIRED', () => {
+  it('TOGGLE requires checkable', () => {
+    expect(requiredClasses('TOGGLE')).toEqual(['checkable']);
+    expect(isCompatible('TOGGLE', ['checkable'])).toBe(true);
+    expect(isCompatible('TOGGLE', ['clickable'])).toBe(false);
+  });
+  it('RICH TEXT requires fillable', () => {
+    expect(requiredClasses('RICH TEXT')).toEqual(['fillable']);
+    expect(isCompatible('RICH TEXT', ['fillable'])).toBe(true);
+    expect(isCompatible('RICH TEXT', ['clickable'])).toBe(false);
+  });
+  it('MULTISELECT requires selectable', () => {
+    expect(requiredClasses('MULTISELECT')).toEqual(['selectable']);
+  });
+  it('STAR RATING requires clickable', () => {
+    expect(requiredClasses('STAR RATING')).toEqual(['clickable']);
+  });
+  it('SLIDER requires fillable', () => {
+    expect(requiredClasses('SLIDER')).toEqual(['fillable']);
+  });
+});

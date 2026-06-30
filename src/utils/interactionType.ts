@@ -22,6 +22,12 @@ const KEYWORD_REQUIRED: Record<string, InteractionClass[]> = {
   CHECK: ['checkable'],
   UNCHECK: ['checkable'],
   'DATE PICKER': ['fillable', 'clickable'],
+  // Phase 2 widget keywords
+  'TOGGLE':      ['checkable'],
+  'RICH TEXT':   ['fillable'],
+  'MULTISELECT': ['selectable'],
+  'STAR RATING': ['clickable'],
+  'SLIDER':      ['fillable'],   // Phase 3 stub — registered now so the gate exists
 };
 
 export function requiredClasses(keyword: string): InteractionClass[] | null {

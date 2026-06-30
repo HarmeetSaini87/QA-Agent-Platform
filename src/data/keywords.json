@@ -99,6 +99,42 @@
           }
         },
         {
+          "key": "TOGGLE", "label": "Toggle Switch", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "helpLabel": "Toggles a switch or checkbox on or off",
+          "tooltip": {
+            "what": "Clicks a toggle switch or ARIA switch to change its state.",
+            "example": "Locator: [aria-label='Dark mode']",
+            "tip": "Use after recording to verify the toggle state changed."
+          }
+        },
+        {
+          "key": "RICH TEXT", "label": "Type Rich Text", "needsLocator": true, "needsValue": true, "valueHint": "Text to type in editor",
+          "helpLabel": "Types content into a rich text editor (Quill, TipTap, CKEditor, Froala)",
+          "tooltip": {
+            "what": "Clears and types into a rich text editor.",
+            "example": "Value: Hello world",
+            "tip": "Plain text only — HTML tags in the value are not interpreted."
+          }
+        },
+        {
+          "key": "MULTISELECT", "label": "Multi Select", "needsLocator": true, "needsValue": true, "valueHint": "Option A, Option B",
+          "helpLabel": "Selects one or more options from a multi-select widget",
+          "tooltip": {
+            "what": "Selects multiple options by label.",
+            "example": "Value: Option A, Option B",
+            "tip": "Separate option labels with commas."
+          }
+        },
+        {
+          "key": "STAR RATING", "label": "Set Star Rating", "needsLocator": true, "needsValue": true, "valueHint": "e.g. 3",
+          "helpLabel": "Sets a star rating value (e.g. 3 for 3 stars)",
+          "tooltip": {
+            "what": "Clicks the Nth star in a rating widget.",
+            "example": "Value: 3",
+            "tip": "Value must be a number matching the star position."
+          }
+        },
+        {
           "key": "COMBOBOX SELECT", "label": "Combobox Select", "needsLocator": true, "needsValue": true, "valueHint": "Option text to select (e.g. Male, Mr., Jain)",
           "helpLabel": "Opens a custom combobox/PrimeNG dropdown and selects an option by text",
           "tooltip": {
