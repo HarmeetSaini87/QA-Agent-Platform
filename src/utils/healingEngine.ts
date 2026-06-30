@@ -62,6 +62,8 @@ export interface DomCandidate {
   // Phase 1b-ii: shadow-hosted candidate. When set, cssSelector is the inner-relative path.
   // Full locator: `${shadowHostSelector} >>> ${cssSelector}` with selectorType 'shadow-css'
   shadowHostSelector?: string | null;
+  // Phase 2: widget pattern rule detected by the widget engine (e.g. 'TOGGLE', 'DATEPICKER')
+  widgetRule?: string | null;
 }
 
 // ── Scoring result ────────────────────────────────────────────────────────────
@@ -72,6 +74,7 @@ export interface ScoredCandidate {
   breakdown:    Record<string, number>;  // per-dimension scores for explainability
   bestSelector: string;
   bestType:     string;
+  wScore?:      number;   // Phase 2: widget pattern match bonus (tiebreaker only)
 }
 
 // ── String similarity helpers ─────────────────────────────────────────────────
@@ -224,9 +227,24 @@ export function scoreCandidates(
   const gated = keyword
     ? candidates.filter(c => isCompatible(keyword, c.interactionClasses))
     : candidates;
-  return gated
-    .map(c => scoreCandidate(profile, c))
-    .sort((a, b) => b.score - a.score);
+
+  let scored = gated.map(c => scoreCandidate(profile, c));
+
+  // Phase 2: If the profile has a widgetRule, give a soft wScore bonus to candidates
+  // that share the same rule. This is a tiebreaker ONLY — it does NOT modify effectiveScore
+  // or the 0-100 normalised band. All candidates are still returned (no hard filter).
+  if (profile.widgetRule) {
+    scored = scored.map(s => ({
+      ...s,
+      wScore: s.candidate.widgetRule === profile.widgetRule ? 1 : (s.wScore ?? 0),
+    }));
+  }
+
+  return scored.sort((a, b) => {
+    const scoreDiff = b.score - a.score;
+    if (scoreDiff !== 0) return scoreDiff;
+    return (b.wScore ?? 0) - (a.wScore ?? 0);
+  });
 }
 
 // ── Build a LocatorAlternative from a scored candidate (for Repo update) ──────

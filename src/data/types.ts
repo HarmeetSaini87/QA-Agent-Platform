@@ -93,6 +93,7 @@ export interface LocatorAlternative {
   selector:     string;
   selectorType: string;
   confidence:   number;   // 0–100
+  wScore?:      number;   // Phase 2: widget pattern match bonus (tiebreaker only, not in 0-100 band)
 }
 
 export interface HealingProfile {

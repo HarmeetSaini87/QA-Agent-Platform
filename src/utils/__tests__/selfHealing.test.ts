@@ -839,3 +839,46 @@ describe('Phase 2 — Widget Pattern Engine Types', () => {
     expect(typeof h.angular).toBe('boolean');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════
+//  SECTION 12: wScore Tiebreaker in scoreCandidates (Phase 2)
+// ═══════════════════════════════════════════════════════════════
+
+describe('wScore tiebreaker in scoreCandidates', () => {
+  // Minimal DomCandidate factory
+  function makeDomCandidate(overrides: Partial<DomCandidate>): DomCandidate {
+    return {
+      tag: 'button', id: null, testId: null, ariaLabel: 'save-patient',
+      role: 'button', text: 'Save Patient', classes: ['btn', 'btn-primary'],
+      placeholder: null, name: null,
+      parentTag: 'div', parentId: null, parentClass: 'form-actions',
+      domDepth: 5, siblingIndex: 2, cssSelector: 'div > button',
+      ...overrides,
+    };
+  }
+
+  it('candidate with matching widgetRule ranks first when scores are equal', () => {
+    const profileWithWidget = mkProfile({ widgetRule: 'TOGGLE' });
+    // Both candidates produce the same similarity score — only widgetRule differs
+    const candidateA = makeDomCandidate({ cssSelector: '#a', widgetRule: null });
+    const candidateB = makeDomCandidate({ cssSelector: '#b', widgetRule: 'TOGGLE' });
+    const result = scoreCandidates(profileWithWidget, [candidateA, candidateB]);
+    // candidateB has matching widgetRule → wScore=1 → ranked first on tie
+    expect(result[0].candidate.cssSelector).toBe('#b');
+  });
+
+  it('wScore does not inflate normalised 0-100 band', () => {
+    // candidateC: perfect similarity score (all signals match)
+    const profileWithWidget = mkProfile({ widgetRule: 'TOGGLE' });
+    const candidateC = makeDomCandidate({ cssSelector: '#c', widgetRule: null }); // high similarity, no widget match
+    const candidateD = makeDomCandidate({
+      cssSelector: '#d', widgetRule: 'TOGGLE',
+      // degrade similarity: different ariaLabel, role, text, classes
+      ariaLabel: null, role: null, text: null, classes: [], domDepth: 20,
+    });
+    const result = scoreCandidates(profileWithWidget, [candidateC, candidateD]);
+    // candidateC should still win because its similarity score is much higher
+    // wScore is only a tiebreaker, NOT added to the 0-100 band
+    expect(result[0].candidate.cssSelector).toBe('#c');
+  });
+});
