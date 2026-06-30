@@ -40,6 +40,9 @@ export interface RecorderEvent {
   canvasDrag?:      { fromX: number; fromY: number; toX: number; toY: number } | null; // CANVAS_DRAG
   rfAction?:        Record<string, unknown> | null; // RF_* semantic payload
   enrichRfDrop?:    boolean;                        // true = update last RF_DROP_NODE step, not create new
+  // ── Phase 2: Widget Pattern Engine ──────────────────────────────────────────
+  widgetRule?:     string | null;
+  frameworkHints?: import('../data/types').FrameworkHints | null;
 }
 
 // ── Keyword mapping ───────────────────────────────────────────────────────────
@@ -387,6 +390,8 @@ export function parseRecorderEvent(
           importanceScore: event.importanceScore ?? existing.importanceScore,
           pageKey:         event.pageKey ?? existing.pageKey ?? null,
           healingStats:    existing.healingStats ?? { healCount: 0, lastHealedAt: null, lastHealedFrom: null, lastHealedBy: null },
+          widgetRule:      event.widgetRule     ?? (existing as any).widgetRule     ?? null,
+          frameworkHints:  event.frameworkHints ?? (existing as any).frameworkHints ?? null,
           updatedAt:       new Date().toISOString(),
         });
       }
@@ -410,6 +415,18 @@ export function parseRecorderEvent(
       locator        = newLoc.selector;
       locatorType    = newLoc.selectorType;
       locatorCreated = created;
+      // Phase 2: persist widget metadata to locator repo
+      if (event.widgetRule != null || event.frameworkHints != null) {
+        const created2 = readAll<import('../data/types').Locator>(LOCATORS).find(l => l.id === newLoc.id);
+        if (created2) {
+          upsert(LOCATORS, {
+            ...created2,
+            widgetRule:     event.widgetRule     ?? null,
+            frameworkHints: event.frameworkHints ?? null,
+            updatedAt:      new Date().toISOString(),
+          } as any);
+        }
+      }
     }
   }
 
@@ -620,6 +637,25 @@ export function normalizeRecordedSteps(steps: ScriptStep[]): ScriptStep[] {
     }
     return true;
   });
+
+  // N17 — CLICK cluster before RICH TEXT on same locator → drop all CLICKs
+  // Why after N5/N5b: N5 only targets CLICK→FILL/SELECT; RICH TEXT is neither.
+  // Why before N9: N9 (dual-locator collapse) must see the already-cleaned array so it
+  //   doesn't treat a dropped-CLICK locator as a valid dual-emit pair.
+  const richTextLocators = new Set(
+    out.filter(s => kw(s) === 'RICH TEXT').map(s => locKey(s))
+  );
+  if (richTextLocators.size > 0) {
+    out = out.filter((step, i, arr) => {
+      if (kw(step) !== 'CLICK') return true;
+      const lk = locKey(step);
+      if (!richTextLocators.has(lk)) return true;
+      // Drop this CLICK only if a RICH TEXT on the same locator appears anywhere after position i
+      return !arr.slice(i + 1).some(s =>
+        kw(s) === 'RICH TEXT' && locKey(s) === lk
+      );
+    });
+  }
 
   // N6 — CLICK immediately after SELECT on same locator → drop the CLICK
   out = filterWithContext(out, (prev, cur) => {
