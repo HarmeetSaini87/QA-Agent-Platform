@@ -258,6 +258,8 @@ function createLocator(
   alternatives?:   LocatorAlternative[],
   importanceScore?: number,
   pageKey?:        string,
+  widgetRule?:     string | null,
+  frameworkHints?: FrameworkHints | null,
 ): { loc: Locator; created: boolean } {
   const name = buildLocatorName(smartName, selector, eventType, stepNum);
 
@@ -285,6 +287,9 @@ function createLocator(
     },
     pageKey:    pageKey ?? null,
     nameSource: 'auto',   // recorder-generated — user rename via UI flips this to 'user'
+    // Phase 2: Widget Pattern Engine metadata
+    widgetRule:     widgetRule     ?? undefined,
+    frameworkHints: frameworkHints ?? undefined,
   };
   upsert(LOCATORS, loc);
   return { loc, created: true };
@@ -409,24 +414,14 @@ export function parseRecorderEvent(
         event.alternatives,
         event.importanceScore,
         event.pageKey,
+        event.widgetRule,
+        event.frameworkHints,
       );
       locatorId      = newLoc.id;
       locatorName    = newLoc.name;
       locator        = newLoc.selector;
       locatorType    = newLoc.selectorType;
       locatorCreated = created;
-      // Phase 2: persist widget metadata to locator repo
-      if (event.widgetRule != null || event.frameworkHints != null) {
-        const created2 = readAll<Locator>(LOCATORS).find(l => l.id === newLoc.id);
-        if (created2) {
-          upsert(LOCATORS, {
-            ...created2,
-            widgetRule:     event.widgetRule     ?? null,
-            frameworkHints: event.frameworkHints ?? null,
-            updatedAt:      new Date().toISOString(),
-          });
-        }
-      }
     }
   }
 

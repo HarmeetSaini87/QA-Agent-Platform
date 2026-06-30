@@ -71,6 +71,17 @@ describe('N17 — CLICK cluster before RICH TEXT on same locator', () => {
     ];
     expect(normalizeRecordedSteps(steps)).toHaveLength(2);
   });
+
+  it('does NOT drop CLICK that appears AFTER RICH TEXT on same locator', () => {
+    const steps = [
+      makeStep({ keyword: 'RICH TEXT', locator: '#editor', value: 'Hello' }),
+      makeStep({ keyword: 'CLICK',     locator: '#editor' }),
+    ];
+    const result = normalizeRecordedSteps(steps);
+    expect(result).toHaveLength(2);
+    expect(result[0].keyword).toBe('RICH TEXT');
+    expect(result[1].keyword).toBe('CLICK');
+  });
 });
 
 // ── N2a regression after widget engine ───────────────────────────────────────
