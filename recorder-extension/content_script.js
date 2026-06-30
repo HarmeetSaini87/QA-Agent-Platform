@@ -48,6 +48,7 @@
   let _token          = null;
   let _platformOrigin = null;
   let _active         = false;
+  let frameworkHints  = null;  // Phase 2: populated at recording start (detectFramework)
   let _lastClick      = { sel: '', ts: 0, stateHash: '' };
   const CLICK_DEBOUNCE_MS = 800;   // raised from 300ms — covers accidental double-clicks
   const FILL_MERGE_MS     = 600;   // inactivity window before FILL is emitted
@@ -220,6 +221,7 @@
           console.info('[QA Recorder][G1-AUTO] storage: registered _selfFrameCtx id=', fe.id, 'src=', window.location.href);
         }
       } catch(e) { console.warn('[QA Recorder][G1-AUTO] storage frameElement error:', e.message); }
+      frameworkHints = detectFramework(document);
       attachListeners();
       console.info('[QA Recorder] Active on', window.location.hostname);
       showToast('QA Recorder active — recording');
@@ -260,6 +262,7 @@
         }
       } catch(e) { console.warn('[QA Recorder][G1-AUTO] RECORDER_INIT frameElement error:', e.message); }
 
+      frameworkHints = detectFramework(document);
       attachListeners();
       console.info('[QA Recorder] Active — recording started on', window.location.hostname);
       showToast('QA Recorder active — recording started');
@@ -316,6 +319,86 @@
       // No-op callback converts unhandled promise rejection → handled callback error
       }, () => { void chrome.runtime.lastError; });
     } catch { /* synchronous throw fallback */ }
+  }
+
+  // ── Phase 2: Widget Pattern Engine ────────────────────────────────────────────
+  // WIDGET_RULES: ordered array — first matching rule wins.
+  // Each rule: { name, match(el, hints) → boolean }
+  const WIDGET_RULES = [
+    // TOGGLE: switch/checkbox with ARIA role
+    {
+      name: 'TOGGLE',
+      match: (el, _hints) =>
+        el.getAttribute('role') === 'switch' ||
+        (el.tagName === 'INPUT' && (el.getAttribute('type') === 'checkbox' || el.getAttribute('type') === 'radio')),
+    },
+    // RICH TEXT: contenteditable editors (Quill, TipTap, CKEditor, Froala)
+    {
+      name: 'RICH TEXT',
+      match: (el, _hints) =>
+        el.getAttribute('contenteditable') === 'true' &&
+        (el.classList.contains('ql-editor') ||        // Quill
+         el.classList.contains('ProseMirror') ||       // TipTap
+         el.classList.contains('cke_editable') ||      // CKEditor 4
+         el.classList.contains('fr-element') ||        // Froala
+         el.getAttribute('data-lexical-editor') != null), // Lexical
+    },
+    // MULTISELECT: listbox with multi-select semantics
+    {
+      name: 'MULTISELECT',
+      match: (el, _hints) =>
+        el.getAttribute('role') === 'listbox' &&
+        el.getAttribute('aria-multiselectable') === 'true',
+    },
+    // STAR RATING: element whose aria-label contains "star" and a number
+    {
+      name: 'STAR RATING',
+      match: (el, _hints) => {
+        const label = (el.getAttribute('aria-label') || '').toLowerCase();
+        return /\d+\s+stars?/.test(label);
+      },
+    },
+  ];
+
+  // detectFramework: called once at recording start; detects JS framework from DOM/window globals
+  function detectFramework(doc) {
+    const body = doc.body;
+    const html = doc.documentElement;
+    const w = window;
+    const hints = {
+      angular:         !!(body && body.hasAttribute('ng-version')),
+      react:           !!(w.__REACT_DEVTOOLS_GLOBAL_HOOK__),
+      vue:             !!(w.__VUE__),
+      primeng:         !!doc.querySelector('p-button, p-table, p-calendar, p-dropdown'),
+      materialAngular: !!doc.querySelector('mat-button, mat-input, mat-select'),
+      materialReact:   !!(w.MaterialUI),
+      antDesign:       !!doc.querySelector('.ant-btn, .ant-input, .ant-select'),
+      reactFlow:       !!doc.querySelector('.react-flow'),
+      jquery:          !!(w.jQuery || w.$),
+      jqueryUi:        !!(w.jQuery && w.jQuery.ui),
+      knockout:        !!(w.ko && w.ko.bindingHandlers),
+      extjs:           !!(w.Ext && w.Ext.define),
+      salesforceLwc:   !!(html && html.hasAttribute('data-sfdc-binding')),
+      salesforceAura:  !!(w.$A),
+      sapUi5:          !!(w.sap && w.sap.ui),
+      blazor:          !!doc.querySelector('[_bl_]'),
+      aspNetWebForms:  !!doc.querySelector('#__VIEWSTATE, input[name="__VIEWSTATE"]'),
+      telerik:         !!(w.Telerik),
+      syncfusion:      !!(w.ej),
+      nextJs:          !!doc.getElementById('__NEXT_DATA__'),
+      nuxtJs:          !!doc.getElementById('__nuxt'),
+      unknown:         false,
+    };
+    hints.unknown = !Object.keys(hints).filter(function(k) { return k !== 'unknown'; }).some(function(k) { return hints[k]; });
+    return hints;
+  }
+
+  // resolveWidget: returns the first matching WIDGET_RULES rule name, or null
+  function resolveWidget(el, hints) {
+    for (var i = 0; i < WIDGET_RULES.length; i++) {
+      if (WIDGET_RULES[i].match(el, hints)) return WIDGET_RULES[i].name;
+    }
+    return null;
   }
 
   // ── Dynamic ID detection — never use generated IDs as locators ───────────────
@@ -1857,6 +1940,12 @@
     if (!isVisibleElement(el)) return;
     if (!isActionableClick(el)) return;
 
+    // CR-CAL: suppress clicks inside PrimeNG p-calendar datepicker popup
+    // (Prev/Next Month nav buttons, year dropdowns, date cells).
+    // The actual date value is captured by the FILL step on the calendar input — recording
+    // these internal calendar interactions produces noisy, fragile XPath steps (Steps 16-17 BM-11).
+    if (el.closest && el.closest('.p-datepicker, .p-datepicker-panel')) return;
+
     // ── PrimeNG COMBOBOX_SELECT: detect option-click inside a body-appended panel ──────────
     // When the user clicks li[role="option"] inside a PrimeNG dropdown panel, emit a single
     // COMBOBOX_SELECT step directly — locator is the trigger combobox, value is the option text.
@@ -1864,8 +1953,13 @@
     // and was unreliable when the trigger had no aria-label (unselected dropdown).
     {
       const inPanel = el.closest && el.closest('.p-dropdown-panel, .p-overlay-panel, .p-connected-overlay');
-      if (inPanel && (el.getAttribute('role') || '').toLowerCase() === 'option') {
-        const optionText = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ');
+      // FIX: resolveClickTarget may return a child span inside li[role="option"] (span has no role),
+      // so check el itself AND walk up to the nearest [role="option"] ancestor.
+      const optionEl = ((el.getAttribute('role') || '').toLowerCase() === 'option')
+        ? el
+        : (el.closest && el.closest('[role="option"]'));
+      if (inPanel && optionEl) {
+        const optionText = (optionEl.getAttribute('aria-label') || optionEl.textContent || '').trim().replace(/\s+/g, ' ');
         if (optionText) {
           // Find the open combobox trigger. Try multiple strategies because PrimeNG components
           // differ: some triggers have role="combobox", others role="button" with aria-haspopup.
@@ -1884,26 +1978,29 @@
           }
 
           if (openCb) {
-            const cbAl  = (openCb.getAttribute('aria-label') || '').trim();
-            const phEl  = openCb.querySelector && openCb.querySelector('.p-dropdown-label, .p-placeholder');
-            const cbPh  = cbAl || (phEl ? (phEl.textContent || '').trim().replace(/\s+/g, ' ') : '');
-            if (cbPh) {
-              const cbLoc  = cbAl ? `combobox:${cbAl}` : `combobox-ph:${cbPh}`;
-              const cbName = `Select "${optionText}" from ${cbPh} combobox`;
-              if (!shouldEmit('COMBOBOX_SELECT', cbLoc, optionText)) return;
-              recordEmit('COMBOBOX_SELECT', cbLoc, optionText);
-              postStep({
-                eventType:    'COMBOBOX_SELECT',
-                selector:     cbLoc,
-                selectorType: 'role',
-                value:        optionText,
-                smartName:    cbName,
-                tagName:      (openCb.tagName || 'div').toLowerCase(),
-                url:          location.href,
-                ...buildStepMeta(openCb, cbLoc),
-              }, _srcDoc);
-              return;
-            }
+            // FIX: use bestSelector(openCb) to get a stable CSS/formcontrolname selector
+            // instead of aria-label/placeholder text which is often absent or generic ("Select").
+            const cbSel     = bestSelector(openCb);
+            const cbAl      = (openCb.getAttribute('aria-label') || '').trim();
+            const phEl      = openCb.querySelector && openCb.querySelector('.p-dropdown-label, .p-placeholder');
+            const cbPh      = cbAl || (phEl ? (phEl.textContent || '').trim().replace(/\s+/g, ' ') : '');
+            const cbLoc     = (cbSel && cbSel.sel) ? cbSel.sel : (cbAl ? `combobox:${cbAl}` : (cbPh ? `combobox-ph:${cbPh}` : ''));
+            const cbSelType = (cbSel && cbSel.sel) ? cbSel.type : 'role';
+            if (!cbLoc) return; // can't identify the combobox — skip
+            const cbName = `Select "${optionText}" from ${cbPh || cbLoc} combobox`;
+            if (!shouldEmit('COMBOBOX_SELECT', cbLoc, optionText)) return;
+            recordEmit('COMBOBOX_SELECT', cbLoc, optionText);
+            postStep({
+              eventType:    'COMBOBOX_SELECT',
+              selector:     cbLoc,
+              selectorType: cbSelType,
+              value:        optionText,
+              smartName:    cbName,
+              tagName:      (openCb.tagName || 'div').toLowerCase(),
+              url:          location.href,
+              ...buildStepMeta(openCb, cbLoc),
+            }, _srcDoc);
+            return;
           }
         }
       }
@@ -1965,6 +2062,7 @@
     // CR2: cross-event dedup — suppress click if fill was just emitted on same element
     if (!shouldEmit('CLICK', loc.sel, '')) return;
     recordEmit('CLICK', loc.sel, '');
+    const _widgetRule = frameworkHints ? resolveWidget(el, frameworkHints) : null;
     postStep({
       eventType:    'CLICK',
       selector:     loc.sel,
@@ -1973,6 +2071,8 @@
       smartName:    smartName(el),
       tagName:      el.tagName.toLowerCase(),
       url:          location.href,
+      widgetRule:   _widgetRule,
+      frameworkHints: frameworkHints,
       ...buildStepMeta(el, loc.sel),
     }, _srcDoc);
 
