@@ -110,6 +110,7 @@ export interface HealingProfile {
   siblingIndex: number;
   capturedAt:   string;
   capturedFrom: 'recorder' | 'prescan' | 'manual';
+  widgetRule?:  string | null;
 }
 
 export interface HealingStats {
@@ -179,6 +180,35 @@ export interface Locator {
   platform?:    'web' | 'android' | 'ios';
   appPackage?:  string;
   screenName?:  string;
+  // ── Phase 2: Widget Pattern Engine ────────────────────────────────────────
+  widgetRule?:     string | null;
+  frameworkHints?: FrameworkHints | null;
+}
+
+// ── Phase 2: Widget Pattern Engine metadata ────────────────────────────────
+export interface FrameworkHints {
+  angular:         boolean;
+  react:           boolean;
+  vue:             boolean;
+  primeng:         boolean;
+  materialAngular: boolean;
+  materialReact:   boolean;
+  antDesign:       boolean;
+  reactFlow:       boolean;
+  jquery:          boolean;
+  jqueryUi:        boolean;
+  knockout:        boolean;
+  extjs:           boolean;
+  salesforceLwc:   boolean;
+  salesforceAura:  boolean;
+  sapUi5:          boolean;
+  blazor:          boolean;
+  aspNetWebForms:  boolean;
+  telerik:         boolean;
+  syncfusion:      boolean;
+  nextJs:          boolean;
+  nuxtJs:          boolean;
+  unknown:         boolean;
 }
 
 export interface CommonFunction {

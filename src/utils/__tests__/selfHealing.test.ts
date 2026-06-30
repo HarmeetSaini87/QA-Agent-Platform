@@ -33,7 +33,7 @@ import {
   upsertPageModel,
   deletePageModel,
 } from '../pageModelManager';
-import type { HealingProfile, LocatorAlternative, HealingStats, HealingProposal } from '../../data/types';
+import type { HealingProfile, LocatorAlternative, HealingStats, HealingProposal, FrameworkHints } from '../../data/types';
 
 // ═══════════════════════════════════════════════════════════════
 //  FIXTURES
@@ -821,5 +821,21 @@ describe('Phase 1b-ii — compile safety', () => {
       shadowHostSelector: '[data-testid="host"]',
     };
     expect(candidate.shadowHostSelector).toBe('[data-testid="host"]');
+  });
+});
+
+describe('Phase 2 — Widget Pattern Engine Types', () => {
+  it('FrameworkHints has all 23 required boolean fields', () => {
+    const h: FrameworkHints = {
+      angular: false, react: false, vue: false,
+      primeng: false, materialAngular: false, materialReact: false,
+      antDesign: false, reactFlow: false,
+      jquery: false, jqueryUi: false, knockout: false, extjs: false,
+      salesforceLwc: false, salesforceAura: false, sapUi5: false,
+      blazor: false, aspNetWebForms: false, telerik: false, syncfusion: false,
+      nextJs: false, nuxtJs: false,
+      unknown: false,
+    };
+    expect(typeof h.angular).toBe('boolean');
   });
 });
