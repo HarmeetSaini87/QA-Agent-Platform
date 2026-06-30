@@ -17,6 +17,7 @@ import { readAll, COMMON_DATA, LOCATORS } from '../data/store';
 import { logger } from './logger';
 import { DOM_SCANNER_IIFE } from './healingEngine';
 import { getSystemRunnerKey } from './systemRunnerKey';
+import { KEYWORD_RECIPES } from './keywordActions';
 
 // ── Stable per-test identifier: TID_<8-hex> ──────────────────────────────────
 // Deterministic: same suiteId + testName always yields the same testId.
@@ -1833,11 +1834,29 @@ ${indent}}`
       // Empty keyword — step has no action defined; emit nothing so test body stays valid
       return comment ? comment : '';
 
+    case 'TOGGLE':
+    case 'RICH TEXT':
+    case 'MULTISELECT':
+    case 'STAR RATING': {
+      const recipe = KEYWORD_RECIPES[kw];
+      const recipeCode = recipe ? recipe.toCode(locExpr || loc, step.value || '') : `// unknown keyword: ${kw}`;
+      return line(recipeCode);
+    }
+
     default:
       return comment
         ? `${comment}\n${indent}// ⚠ Unknown keyword: ${kw}`
         : `${indent}// ⚠ Unknown keyword: ${kw}`;
   }
+}
+
+// ── Thin testable helper: generate code for a single keyword step ─────────────
+// Accepts a pre-built locator expression string (not a raw selector).
+// Used by tests and callers that don't have full Project/Environment context.
+export function generateStep(step: { keyword: string; locator: string; value: string }): string {
+  const recipe = KEYWORD_RECIPES[step.keyword];
+  if (recipe) return recipe.toCode(step.locator, step.value);
+  return `// unknown keyword: ${step.keyword}`;
 }
 
 // ── Temp variable for pinned step value ──────────────────────────────────────
