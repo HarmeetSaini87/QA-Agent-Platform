@@ -10,7 +10,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { readAll, upsert, LOCATORS } from '../data/store';
-import type { Locator, ScriptStep, LocatorAlternative, HealingProfile } from '../data/types';
+import type { Locator, ScriptStep, LocatorAlternative, HealingProfile, FrameworkHints } from '../data/types';
 
 // ── Raw event shape posted by recorder.js ─────────────────────────────────────
 export interface RecorderEvent {
@@ -42,7 +42,7 @@ export interface RecorderEvent {
   enrichRfDrop?:    boolean;                        // true = update last RF_DROP_NODE step, not create new
   // ── Phase 2: Widget Pattern Engine ──────────────────────────────────────────
   widgetRule?:     string | null;
-  frameworkHints?: import('../data/types').FrameworkHints | null;
+  frameworkHints?: FrameworkHints | null;
 }
 
 // ── Keyword mapping ───────────────────────────────────────────────────────────
@@ -390,8 +390,8 @@ export function parseRecorderEvent(
           importanceScore: event.importanceScore ?? existing.importanceScore,
           pageKey:         event.pageKey ?? existing.pageKey ?? null,
           healingStats:    existing.healingStats ?? { healCount: 0, lastHealedAt: null, lastHealedFrom: null, lastHealedBy: null },
-          widgetRule:      event.widgetRule     ?? (existing as any).widgetRule     ?? null,
-          frameworkHints:  event.frameworkHints ?? (existing as any).frameworkHints ?? null,
+          widgetRule:      event.widgetRule     ?? existing.widgetRule     ?? null,
+          frameworkHints:  event.frameworkHints ?? existing.frameworkHints ?? null,
           updatedAt:       new Date().toISOString(),
         });
       }
@@ -417,14 +417,14 @@ export function parseRecorderEvent(
       locatorCreated = created;
       // Phase 2: persist widget metadata to locator repo
       if (event.widgetRule != null || event.frameworkHints != null) {
-        const created2 = readAll<import('../data/types').Locator>(LOCATORS).find(l => l.id === newLoc.id);
+        const created2 = readAll<Locator>(LOCATORS).find(l => l.id === newLoc.id);
         if (created2) {
           upsert(LOCATORS, {
             ...created2,
             widgetRule:     event.widgetRule     ?? null,
             frameworkHints: event.frameworkHints ?? null,
             updatedAt:      new Date().toISOString(),
-          } as any);
+          });
         }
       }
     }
