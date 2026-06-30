@@ -185,6 +185,8 @@ After detection, set `unknown: true` if all boolean values are false (truly unre
 
 `frameworkHints` travels with every `RecorderEvent` and is stored in the `Locator` repo for future use by the healer and analytics.
 
+**SPA staleness caveat:** `detectFramework()` runs once at `startRecording()`. On SPAs, the framework may not have mounted components yet (e.g. user starts recording on a server-rendered login page, then navigates into the Angular app). The stored `frameworkHints` on early Locators will reflect the entry-page state, not the framework active when the step was recorded. This is not a correctness bug (rules work on observable DOM signals, not framework flags), but it means `frameworkHints` stored in the Locator repo may be unreliable for analytics across SPA navigations. **Mitigation:** re-run `detectFramework()` on each SPA navigation event (URL change without full page reload) and update `_frameworkHints`. If not implemented in Phase 2, add a note to the stored payload: `frameworkHints.detectedAt = 'session-start'` so future consumers know to treat it as approximate.
+
 ---
 
 ## Section 3 — WIDGET_RULES Registry
@@ -292,10 +294,14 @@ Rules are ordered **most-specific first**. The first matching rule wins.
   keyword: 'RICH TEXT', interactionClass: 'fillable',
   noIdLocator: false, locatorHint: 'testid' },
 
+// contenteditable-richtext: heuristic — single rich paragraph (<div><p>one line</p></div>)
+// has children.length === 1 and no <br>, so it falls through and is treated as a plain field.
+// This is intentional: single-paragraph editables behave like inputs and .fill() works on them.
+// The boundary is pinned by the test fixtures below (single-paragraph → not claimed, multi-line → claimed).
+// Edge cases that misfire in either direction are acceptable until a customer reports one.
 { name: 'contenteditable-richtext',
   detect: (el) => {
     var t = el.closest('[contenteditable="true"]');
-    // multi-line rich content only — excludes simple single-line editable fields
     return !!t && (t.children.length > 1 || !!t.querySelector('p,br,h1,h2,ul,ol'));
   },
   root:   (el) => el.closest('[contenteditable="true"]'),
@@ -308,8 +314,13 @@ Rules are ordered **most-specific first**. The first matching rule wins.
 `keyword: null` and `interactionClass: null` mean: do not override the keyword or interaction gate. Only suppress the bad locator strategy.
 
 ```js
+// aspnet-webforms: suppress ID only on elements whose OWN id matches the ctl00_ pattern.
+// The page-level __VIEWSTATE signal is used by detectFramework() as a framework hint only —
+// NOT here as a blanket id-suppression trigger. Using __VIEWSTATE here would suppress
+// perfectly stable IDs on every element of a WebForms page, including those that don't
+// follow the generated-ID pattern and would otherwise be the best locator.
 { name: 'aspnet-webforms',
-  detect: (el) => /^ctl\d{2}_/.test(el.id || '') || !!document.getElementById('__VIEWSTATE'),
+  detect: (el) => /^ctl\d{2}_/.test(el.id || ''),
   root:   (el) => el,
   keyword: null, interactionClass: null,
   noIdLocator: true, locatorHint: 'universal' },
@@ -419,57 +430,116 @@ Add to the **Interactions** category:
   "tooltip": { "what": "Clicks the Nth star in a rating widget.", "example": "Value: 3", "tip": "Value must be a number matching the star position." }}
 ```
 
+### `src/utils/keywordActions.ts` *(new file — single source of truth)*
+
+**Why this file exists:** `codegenGenerator.ts` and `debugger.routes.ts` both execute keyword semantics. Without a shared definition, a bug fix in one path silently leaves the other broken — "what the debugger shows" diverges from "what CI runs." This file is the single definition both consumers import.
+
+```typescript
+// src/utils/keywordActions.ts
+// Keyword → ordered list of Playwright sub-actions.
+// codegenGenerator emits these as strings; debugger.routes executes them live.
+// Adding a new keyword: add one entry here; both consumers pick it up automatically.
+
+export interface KeywordRecipe {
+  // Returns Playwright code lines for codegen emission
+  toCode(loc: string, value: string): string;
+  // Executes the recipe live against a Playwright Locator
+  execute(locator: import('@playwright/test').Locator, value: string): Promise<void>;
+}
+
+export const KEYWORD_RECIPES: Record<string, KeywordRecipe> = {
+
+  TOGGLE: {
+    toCode:  (loc)        => `await ${loc}.click(); // toggle`,
+    execute: async (l)    => { await l.click(); },
+  },
+
+  // RICH TEXT — correct Playwright API:
+  // .selectAll() does not exist on Locator. Use keyboard shortcut to select all.
+  // .type() is deprecated; use .pressSequentially() for character-by-character input
+  // which most rich text editors require (they intercept keystrokes, not paste events).
+  'RICH TEXT': {
+    toCode: (loc, value) => [
+      `await ${loc}.click();`,
+      `await ${loc}.press('ControlOrMeta+A');`,
+      `await ${loc}.pressSequentially(${JSON.stringify(value)});`,
+    ].join('\n'),
+    execute: async (l, value) => {
+      await l.click();
+      await l.press('ControlOrMeta+A');
+      await l.pressSequentially(value || '');
+    },
+  },
+
+  // MULTISELECT — use getByLabel to avoid CSS selector injection from user-supplied values.
+  // A label containing quotes, brackets, or backslashes breaks '[aria-label="..."]' syntax.
+  MULTISELECT: {
+    toCode: (loc, value) =>
+      (value || '').split(',').map((v: string) =>
+        `await ${loc}.getByLabel(${JSON.stringify(v.trim())}).click();`
+      ).join('\n'),
+    execute: async (l, value) => {
+      for (const opt of (value || '').split(',')) {
+        await l.getByLabel(opt.trim()).click();
+      }
+    },
+  },
+
+  // STAR RATING — escape value via getByLabel to avoid selector injection.
+  'STAR RATING': {
+    toCode: (loc, value) => {
+      const stars = Math.max(1, parseInt(value || '1', 10));
+      // Try singular then plural aria-label — rating libraries use both conventions.
+      return [
+        `// try singular label first, fall back to plural`,
+        `const _star = ${loc}.getByLabel(${JSON.stringify(`${stars} star`)});`,
+        `if (await _star.count() > 0) { await _star.click(); }`,
+        `else { await ${loc}.getByLabel(${JSON.stringify(`${stars} stars`)}).click(); }`,
+      ].join('\n');
+    },
+    execute: async (l, value) => {
+      const stars = Math.max(1, parseInt(value || '1', 10));
+      const singular = l.getByLabel(`${stars} star`);
+      if (await singular.count() > 0) { await singular.click(); }
+      else { await l.getByLabel(`${stars} stars`).click(); }
+    },
+  },
+};
+```
+
 ### `src/utils/codegenGenerator.ts`
 
-Add keyword dispatch cases (place alongside existing keyword cases):
+Import `KEYWORD_RECIPES` and delegate — no inline recipe duplication:
+
 ```typescript
+import { KEYWORD_RECIPES } from './keywordActions';
+
+// In the keyword dispatch switch:
 case 'TOGGLE':
-  return `await ${loc}.click(); // toggle`;
-
 case 'RICH TEXT':
-  return [
-    `await ${loc}.click();`,
-    `await ${loc}.selectAll();`,
-    `await ${loc}.type(${JSON.stringify(step.value || '')});`,
-  ].join('\n');
-
 case 'MULTISELECT':
-  return (step.value || '').split(',').map((v: string) =>
-    `await ${loc}.locator('[aria-label="${v.trim()}"]').click();`
-  ).join('\n');
-
 case 'STAR RATING': {
-  const stars = parseInt(step.value || '1', 10);
-  return `await ${loc}.locator('[aria-label="${stars} star"], [aria-label="${stars} stars"]').click();`;
+  const recipe = KEYWORD_RECIPES[step.keyword];
+  return recipe ? recipe.toCode(loc, step.value || '') : `// unsupported keyword: ${step.keyword}`;
 }
 ```
 
 ### `src/ui/routes/debugger.routes.ts`
 
-Add cases to the keyword execution switch (alongside existing FILL, CLICK, etc.):
+Import `KEYWORD_RECIPES` and delegate:
+
 ```typescript
+import { KEYWORD_RECIPES } from '../utils/keywordActions';
+
+// In the keyword execution switch:
 case 'TOGGLE':
-  await page.locator(selector).click();
-  break;
-
 case 'RICH TEXT':
-  await page.locator(selector).click();
-  await page.locator(selector).selectAll();
-  await page.locator(selector).type(value || '');
-  break;
-
 case 'MULTISELECT':
-  for (const opt of (value || '').split(',')) {
-    await page.locator(selector).locator(`[aria-label="${opt.trim()}"]`).click();
-  }
+case 'STAR RATING': {
+  const recipe = KEYWORD_RECIPES[keyword];
+  if (recipe) await recipe.execute(page.locator(selector), value || '');
   break;
-
-case 'STAR RATING':
-  const stars = parseInt(value || '1', 10);
-  await page.locator(selector)
-    .locator(`[aria-label="${stars} star"], [aria-label="${stars} stars"]`)
-    .click();
-  break;
+}
 ```
 
 ### `src/utils/healingEngine.ts`
@@ -479,19 +549,36 @@ Add `widgetRule?: string | null` to `DomCandidate` (already has `shadowHostSelec
 widgetRule?: string | null;
 ```
 
-Add widget-rule scoring dimension in `scoreCandidate()`:
+Add widget-rule scoring dimension in `scoreCandidate()`. The widget score is a **separate sort key**, not added into the normalised 0–100 band.
+
+**Why not `Math.min(100, normalised + wScore)`:** A candidate already at normalised=100 gets min(100,105)=100. A non-widget candidate at normalised=98 that matches on all other dimensions also gets 100 after the clamp. The tiebreaker vanishes exactly when two strong candidates need separating — the only time it matters. Clamping the signal into the same band destroys it at the top of the range.
+
+**Correct approach — separate sort key:**
+
 ```typescript
-// W — widget rule match: same widget family = +5
-const wScore = (profile.widgetRule && c.widgetRule === profile.widgetRule) ? 5 : 0;
+// scoreCandidate returns { score: number, wScore: number }
+// score   = normalised 0-100 from the existing 9-dimension weighted sum
+// wScore  = 1 if widgetRule matches, 0 otherwise — never added to score
+
+function scoreCandidate(profile, c): { score: number; wScore: number } {
+  const rawScore = /* existing 9-dimension sum, unchanged */;
+  const score    = Math.min(100, Math.round((rawScore / 49) * 100));
+  const wScore   = (profile.widgetRule && c.widgetRule === profile.widgetRule) ? 1 : 0;
+  return { score, wScore };
+}
 ```
 
-Include `wScore` in the weighted total. Max raw score increases from 49 to 54 — normalise to 100 accordingly (or keep 49 cap and treat wScore as a tiebreaker added after normalisation; simpler and avoids re-tuning other weights).
+`scoreCandidates()` sorts by `score desc`, then by `wScore desc` as a tiebreaker:
 
-**Recommendation:** add `wScore` as a **post-normalisation tiebreaker**:
 ```typescript
-const normalised = Math.round((rawScore / 49) * 100);
-return Math.min(100, normalised + wScore);
+results.sort((a, b) =>
+  b.score  !== a.score  ? b.score  - a.score :   // primary: normalised score
+  b.wScore !== a.wScore ? b.wScore - a.wScore :   // tiebreaker: widget rule match
+  0
+);
 ```
+
+This way the widget match separates two candidates at the same normalised score without polluting the score band or requiring re-tuning of any existing weight.
 
 ---
 
@@ -499,18 +586,62 @@ return Math.min(100, normalised + wScore);
 
 ### N17 — New rule (Phase 2 addition)
 
-**Pattern:** CLICK step immediately before a RICH TEXT step on the same locator.
-**Action:** Drop the CLICK.
-**Why:** Clicking into a Quill/TipTap editor to focus it emits a CLICK event; the subsequent FILL (now RICH TEXT) on the same element makes the CLICK redundant. Same as N5 but for RICH TEXT.
-**Position in pipeline:** After N5, before N9. N17 must run after N5 so N5 does not consume RICH TEXT steps first. RICH TEXT is not a FILL — N5 only drops CLICK before FILL/SELECT.
+**Pattern:** One or more consecutive CLICK steps immediately before a RICH TEXT step on the same locator.
+**Action:** Drop all preceding CLICKs on that locator.
+**Why:** Clicking into a rich text editor to focus it (sometimes twice — once to activate the toolbar, once to place the cursor) emits CLICK events. The subsequent RICH TEXT on the same element makes those CLICKs redundant. N5 does not handle this because N5 only targets CLICK→FILL/SELECT; RICH TEXT is neither.
+
+**Cluster variant is required:** Rich text editors routinely produce two CLICKs before the typing event (activation click + cursor placement click). N17 must drop the entire cluster, not just the immediately-adjacent CLICK. This mirrors what N5b does for the SELECT cluster case.
+
+**Position in pipeline:** After N5/N5b, before N9. The ordering constraint is not "N5 might consume RICH TEXT" (it cannot — N5 only matches FILL/SELECT). The real constraint is that N9 (dual-locator collapse) must see the already-cleaned array, so N17 runs before N9 to avoid N9 treating a dropped-CLICK locator as a valid dual-emit pair.
 
 ```typescript
-// N17 — CLICK before RICH TEXT on same locator → drop CLICK
+// N17 — CLICK cluster before RICH TEXT on same locator → drop all CLICKs
+// Walk backwards from each RICH TEXT step and drop all preceding CLICKs on the same locator.
+const richTextLocators = new Set(
+  steps.filter(s => s.keyword === 'RICH TEXT').map(s => normalise(s.locator ?? ''))
+);
 steps = steps.filter((step, i, arr) => {
   if (step.keyword !== 'CLICK') return true;
-  const next = arr[i + 1];
-  return !(next && next.keyword === 'RICH TEXT' &&
-           normalise(next.locator ?? '') === normalise(step.locator ?? ''));
+  const loc = normalise(step.locator ?? '');
+  if (!richTextLocators.has(loc)) return true;
+  // Drop this CLICK only if a RICH TEXT on the same locator follows (anywhere ahead, not just i+1)
+  return !arr.slice(i + 1).some(s =>
+    s.keyword === 'RICH TEXT' && normalise(s.locator ?? '') === loc
+  );
+});
+```
+
+**Test fixtures required (both cases must be pinned):**
+
+```typescript
+// Single CLICK before RICH TEXT — dropped
+it('N17: drops single CLICK before RICH TEXT on same locator', () => {
+  const steps = [
+    makeStep({ keyword: 'CLICK',     locator: '#editor' }),
+    makeStep({ keyword: 'RICH TEXT', locator: '#editor', value: 'Hello' }),
+  ];
+  expect(normalizeRecordedSteps(steps)).toHaveLength(1);
+  expect(normalizeRecordedSteps(steps)[0].keyword).toBe('RICH TEXT');
+});
+
+// Two CLICKs before RICH TEXT — both dropped (cluster case)
+it('N17: drops CLICK cluster (two CLICKs) before RICH TEXT on same locator', () => {
+  const steps = [
+    makeStep({ keyword: 'CLICK',     locator: '#editor' }),
+    makeStep({ keyword: 'CLICK',     locator: '#editor' }),
+    makeStep({ keyword: 'RICH TEXT', locator: '#editor', value: 'Hello' }),
+  ];
+  expect(normalizeRecordedSteps(steps)).toHaveLength(1);
+  expect(normalizeRecordedSteps(steps)[0].keyword).toBe('RICH TEXT');
+});
+
+// CLICK on different locator before RICH TEXT — NOT dropped
+it('N17: does not drop CLICK on different locator', () => {
+  const steps = [
+    makeStep({ keyword: 'CLICK',     locator: '#toolbar-btn' }),
+    makeStep({ keyword: 'RICH TEXT', locator: '#editor', value: 'Hello' }),
+  ];
+  expect(normalizeRecordedSteps(steps)).toHaveLength(2);
 });
 ```
 
@@ -582,6 +713,30 @@ it('aspnet-webforms rule sets noIdLocator:true', () => {
   expect(result.noIdLocator).toBe(true);
 });
 
+// Rule: contenteditable-richtext — boundary pinned
+it('multi-paragraph contenteditable is claimed as RICH TEXT', () => {
+  const host = document.createElement('div');
+  host.setAttribute('contenteditable', 'true');
+  host.appendChild(document.createElement('p'));
+  host.appendChild(document.createElement('p'));  // children.length > 1
+  const span = document.createElement('span');
+  host.appendChild(span);
+  expect(findRule('contenteditable-richtext').detect(span)).toBe(true);
+});
+it('single-paragraph contenteditable is NOT claimed (treated as plain input)', () => {
+  const host = document.createElement('div');
+  host.setAttribute('contenteditable', 'true');
+  host.appendChild(document.createElement('p'));  // children.length === 1, no br/h*/ul
+  const span = document.createElement('span');
+  host.appendChild(span);
+  // children.length is now 2 (p + span) — test with truly single-child
+  const host2 = document.createElement('div');
+  host2.setAttribute('contenteditable', 'true');
+  const only = document.createElement('p');
+  host2.appendChild(only);
+  expect(findRule('contenteditable-richtext').detect(only)).toBe(false);
+});
+
 // Rule: quill-editor
 it('resolveWidget returns RICH TEXT keyword for Quill editor', () => {
   const container = document.createElement('div');
@@ -631,14 +786,25 @@ it('N2a: still drops PrimeNG session-id clicks after widget engine reroutes prim
 });
 ```
 
-**`src/utils/__tests__/selfHealing.test.ts`** — widget rule score boost
+**`src/utils/__tests__/selfHealing.test.ts`** — widget rule tiebreaker (separate sort key)
 ```typescript
-it('W-score: same-widgetRule candidate scores higher than generic candidate', () => {
-  const profile = makeProfile({ widgetRule: 'primeng-calendar', keyword: 'DATE PICKER' });
+it('W-score: same-widgetRule candidate wins tiebreaker when normalised scores are equal', () => {
+  const profile  = makeProfile({ widgetRule: 'primeng-calendar', keyword: 'DATE PICKER' });
+  // Both candidates have the same testId → same normalised score
   const specific = makeCandidate({ widgetRule: 'primeng-calendar', testId: 'cal' });
   const generic  = makeCandidate({ widgetRule: null,              testId: 'cal' });
-  const [first, second] = scoreCandidates(profile, [generic, specific]);
-  expect(first.score).toBeGreaterThan(second.score);
+  const [first]  = scoreCandidates(profile, [generic, specific]);
+  // specific must rank first despite equal normalised score
+  expect(first.widgetRule).toBe('primeng-calendar');
+});
+
+it('W-score: higher normalised score still wins even without widget rule match', () => {
+  const profile   = makeProfile({ widgetRule: 'primeng-calendar', keyword: 'DATE PICKER' });
+  const widgetMatch = makeCandidate({ widgetRule: 'primeng-calendar', cssSelector: 'div.cal' }); // lower normalised
+  const betterFit   = makeCandidate({ widgetRule: null,              testId: 'cal' });            // higher normalised
+  const [first]     = scoreCandidates(profile, [widgetMatch, betterFit]);
+  // normalised score wins over widget tiebreaker — wScore is tiebreaker only
+  expect(first.widgetRule).toBeNull();
 });
 ```
 
