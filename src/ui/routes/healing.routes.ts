@@ -56,22 +56,24 @@ export function registerHealingRoutes(app: express.Application): void {
     }
     logger.info(`[heal] T3 locator=${locatorId} score=${best.score} auto=${autoApply} selector=${best.bestSelector}`);
     res.json({ selector: best.bestSelector, selectorType: best.bestType, score: best.score, autoApplied: autoApply, proposalId, breakdown: best.breakdown });
-    // T4-LLM: fire async AFTER response — never blocks test run
-    setImmediate(() => {
-      runT4Heal({
-        locatorId,
-        projectId:       locEntry?.projectId ?? '',
-        profile,
-        candidates:      ranked.slice(0, 3),
-        keyword,
-        pageKey:         locEntry?.pageKey ?? null,
-        currentUrl:      pageUrl ?? '',
-        stepOrder,
-        locatorName:     locEntry?.name ?? locatorId,
-        oldSelector:     locEntry?.selector ?? '',
-        oldSelectorType: locEntry?.selectorType ?? 'css',
-      }).catch(() => {/* already logged inside runT4Heal */});
-    });
+    // T4-LLM: fire only when T3 could not auto-apply — never blocks test run
+    if (!autoApply) {
+      setImmediate(() => {
+        runT4Heal({
+          locatorId,
+          projectId:       locEntry?.projectId ?? '',
+          profile,
+          candidates:      ranked.slice(0, 3),
+          keyword,
+          pageKey:         locEntry?.pageKey ?? null,
+          currentUrl:      pageUrl ?? '',
+          stepOrder,
+          locatorName:     locEntry?.name ?? locatorId,
+          oldSelector:     locEntry?.selector ?? '',
+          oldSelectorType: locEntry?.selectorType ?? 'css',
+        }).catch(() => {/* already logged inside runT4Heal */});
+      });
+    }
   });
 
   // Healing Proposals
