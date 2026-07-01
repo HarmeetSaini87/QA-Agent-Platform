@@ -88,6 +88,16 @@ describe('buildT4Prompt', () => {
     expect(prompt).toContain('"reasoning"');
   });
 
+  it('does NOT include page warning when pageMatch is mismatch', () => {
+    const prompt = buildT4Prompt({
+      ...baseParams,
+      pageMatch:  'mismatch',
+      pageKey:    'https://other-domain.com/login',
+      currentUrl: 'https://app.example.com/login',
+    });
+    expect(prompt).not.toContain('WARNING');
+  });
+
   it('all HealingProfile fields surface somewhere in the prompt', () => {
     const prompt = buildT4Prompt(baseParams);
     expect(prompt).toContain(baseProfile.tag);

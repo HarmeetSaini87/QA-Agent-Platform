@@ -14,7 +14,7 @@ export function buildT4Prompt(params: T4PromptParams): string {
   const { profile, candidates, keyword, pageKey, currentUrl, pageMatch } = params;
 
   const fp = [
-    `- Tag:          ${profile.tag}`,
+    `- Tag:          ${profile.tag ?? '(unknown)'}`,
     `- Text:         ${profile.text ?? '(none)'}`,
     `- Aria-label:   ${profile.ariaLabel ?? '(none)'}`,
     `- Role:         ${profile.role ?? '(none)'}`,
