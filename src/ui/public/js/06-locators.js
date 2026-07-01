@@ -362,7 +362,7 @@ function getPageMatchWarning(p) {
 
 function getReasoningTooltip(p) {
   if (p.source !== 't4-llm' || !p.t4Meta || !p.t4Meta.reasoning) return '';
-  const reasoning = p.t4Meta.reasoning.replace(/"/g, '&quot;');
+  const reasoning = escHtml(p.t4Meta.reasoning);
   return ` <span class="badge badge-light" style="cursor:pointer" title="${reasoning}">&#128161; Why?</span>`;
 }
 
