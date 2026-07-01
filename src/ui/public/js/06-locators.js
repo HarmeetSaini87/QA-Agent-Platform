@@ -342,6 +342,47 @@ async function proposalLoad() {
   } catch { /* ignore */ }
 }
 
+function getSourceBadge(p) {
+  if (p.source === 't4-llm') {
+    const model = (p.t4Meta && p.t4Meta.model) ? p.t4Meta.model : 'AI';
+    const shortModel = model.replace('claude-haiku-', 'haiku-').replace('-20251001', '');
+    const ms = p.t4Meta && p.t4Meta.durationMs;
+    const timeChip = ms ? ` <span class="badge badge-secondary" style="font-size:0.7em">&#9889; ${(ms/1000).toFixed(1)}s</span>` : '';
+    return `<span class="badge badge-info">&#129302; AI &middot; ${shortModel}</span>${timeChip}`;
+  }
+  return `<span class="badge badge-secondary">&#128202; T3 Similarity</span>`;
+}
+
+function getPageMatchWarning(p) {
+  if (p.source === 't4-llm' && p.t4Meta && p.t4Meta.pageMatch === 'partial') {
+    return ` <span class="badge badge-warning" title="Element was recorded on a different page instance (same route, different params)">&#9888; Page path matched</span>`;
+  }
+  return '';
+}
+
+function getReasoningTooltip(p) {
+  if (p.source !== 't4-llm' || !p.t4Meta || !p.t4Meta.reasoning) return '';
+  const reasoning = p.t4Meta.reasoning.replace(/"/g, '&quot;');
+  return ` <span class="badge badge-light" style="cursor:pointer" title="${reasoning}">&#128161; Why?</span>`;
+}
+
+function getConfidenceDisplay(p) {
+  const t3Score = p.confidence != null ? p.confidence : 0;
+  if (p.source === 't4-llm' && p.t4Meta && p.t4Meta.llmConfidence != null) {
+    return `${t3Score}/100 (T3) &middot; ${Math.round(p.t4Meta.llmConfidence * 100)}% (AI)`;
+  }
+  return `${t3Score}/100`;
+}
+
+function getGateResultRow(p, colspan) {
+  if (p.source !== 't4-llm' || !p.t4Meta || !p.t4Meta.gateResult) return '';
+  const sv  = p.t4Meta.gateResult.syntaxValid               ? '&#10003;' : '&#10007;';
+  const itc = p.t4Meta.gateResult.interactionTypeCompatible ? '&#10003;' : '&#10007;';
+  return `<tr class="t4-gate-row" style="font-size:0.85em;color:#555;background:#f9f9f9">
+    <td colspan="${colspan}">&nbsp;&nbsp;&nbsp;${sv} Syntax valid &nbsp;&middot;&nbsp; ${itc} Interaction type compatible</td>
+  </tr>`;
+}
+
 function proposalRender() {
   const filterStatus = document.getElementById('loc-prop-filter')?.value ?? '';
   const tbody = document.getElementById('prop-tbody');
@@ -352,7 +393,7 @@ function proposalRender() {
     : _allProposals;
 
   if (!items.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--neutral-400);padding:20px">No proposals found</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--neutral-400);padding:20px">No proposals found</td></tr>`;
     return;
   }
 
@@ -383,13 +424,14 @@ function proposalRender() {
 
     return `<tr>
       <td><strong>${escHtml(p.locatorName || p.locatorId)}</strong>${usedTag}</td>
+      <td style="font-size:11px">${getSourceBadge(p)}${getPageMatchWarning(p)}${getReasoningTooltip(p)}</td>
       <td><code style="font-size:11px">${truncOld}</code></td>
       <td><code style="font-size:11px;color:${scoreColor}">${truncNew}</code></td>
-      <td style="text-align:center;font-weight:600;color:${scoreColor}">${p.confidence}</td>
+      <td style="text-align:center;font-weight:600;color:${scoreColor};font-size:11px">${getConfidenceDisplay(p)}</td>
       <td>${statusBadge}</td>
       <td style="font-size:11px">${healedAt}</td>
       <td>${actionBtns}</td>
-    </tr>`;
+    </tr>${getGateResultRow(p, 8)}`;
   }).join('');
 }
 
