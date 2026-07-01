@@ -4,27 +4,21 @@ import type { T4PromptParams } from '../t4HealPrompt';
 import type { HealingProfile } from '../../data/types';
 
 const baseProfile: HealingProfile = {
-  tag:         'input',
-  role:        'textbox',
-  ariaLabel:   'Username',
-  text:        '',
-  testId:      'username-field',
-  classes:     'form-control',
-  parentTag:   'div',
-  parentId:    'login-form',
-  placeholder: 'Enter username',
-  type:        'text',
-  href:        null,
-  src:         null,
-  name:        'username',
-  id:          'username',
-  value:       '',
-  disabled:    false,
-  readonly:    false,
-  required:    true,
-  checked:     null,
-  multiple:    null,
-  accept:      null,
+  tag:          'input',
+  text:         null,
+  ariaLabel:    'Username',
+  role:         'textbox',
+  classes:      ['form-control'],
+  placeholder:  'Enter username',
+  testId:       'username-field',
+  parentTag:    'div',
+  parentId:     'login-form',
+  parentClass:  'auth-wrapper',
+  domDepth:     4,
+  siblingIndex: 0,
+  capturedAt:   '2026-06-30T10:00:00.000Z',
+  capturedFrom: 'recorder',
+  widgetRule:   null,
 };
 
 const baseParams: T4PromptParams = {
@@ -94,12 +88,14 @@ describe('buildT4Prompt', () => {
     expect(prompt).toContain('"reasoning"');
   });
 
-  it('all 22 HealingProfile fields surface somewhere in the prompt', () => {
+  it('all HealingProfile fields surface somewhere in the prompt', () => {
     const prompt = buildT4Prompt(baseParams);
-    // Spot-check fields that should always appear
     expect(prompt).toContain(baseProfile.tag);
     expect(prompt).toContain(baseProfile.ariaLabel!);
     expect(prompt).toContain(baseProfile.testId!);
     expect(prompt).toContain(baseProfile.placeholder!);
+    expect(prompt).toContain(baseProfile.parentClass!);
+    expect(prompt).toContain(String(baseProfile.domDepth));
+    expect(prompt).toContain(baseProfile.capturedFrom);
   });
 });
