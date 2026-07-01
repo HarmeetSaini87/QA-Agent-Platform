@@ -49,7 +49,7 @@ export function registerAdminRoutes(app: express.Application): void {
   app.get('/api/admin/audit', requireAdmin, (req: Request, res: Response) => { const all = readAll<AuditEntry>(AUDIT); const page = parseInt((req.query.page as string) ?? '1') || 1; const size = parseInt((req.query.size as string) ?? '50') || 50; const start = (page - 1) * size; res.json({ total: all.length, page, size, entries: all.slice().reverse().slice(start, start + size) }); });
 
   // Settings
-  app.get('/api/admin/settings', requireAdmin, (_req, res) => { const rows = readAll<AppSettings & { id: string }>(SETTINGS); const s = rows[0] ?? { id: 'global', ...DEFAULT_SETTINGS }; const { nlApiKey, anthropicApiKey, ...safe } = s as any; const keyIsSet = !!((nlApiKey || anthropicApiKey || '').trim()); if (safe.notifications) { const smtpPass = safe.notifications.smtpPass; safe.notifications = { ...safe.notifications, smtpPass: undefined, hasSmtpPass: !!(smtpPass && smtpPass.trim()) }; } res.json({ ...safe, nlApiKeySet: keyIsSet }); });
+  app.get('/api/admin/settings', requireAdmin, (_req, res) => { const rows = readAll<AppSettings & { id: string }>(SETTINGS); const s = rows[0] ?? { id: 'global', ...DEFAULT_SETTINGS }; const { nlApiKey, anthropicApiKey, ...safe } = s as any; const keyIsSet = !!((nlApiKey || anthropicApiKey || '').trim()); if (safe.notifications) { const smtpPass = safe.notifications.smtpPass; safe.notifications = { ...safe.notifications, smtpPass: undefined, hasSmtpPass: !!(smtpPass && smtpPass.trim()) }; } if ((safe as any).t4LlmConfig?.apiKey) { (safe as any).t4LlmConfig = { ...(safe as any).t4LlmConfig, apiKey: undefined, t4ApiKeySet: true }; } res.json({ ...safe, nlApiKeySet: keyIsSet }); });
   app.put('/api/admin/settings', requireAdmin, (req: Request, res: Response) => {
     const current = readAll<AppSettings & { id: string }>(SETTINGS)[0] ?? { id: 'global', ...DEFAULT_SETTINGS };
     const notifications: NotificationSettings = { ...DEFAULT_NOTIFICATION_SETTINGS, ...(current.notifications ?? {}), ...(req.body.notifications ?? {}) };
@@ -58,6 +58,7 @@ export function registerAdminRoutes(app: express.Application): void {
     const nlApiKey = incomingKey || (current as any).nlApiKey || (current as any).anthropicApiKey || '';
     const { nlApiKey: _d1, anthropicApiKey: _d2, ...restBody } = req.body as any;
     const updated = { ...current, ...restBody, notifications, nlApiKey, id: 'global' };
+    if ((updated as any).t4LlmConfig && !(updated as any).t4LlmConfig.apiKey) { const storedT4ApiKey = (current as any)?.t4LlmConfig?.apiKey; if (storedT4ApiKey) { (updated as any).t4LlmConfig = { ...(updated as any).t4LlmConfig, apiKey: storedT4ApiKey }; } }
     writeAll(SETTINGS, [updated]); logAudit({ userId: req.session.userId!, username: req.session.username!, action: 'SETTINGS_UPDATED', resourceType: 'settings', resourceId: 'global', details: null, ip: req.ip ?? null }); res.json({ success: true });
   });
   app.post('/api/admin/settings/test-notification', requireAdmin, async (req: Request, res: Response) => {

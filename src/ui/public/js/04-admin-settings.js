@@ -37,7 +37,7 @@ async function settingsLoad() {
   if (t4EnabledEl)  t4EnabledEl.checked  = !!t4.enabled;
   if (t4ProviderEl) t4ProviderEl.value   = t4.provider  || 'anthropic';
   if (t4ModelEl)    t4ModelEl.value      = t4.model     || '';
-  if (t4ApiKeyEl)   t4ApiKeyEl.value     = t4.apiKey    || '';
+  if (t4ApiKeyEl) { t4ApiKeyEl.value = ''; t4ApiKeyEl.placeholder = t4.t4ApiKeySet ? '(API key saved — leave blank to keep)' : 'sk-...'; }
   if (t4BaseUrlEl)  t4BaseUrlEl.value    = t4.baseUrl   || '';
   if (t4TimeoutEl)  t4TimeoutEl.value    = t4.timeoutMs ? Math.round(t4.timeoutMs / 1000) : 10;
 
