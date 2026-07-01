@@ -26,6 +26,21 @@ async function settingsLoad() {
   const maxRowsEl = document.getElementById('set-data-file-max-rows');
   if (maxRowsEl) maxRowsEl.value = data.dataFileMaxRows ?? 500;
 
+  // T4 LLM Config
+  const t4 = (data.t4LlmConfig) || {};
+  const t4EnabledEl  = document.getElementById('t4Enabled');
+  const t4ProviderEl = document.getElementById('t4Provider');
+  const t4ModelEl    = document.getElementById('t4Model');
+  const t4ApiKeyEl   = document.getElementById('t4ApiKey');
+  const t4BaseUrlEl  = document.getElementById('t4BaseUrl');
+  const t4TimeoutEl  = document.getElementById('t4TimeoutSec');
+  if (t4EnabledEl)  t4EnabledEl.checked  = !!t4.enabled;
+  if (t4ProviderEl) t4ProviderEl.value   = t4.provider  || 'anthropic';
+  if (t4ModelEl)    t4ModelEl.value      = t4.model     || '';
+  if (t4ApiKeyEl)   t4ApiKeyEl.value     = t4.apiKey    || '';
+  if (t4BaseUrlEl)  t4BaseUrlEl.value    = t4.baseUrl   || '';
+  if (t4TimeoutEl)  t4TimeoutEl.value    = t4.timeoutMs ? Math.round(t4.timeoutMs / 1000) : 10;
+
   notifLoad(data.notifications ?? {});
   if (typeof jiraConfigLoad === 'function') jiraConfigLoad();
   if (typeof nlAliasLoad === 'function') nlAliasLoad();
@@ -88,6 +103,14 @@ async function settingsSave() {
     nlModel: customModel || selectModel || '',
     nlBaseUrl: document.getElementById('set-nl-baseurl')?.value.trim() || '',
     ...(keyVal ? { nlApiKey: keyVal } : {}),
+    t4LlmConfig: {
+      enabled:   !!(document.getElementById('t4Enabled') && document.getElementById('t4Enabled').checked),
+      provider:  (document.getElementById('t4Provider')  && document.getElementById('t4Provider').value)  || 'anthropic',
+      model:     (document.getElementById('t4Model')     && document.getElementById('t4Model').value.trim())     || undefined,
+      apiKey:    (document.getElementById('t4ApiKey')    && document.getElementById('t4ApiKey').value.trim())    || undefined,
+      baseUrl:   (document.getElementById('t4BaseUrl')   && document.getElementById('t4BaseUrl').value.trim())   || undefined,
+      timeoutMs: parseInt((document.getElementById('t4TimeoutSec') && document.getElementById('t4TimeoutSec').value) || '10', 10) * 1000 || 10000,
+    },
   };
   const res = await fetch('/api/admin/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json();
