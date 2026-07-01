@@ -179,6 +179,21 @@ export interface HealingProposal {
   reviewedAt?:     string;
   screenshotPath?: string;
   usedInRun?:      boolean;   // true = candidate was used to continue execution (non-blocking path)
+  // Phase 3: proposal source + T4-LLM audit metadata
+  source?:  't3' | 't4-llm';       // undefined → treated as 't3' for backwards compat
+  t4Meta?: {
+    model:                 string;   // e.g. 'claude-haiku-4-5-20251001'
+    provider:              string;   // e.g. 'anthropic'
+    reasoning:             string;   // LLM's plain-English explanation
+    llmConfidence:         number;   // 0–1 self-reported by LLM
+    durationMs:            number;   // LLM response time ms
+    candidatesConsidered:  number;   // 0–3 T3 candidates sent as context
+    pageMatch:             'match' | 'partial';  // 'mismatch' never reaches here
+    gateResult: {
+      syntaxValid:               boolean;
+      interactionTypeCompatible: boolean;
+    };
+  };
 }
 
 export interface Locator {
@@ -443,6 +458,14 @@ export interface AppSettings {
   nlBaseUrl?:            string;   // Ollama or compatible endpoint base URL
   // Legacy field — kept for backwards compat, migrated to nlApiKey on first save
   anthropicApiKey?:      string;
+  t4LlmConfig?: {
+    enabled:    boolean;
+    provider:   string;    // NlProviderType
+    apiKey?:    string;
+    model?:     string;    // default: 'claude-haiku-4-5-20251001' (anthropic) / 'gpt-4o-mini' (openai)
+    baseUrl?:   string;
+    timeoutMs?: number;    // default: 10000
+  };
 }
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
