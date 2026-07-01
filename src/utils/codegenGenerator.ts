@@ -2129,7 +2129,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`    const resp = await fetch(__PLATFORM_URL + '/api/heal', {`);
   lines.push(`      method: 'POST',`);
   lines.push(`      headers: { 'Content-Type': 'application/json' },`);
-  lines.push(`      body: JSON.stringify({ locatorId, profile, candidates, stepOrder, keyword, runId }),`);
+  lines.push(`      body: JSON.stringify({ locatorId, profile, candidates, stepOrder, keyword, runId, pageUrl: page.url() }),`);
   lines.push(`    }).catch(() => null);`);
   lines.push(`    if (!resp || !resp.ok) return null;`);
   lines.push(`    const result = await resp.json().catch(() => null);`);

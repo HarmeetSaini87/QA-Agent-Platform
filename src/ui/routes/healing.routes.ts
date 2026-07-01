@@ -13,13 +13,14 @@ import { backfillScriptsAndFunctions } from '../helpers/run-spawner';
 import { broadcast } from '../helpers/ws-broadcast';
 import { config } from '../../framework/config';
 import { runs } from '../helpers/state';
+import { runT4Heal } from '../../utils/t4HealEngine';
 import { attachDefectInfo } from '../helpers/run-spawner';
 
 export function registerHealingRoutes(app: express.Application): void {
   // T3 Similarity heal endpoint
   // OLD: app.post('/api/heal', requireAuth — requireAuth removed: spec process has no session; T3/T4 fetch() gets 401
   app.post('/api/heal', (req: Request, res: Response) => {
-    const { locatorId, profile, candidates, stepOrder, keyword, runId } = req.body as { locatorId: string; profile: any; candidates: DomCandidate[]; stepOrder: number; keyword: string; runId: string };
+    const { locatorId, profile, candidates, stepOrder, keyword, runId, pageUrl } = req.body as { locatorId: string; profile: any; candidates: DomCandidate[]; stepOrder: number; keyword: string; runId: string; pageUrl?: string };
     if (!locatorId || !profile || !candidates?.length) { res.status(400).json({ error: 'locatorId, profile and candidates are required' }); return; }
     // Phase 0: pass the step keyword so type-incompatible candidates (e.g. FILL->button) are gated out.
     const ranked = scoreCandidates(profile, candidates, keyword);
@@ -55,6 +56,22 @@ export function registerHealingRoutes(app: express.Application): void {
     }
     logger.info(`[heal] T3 locator=${locatorId} score=${best.score} auto=${autoApply} selector=${best.bestSelector}`);
     res.json({ selector: best.bestSelector, selectorType: best.bestType, score: best.score, autoApplied: autoApply, proposalId, breakdown: best.breakdown });
+    // T4-LLM: fire async AFTER response — never blocks test run
+    setImmediate(() => {
+      runT4Heal({
+        locatorId,
+        projectId:       locEntry?.projectId ?? '',
+        profile,
+        candidates:      ranked.slice(0, 3),
+        keyword,
+        pageKey:         locEntry?.pageKey ?? null,
+        currentUrl:      pageUrl ?? '',
+        stepOrder,
+        locatorName:     locEntry?.name ?? locatorId,
+        oldSelector:     locEntry?.selector ?? '',
+        oldSelectorType: locEntry?.selectorType ?? 'css',
+      }).catch(() => {/* already logged inside runT4Heal */});
+    });
   });
 
   // Healing Proposals
