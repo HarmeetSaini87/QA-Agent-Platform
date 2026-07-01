@@ -8,9 +8,7 @@ import { buildT4Prompt } from './t4HealPrompt';
 import type { T4PromptParams } from './t4HealPrompt';
 import type { HealingProfile, HealingProposal, AppSettings } from '../data/types';
 import type { ScoredCandidate } from './healingEngine';
-import { readAll } from './store';
-
-const SETTINGS = 'settings';
+import { readAll, SETTINGS } from './store';
 
 export interface T4HealParams {
   locatorId:       string;
@@ -85,7 +83,7 @@ export async function runT4Heal(params: T4HealParams): Promise<void> {
 
   // 1. Load settings — check if T4 is configured and enabled
   const settings = readAll<AppSettings>(SETTINGS)[0];
-  const cfg = (settings as any)?.t4LlmConfig;
+  const cfg = settings?.t4LlmConfig;
   if (!cfg || !cfg.enabled) return;
 
   // 2. Page mismatch guard
@@ -110,18 +108,16 @@ export async function runT4Heal(params: T4HealParams): Promise<void> {
     baseUrl:  cfg.baseUrl,
   };
   const timeoutMs = cfg.timeoutMs ?? 10_000;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
+  const timeoutP = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error('T4 LLM timeout')), timeoutMs)
+  );
   let raw: string;
   const t0 = Date.now();
   try {
-    raw = await nlRawPrompt(nlCfg, prompt);
+    raw = await Promise.race([nlRawPrompt(nlCfg, prompt), timeoutP]);
   } catch (err) {
     logger.warn(`[t4] LLM error locator=${locatorId}: ${(err as Error).message}`);
     return;
-  } finally {
-    clearTimeout(timer);
   }
   const durationMs = Date.now() - t0;
 

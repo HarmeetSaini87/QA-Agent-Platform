@@ -19,8 +19,9 @@ vi.mock('fs', async (importOriginal) => {
 });
 
 vi.mock('../store', () => ({
-  readAll: vi.fn().mockReturnValue([]),
-  upsert:  vi.fn(),
+  readAll:  vi.fn().mockReturnValue([]),
+  upsert:   vi.fn(),
+  SETTINGS: 'settings',
 }));
 
 import { nlRawPrompt } from '../nlProvider';
@@ -161,5 +162,22 @@ describe('runT4Heal', () => {
 
     const written = JSON.parse((fs.writeFileSync as any).mock.calls[0][1]);
     expect(written.t4Meta.pageMatch).toBe('partial');
+  });
+
+  it('sets candidatesConsidered to 3 when three T3 candidates passed', async () => {
+    const fs = await import('fs');
+    (store.readAll as any).mockReturnValue(enabledSettings);
+    (nlRawPrompt as any).mockResolvedValue(validLlmResponse);
+
+    const fakeCandidates = [
+      { candidate: { selector: '#a', selectorType: 'css', tag: 'button', widgetRule: null }, rawScore: 30, score: 62, breakdown: {} as any, bestSelector: '#a', bestType: 'css' },
+      { candidate: { selector: '#b', selectorType: 'css', tag: 'button', widgetRule: null }, rawScore: 28, score: 57, breakdown: {} as any, bestSelector: '#b', bestType: 'css' },
+      { candidate: { selector: '#c', selectorType: 'css', tag: 'button', widgetRule: null }, rawScore: 25, score: 51, breakdown: {} as any, bestSelector: '#c', bestType: 'css' },
+    ];
+
+    await runT4Heal({ ...baseParams, candidates: fakeCandidates });
+
+    const written = JSON.parse((fs.writeFileSync as any).mock.calls[0][1]);
+    expect(written.t4Meta.candidatesConsidered).toBe(3);
   });
 });
