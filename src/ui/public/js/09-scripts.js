@@ -1007,6 +1007,10 @@ function scriptAddStep(step = {}, insertBeforeRow = null, _skipReorder = false) 
     if (varSel && step.value) varSel.dataset.savedVar = step.value;
     _loadVarOptions(row);
   }
+  // If step has a locatorName linked to the repo, resolve live values (handles null locator or stale selector)
+  if (step.locatorName) {
+    _seResolveLocName(row, step.locatorName, step.locatorId);
+  }
 }
 
 // ── NL Keyword Suggestion ──────────────────────────────────────────────────────
