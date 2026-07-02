@@ -1057,8 +1057,8 @@ async function nlStepSuggest(input, row, statusEl) {
       const locInput = row.querySelector('.se-step-loc-name');
       if (locInput) {
         locInput.value = step.locatorName;
-        // Try to resolve from locator repo
-        _seResolveLocName(row, step.locatorName);
+        // Try to resolve from locator repo — pass locatorId to avoid duplicate-name collisions
+        _seResolveLocName(row, step.locatorName, step.locatorId);
       }
     }
 
@@ -1080,12 +1080,14 @@ async function nlStepSuggest(input, row, statusEl) {
 }
 
 // Resolve a locator name against the repo (same logic as locator picker)
-function _seResolveLocName(row, name) {
+function _seResolveLocName(row, name, locatorId) {
   if (!currentProjectId || !name) return;
   fetch(`/api/locators?projectId=${encodeURIComponent(currentProjectId)}`)
     .then(r => r.json())
     .then(locs => {
-      const match = locs.find(l => l.name?.toLowerCase() === name.toLowerCase());
+      // Prefer exact locatorId match to avoid duplicate-name collisions
+      const match = (locatorId && locs.find(l => l.id === locatorId)) ||
+                    locs.find(l => l.name?.toLowerCase() === name.toLowerCase());
       if (!match) return;
       const locNameEl = row.querySelector('.se-step-loc-name');
       const locTypeEl = row.querySelector('.se-step-loc-type');

@@ -348,6 +348,85 @@ function _auditRender(entries, total, size, page) {
 // NL provider metadata — loaded from server on settings open
 let _nlProviders = [];
 
+// T4 model lists per provider (curated; user can still type a custom value after selecting "Custom…")
+const T4_MODELS = {
+  anthropic: [
+    { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (fast, recommended)' },
+    { value: 'claude-sonnet-4-5',         label: 'Claude Sonnet 4.5' },
+    { value: 'claude-opus-4-8',           label: 'Claude Opus 4.8 (most capable)' },
+    { value: 'claude-sonnet-5',           label: 'Claude Sonnet 5' },
+  ],
+  openai: [
+    { value: 'gpt-4o-mini',  label: 'GPT-4o Mini (fast, recommended)' },
+    { value: 'gpt-4o',       label: 'GPT-4o' },
+    { value: 'gpt-4-turbo',  label: 'GPT-4 Turbo' },
+    { value: 'gpt-3.5-turbo',label: 'GPT-3.5 Turbo' },
+  ],
+  groq: [
+    { value: 'llama-3.1-8b-instant',   label: 'Llama 3.1 8B Instant (fast, recommended)' },
+    { value: 'llama-3.3-70b-versatile',label: 'Llama 3.3 70B Versatile' },
+    { value: 'mixtral-8x7b-32768',     label: 'Mixtral 8x7B' },
+    { value: 'gemma2-9b-it',           label: 'Gemma 2 9B' },
+  ],
+  gemini: [
+    { value: 'gemini-2.0-flash',       label: 'Gemini 2.0 Flash (fast, recommended)' },
+    { value: 'gemini-2.0-flash-lite',  label: 'Gemini 2.0 Flash Lite' },
+    { value: 'gemini-1.5-pro',         label: 'Gemini 1.5 Pro' },
+    { value: 'gemini-1.5-flash',       label: 'Gemini 1.5 Flash' },
+  ],
+  ollama: [
+    { value: 'llama3.2',    label: 'Llama 3.2 (recommended)' },
+    { value: 'llama3.1',    label: 'Llama 3.1' },
+    { value: 'mistral',     label: 'Mistral' },
+    { value: 'codellama',   label: 'CodeLlama' },
+    { value: 'phi3',        label: 'Phi-3' },
+  ],
+  compatible: [
+    { value: 'custom', label: 'Enter model name below' },
+  ],
+};
+
+function t4PopulateModels(provider, selectEl, retainValue) {
+  const models = T4_MODELS[provider] || [];
+  selectEl.innerHTML = models.map(m =>
+    `<option value="${m.value}"${m.value === retainValue ? ' selected' : ''}>${m.label}</option>`
+  ).join('');
+
+  if (retainValue && !models.find(m => m.value === retainValue)) {
+    // saved model isn't in the list (e.g. provider changed) — add it at top
+    const opt = new Option(retainValue + ' (saved)', retainValue, true, true);
+    selectEl.insertBefore(opt, selectEl.firstChild);
+  }
+}
+
+function t4ProviderChanged() {
+  const providerEl = document.getElementById('t4Provider');
+  const modelSel   = document.getElementById('t4Model');
+  const baseField  = document.getElementById('t4BaseUrlField');
+  if (!providerEl || !modelSel) return;
+
+  const provider   = providerEl.value || 'anthropic';
+  // on manual provider change we keep currently selected model if it exists in new list, else pick first
+  const current    = modelSel.value;
+  t4PopulateModels(provider, modelSel, current);
+
+  if (baseField) baseField.style.display = (provider === 'ollama' || provider === 'compatible') ? '' : 'none';
+}
+
+function t4SettingsLoad(provider, savedModel) {
+  const providerEl = document.getElementById('t4Provider');
+  const modelSel   = document.getElementById('t4Model');
+  const baseField  = document.getElementById('t4BaseUrlField');
+  if (!providerEl || !modelSel) return;
+
+  providerEl.value = provider || 'anthropic';
+  t4PopulateModels(providerEl.value, modelSel, savedModel || '');
+  if (baseField) {
+    const p = providerEl.value;
+    baseField.style.display = (p === 'ollama' || p === 'compatible') ? '' : 'none';
+  }
+}
+
 async function settingsLoad() {
   const res = await fetch('/api/admin/settings');
   const data = await res.json();
@@ -368,6 +447,18 @@ async function settingsLoad() {
 
   const maxRowsEl = document.getElementById('set-data-file-max-rows');
   if (maxRowsEl) maxRowsEl.value = data.dataFileMaxRows ?? 500;
+
+  // T4 LLM Config
+  const t4 = (data.t4LlmConfig) || {};
+  const t4EnabledEl  = document.getElementById('t4Enabled');
+  const t4ApiKeyEl   = document.getElementById('t4ApiKey');
+  const t4BaseUrlEl  = document.getElementById('t4BaseUrl');
+  const t4TimeoutEl  = document.getElementById('t4TimeoutSec');
+  if (t4EnabledEl)  t4EnabledEl.checked  = !!t4.enabled;
+  t4SettingsLoad(t4.provider, t4.model);   // sets provider, populates model dropdown, hides/shows Base URL
+  if (t4ApiKeyEl) { t4ApiKeyEl.value = ''; t4ApiKeyEl.placeholder = t4.t4ApiKeySet ? '(API key saved — leave blank to keep)' : 'sk-...'; }
+  if (t4BaseUrlEl)  t4BaseUrlEl.value    = t4.baseUrl   || '';
+  if (t4TimeoutEl)  t4TimeoutEl.value    = t4.timeoutMs ? Math.round(t4.timeoutMs / 1000) : 10;
 
   notifLoad(data.notifications ?? {});
   if (typeof jiraConfigLoad === 'function') jiraConfigLoad();
@@ -431,6 +522,14 @@ async function settingsSave() {
     nlModel: customModel || selectModel || '',
     nlBaseUrl: document.getElementById('set-nl-baseurl')?.value.trim() || '',
     ...(keyVal ? { nlApiKey: keyVal } : {}),
+    t4LlmConfig: {
+      enabled:   !!(document.getElementById('t4Enabled') && document.getElementById('t4Enabled').checked),
+      provider:  (document.getElementById('t4Provider')  && document.getElementById('t4Provider').value)  || 'anthropic',
+      model:     (document.getElementById('t4Model')     && document.getElementById('t4Model').value.trim())     || undefined,
+      apiKey:    (document.getElementById('t4ApiKey')    && document.getElementById('t4ApiKey').value.trim())    || undefined,
+      baseUrl:   (document.getElementById('t4BaseUrl')   && document.getElementById('t4BaseUrl').value.trim())   || undefined,
+      timeoutMs: parseInt((document.getElementById('t4TimeoutSec') && document.getElementById('t4TimeoutSec').value) || '10', 10) * 1000 || 10000,
+    },
   };
   const res = await fetch('/api/admin/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json();
@@ -1743,6 +1842,47 @@ async function proposalLoad() {
   } catch { /* ignore */ }
 }
 
+function getSourceBadge(p) {
+  if (p.source === 't4-llm') {
+    const model = (p.t4Meta && p.t4Meta.model) ? p.t4Meta.model : 'AI';
+    const shortModel = model.replace('claude-haiku-', 'haiku-').replace('-20251001', '');
+    const ms = p.t4Meta && p.t4Meta.durationMs;
+    const timeChip = ms ? ` <span class="badge badge-secondary" style="font-size:0.7em">&#9889; ${(ms/1000).toFixed(1)}s</span>` : '';
+    return `<span class="badge badge-info">&#129302; AI &middot; ${shortModel}</span>${timeChip}`;
+  }
+  return `<span class="badge badge-secondary">&#128202; T3 Similarity</span>`;
+}
+
+function getPageMatchWarning(p) {
+  if (p.source === 't4-llm' && p.t4Meta && p.t4Meta.pageMatch === 'partial') {
+    return ` <span class="badge badge-warning" title="Element was recorded on a different page instance (same route, different params)">&#9888; Page path matched</span>`;
+  }
+  return '';
+}
+
+function getReasoningTooltip(p) {
+  if (p.source !== 't4-llm' || !p.t4Meta || !p.t4Meta.reasoning) return '';
+  const reasoning = escHtml(p.t4Meta.reasoning);
+  return ` <span class="badge badge-light" style="cursor:pointer" title="${reasoning}">&#128161; Why?</span>`;
+}
+
+function getConfidenceDisplay(p) {
+  const t3Score = p.confidence != null ? p.confidence : 0;
+  if (p.source === 't4-llm' && p.t4Meta && p.t4Meta.llmConfidence != null) {
+    return `${t3Score}/100 (T3) &middot; ${Math.round(p.t4Meta.llmConfidence * 100)}% (AI)`;
+  }
+  return `${t3Score}/100`;
+}
+
+function getGateResultRow(p, colspan) {
+  if (p.source !== 't4-llm' || !p.t4Meta || !p.t4Meta.gateResult) return '';
+  const sv  = p.t4Meta.gateResult.syntaxValid               ? '&#10003;' : '&#10007;';
+  const itc = p.t4Meta.gateResult.interactionTypeCompatible ? '&#10003;' : '&#10007;';
+  return `<tr class="t4-gate-row" style="font-size:0.85em;color:#555;background:#f9f9f9">
+    <td colspan="${colspan}">&nbsp;&nbsp;&nbsp;${sv} Syntax valid &nbsp;&middot;&nbsp; ${itc} Interaction type compatible</td>
+  </tr>`;
+}
+
 function proposalRender() {
   const filterStatus = document.getElementById('loc-prop-filter')?.value ?? '';
   const tbody = document.getElementById('prop-tbody');
@@ -1753,7 +1893,7 @@ function proposalRender() {
     : _allProposals;
 
   if (!items.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--neutral-400);padding:20px">No proposals found</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--neutral-400);padding:20px">No proposals found</td></tr>`;
     return;
   }
 
@@ -1784,13 +1924,14 @@ function proposalRender() {
 
     return `<tr>
       <td><strong>${escHtml(p.locatorName || p.locatorId)}</strong>${usedTag}</td>
+      <td style="font-size:11px">${getSourceBadge(p)}${getPageMatchWarning(p)}${getReasoningTooltip(p)}</td>
       <td><code style="font-size:11px">${truncOld}</code></td>
       <td><code style="font-size:11px;color:${scoreColor}">${truncNew}</code></td>
-      <td style="text-align:center;font-weight:600;color:${scoreColor}">${p.confidence}</td>
+      <td style="text-align:center;font-weight:600;color:${scoreColor};font-size:11px">${getConfidenceDisplay(p)}</td>
       <td>${statusBadge}</td>
       <td style="font-size:11px">${healedAt}</td>
       <td>${actionBtns}</td>
-    </tr>`;
+    </tr>${getGateResultRow(p, 8)}`;
   }).join('');
 }
 
@@ -3678,8 +3819,8 @@ async function nlStepSuggest(input, row, statusEl) {
       const locInput = row.querySelector('.se-step-loc-name');
       if (locInput) {
         locInput.value = step.locatorName;
-        // Try to resolve from locator repo
-        _seResolveLocName(row, step.locatorName);
+        // Try to resolve from locator repo — pass locatorId to avoid duplicate-name collisions
+        _seResolveLocName(row, step.locatorName, step.locatorId);
       }
     }
 
@@ -3701,12 +3842,14 @@ async function nlStepSuggest(input, row, statusEl) {
 }
 
 // Resolve a locator name against the repo (same logic as locator picker)
-function _seResolveLocName(row, name) {
+function _seResolveLocName(row, name, locatorId) {
   if (!currentProjectId || !name) return;
   fetch(`/api/locators?projectId=${encodeURIComponent(currentProjectId)}`)
     .then(r => r.json())
     .then(locs => {
-      const match = locs.find(l => l.name?.toLowerCase() === name.toLowerCase());
+      // Prefer exact locatorId match to avoid duplicate-name collisions
+      const match = (locatorId && locs.find(l => l.id === locatorId)) ||
+                    locs.find(l => l.name?.toLowerCase() === name.toLowerCase());
       if (!match) return;
       const locNameEl = row.querySelector('.se-step-loc-name');
       const locTypeEl = row.querySelector('.se-step-loc-type');
