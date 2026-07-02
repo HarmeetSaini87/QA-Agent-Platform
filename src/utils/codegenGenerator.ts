@@ -2017,7 +2017,8 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`}`);
   lines.push(`async function __tryAlts(`);
   lines.push(`  page: any, stepOrder: number, keyword: string, locatorId: string,`);
-  lines.push(`  alts: Array<{ selector: string; selectorType: string; confidence: number }>`);
+  lines.push(`  alts: Array<{ selector: string; selectorType: string; confidence: number }>,`);
+  lines.push(`  runId: string`);
   lines.push(`): Promise<{ selector: string; selectorType: string; confidence: number } | null> {`);
   lines.push(`  if (!alts || alts.length === 0) return null;`);
   lines.push(`  const sorted = [...alts].sort((a, b) => b.confidence - a.confidence);`);
@@ -2028,6 +2029,12 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`      if (visible) {`);
   lines.push(`        const evt = { stepOrder, keyword, locatorId, healed: alt.selector, healedType: alt.selectorType, confidence: alt.confidence, tier: 'T2', at: new Date().toISOString() };`);
   lines.push(`        try { _fs.appendFileSync(__HEAL_LOG, JSON.stringify(evt) + '\\n'); } catch {}`);
+  lines.push(`        // T2 write-back: promote winning alternative to primary selector (trusted, no approval needed)`);
+  lines.push(`        fetch(__PLATFORM_URL + '/api/heal', {`);
+  lines.push(`          method: 'POST',`);
+  lines.push(`          headers: { 'Content-Type': 'application/json' },`);
+  lines.push(`          body: JSON.stringify({ source: 't2', locatorId, winner: alt, stepOrder, keyword, runId, pageUrl: page.url() })`);
+  lines.push(`        }).catch(() => {});`);
   lines.push(`        return alt;`);
   lines.push(`      }`);
   lines.push(`    } catch {}`);
@@ -2573,7 +2580,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
             const healProfile = getStepHealingProfile(step.locatorId);
             const profileJson = healProfile ? JSON.stringify(healProfile) : 'null';
             // T2: try stored alternatives first (fast, no server round-trip)
-            lines.push(`        const __healed_${step.order} = await __tryAlts(page, ${step.order}, '${kw}', '${locatorIdStr}', __alt_${step.order});`);
+            lines.push(`        const __healed_${step.order} = await __tryAlts(page, ${step.order}, '${kw}', '${locatorIdStr}', __alt_${step.order}, '${runId}');`);
             lines.push(`        if (__healed_${step.order}) {`);
             lines.push(`          try {`);
             lines.push(`            const __healLoc_${step.order} = await __buildLoc(page, __healed_${step.order}.selector, __healed_${step.order}.selectorType);`);

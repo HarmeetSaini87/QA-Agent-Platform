@@ -20,7 +20,30 @@ export function registerHealingRoutes(app: express.Application): void {
   // T3 Similarity heal endpoint
   // OLD: app.post('/api/heal', requireAuth — requireAuth removed: spec process has no session; T3/T4 fetch() gets 401
   app.post('/api/heal', (req: Request, res: Response) => {
-    const { locatorId, profile, candidates, stepOrder, keyword, runId, pageUrl } = req.body as { locatorId: string; profile: any; candidates: DomCandidate[]; stepOrder: number; keyword: string; runId: string; pageUrl?: string };
+    const { locatorId, source, winner, profile, candidates, stepOrder, keyword, runId, pageUrl } = req.body as { locatorId: string; source?: string; winner?: { selector: string; selectorType: string; confidence: number }; profile: any; candidates: DomCandidate[]; stepOrder: number; keyword: string; runId: string; pageUrl?: string };
+
+    // T2 write-back: alternatives are user-trusted — promote winning alt to primary, no proposal needed
+    if (source === 't2' && locatorId && winner?.selector) {
+      const locEntry = readAll<Locator>(LOCATORS).find(l => l.id === locatorId);
+      if (locEntry) {
+        const demoted = { selector: locEntry.selector, selectorType: locEntry.selectorType, confidence: 50 };
+        const existingAlts = (locEntry.alternatives ?? []).filter((a: any) => a.selector !== winner.selector && a.selector !== locEntry.selector);
+        upsert(LOCATORS, {
+          ...locEntry,
+          selector: winner.selector,
+          selectorType: winner.selectorType as Locator['selectorType'],
+          alternatives: [demoted, ...existingAlts].slice(0, 10),
+          healingStats: { healCount: (locEntry.healingStats?.healCount ?? 0) + 1, lastHealedAt: new Date().toISOString(), lastHealedFrom: locEntry.selector, lastHealedBy: 't2-auto' },
+          updatedAt: new Date().toISOString(),
+        });
+        backfillScriptsAndFunctions(locatorId, locEntry.name, winner.selector, winner.selectorType);
+        logger.info(`[heal] T2 write-back locator=${locatorId} promoted=${winner.selector} confidence=${winner.confidence}`);
+        logAudit({ userId: null, username: 'auto-t2', action: 'LOCATOR_HEALED_T2', resourceType: 'locator', resourceId: locatorId, details: `promoted="${winner.selector}" from="${locEntry.selector}"`, ip: null });
+      }
+      res.json({ ok: true, source: 't2' });
+      return;
+    }
+
     if (!locatorId || !profile || !candidates?.length) { res.status(400).json({ error: 'locatorId, profile and candidates are required' }); return; }
     // Phase 0: pass the step keyword so type-incompatible candidates (e.g. FILL->button) are gated out.
     const ranked = scoreCandidates(profile, candidates, keyword);
