@@ -7,6 +7,7 @@ import { requireAuth, requireAdmin, requireEditor, requireLicenseActive, sanitiz
 import { getLicensePayload } from '../../utils/licenseManager';
 import { logAudit } from '../../auth/audit';
 import { v4 as uuidv4 } from 'uuid';
+import { backfillScriptsAndFunctions } from '../helpers/run-spawner';
 
 // NOTE: This file contains the Projects, Locators, and Components route handlers.
 // The full implementations are in server.ts.routes-backup lines 3334-3542.
@@ -62,8 +63,13 @@ export function registerProjectsRoutes(app: express.Application): void {
   app.put('/api/locators/:id', requireEditor, requireLicenseActive, (req: Request, res: Response) => {
     const loc = findById<Locator>(LOCATORS, req.params.id); if (!loc) { res.status(404).json({ error: 'Not found' }); return; }
     const { name, selector, selectorType, pageModule, projectId, description, alternatives, draft, nlAliases } = req.body as any;
+    const oldSelector = loc.selector; const oldSelectorType = loc.selectorType;
     if (name) { loc.name = sanitizeInput(name); loc.nameSource = 'user'; loc.updatedBy = (req as any).session?.username ?? 'unknown'; } if (selector) loc.selector = sanitizeInput(selector); if (selectorType) loc.selectorType = selectorType; if (pageModule !== undefined) loc.pageModule = sanitizeInput(pageModule); if (projectId !== undefined) loc.projectId = projectId; if (description !== undefined) loc.description = sanitizeInput(description); if (Array.isArray(alternatives)) loc.alternatives = alternatives; if (draft === false) loc.draft = false; if (Array.isArray(nlAliases)) loc.nlAliases = nlAliases.map((a: any) => String(a).trim()).filter(Boolean);
-    loc.updatedAt = new Date().toISOString(); upsert(LOCATORS, loc); res.json({ success: true });
+    loc.updatedAt = new Date().toISOString(); upsert(LOCATORS, loc);
+    if (loc.selector !== oldSelector || loc.selectorType !== oldSelectorType) {
+      backfillScriptsAndFunctions(loc.id, loc.name, loc.selector, loc.selectorType);
+    }
+    res.json({ success: true });
   });
   function cleanupOrphanedLocatorReferences(locatorIds: string[]) {
     if (!locatorIds.length) return;
