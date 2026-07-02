@@ -374,10 +374,15 @@ export function backfillScriptsAndFunctions(
     for (const script of scripts) {
       let changed = false;
       for (const step of script.steps) {
-        if (step.locatorId === locatorId && (step.locator !== newSelector || step.locatorType !== newSelectorType)) {
-          step.locator = newSelector;
-          step.locatorType = newSelectorType;
-          changed = true;
+        const matchById = step.locatorId === locatorId;
+        const matchByName = !step.locatorId && (step as any).locatorName === locatorName;
+        if (matchById || matchByName) {
+          if (matchByName) (step as any).locatorId = locatorId;
+          if (step.locator !== newSelector || step.locatorType !== newSelectorType) {
+            step.locator = newSelector;
+            step.locatorType = newSelectorType;
+            changed = true;
+          }
         }
       }
       if (changed) scriptsDirty = true;
@@ -557,7 +562,9 @@ export function spawnRunWithSpec(record: RunRecord, specPath: string, headed?: b
   fs.mkdirSync(path.resolve(outputDir), { recursive: true });
   const jsonReportFile = 'pw-report.json';
   const jsonReportPath = path.join(path.resolve(outputDir), jsonReportFile);
-  const args = ['playwright', 'test', '--reporter=list,json', `--output=${relOutputDir}`];
+  // --workers=1: MUST stay sequential — parallel workers create artifact dirs out of order,
+  // causing video/trace mismatches in attachVideoAndTrace(). See CLAUDE.md § workers regression.
+  const args = ['playwright', 'test', '--workers=1', '--reporter=list,json', `--output=${relOutputDir}`];
   if (retries > 0) args.push(`--retries=${retries}`);
   const selectedBrowsers = (browsers && browsers.length) ? browsers : ['chromium'];
   // Single-browser runs have no benefit from parallel workers — tests share no cross-worker

@@ -1085,9 +1085,9 @@ function _seResolveLocName(row, name, locatorId) {
   fetch(`/api/locators?projectId=${encodeURIComponent(currentProjectId)}`)
     .then(r => r.json())
     .then(locs => {
-      // Prefer exact locatorId match to avoid duplicate-name collisions
+      // Prefer exact locatorId match; fall back to name — skip drafts in name search
       const match = (locatorId && locs.find(l => l.id === locatorId)) ||
-                    locs.find(l => l.name?.toLowerCase() === name.toLowerCase());
+                    locs.find(l => !l.draft && l.name?.toLowerCase() === name.toLowerCase());
       if (!match) return;
       const locNameEl = row.querySelector('.se-step-loc-name');
       const locTypeEl = row.querySelector('.se-step-loc-type');
