@@ -134,7 +134,7 @@ export function registerVisualRoutes(app: express.Application): void {
     if (!fs.existsSync(logFile)) { res.json([]); return; }
     const lines = fs.readFileSync(logFile, 'utf-8').trim().split('\n').filter(Boolean);
     let events: any[] = [];
-    for (const line of lines) { try { events.push(JSON.parse(line)); } catch { /* skip */ } }
+    for (const line of lines) { try { const e = JSON.parse(line); if (e.healed && !e.t3llm) events.push(e); } catch { /* skip */ } }
     if (projectId) events = events.filter(e => e.projectId === projectId);
     events.reverse(); res.json(events.slice(0, limitN));
   });
@@ -146,13 +146,29 @@ export function registerVisualRoutes(app: express.Application): void {
     const locators = readAll<Locator>(LOCATORS).filter(l => l.projectId === projectId);
     const logFile = path.resolve('data', 'healing-log.ndjson');
     const events: any[] = [];
-    if (fs.existsSync(logFile)) { const lines = fs.readFileSync(logFile, 'utf-8').trim().split('\n').filter(Boolean); for (const line of lines) { try { const e = JSON.parse(line); if (e.projectId === projectId) events.push(e); } catch { /* skip */ } } }
+    if (fs.existsSync(logFile)) { const lines = fs.readFileSync(logFile, 'utf-8').trim().split('\n').filter(Boolean); for (const line of lines) { try { const e = JSON.parse(line); if (e.projectId === projectId && e.healed && !e.t3llm) events.push(e); } catch { /* skip */ } } }
     const eventsByLocator: Record<string, any[]> = {};
     for (const e of events) { if (!e.locatorId) continue; (eventsByLocator[e.locatorId] = eventsByLocator[e.locatorId] || []).push(e); }
     const report = locators.filter(l => (l.healingStats?.healCount ?? 0) > 0 || eventsByLocator[l.id]).map(l => {
-      const stats = l.healingStats; const locEvents = (eventsByLocator[l.id] || []).sort((a: any, b: any) => new Date(b.healedAt || b.timestamp || 0).getTime() - new Date(a.healedAt || a.timestamp || 0).getTime());
+      const locEvents = (eventsByLocator[l.id] || []).sort((a: any, b: any) => new Date(b.at || b.healedAt || b.timestamp || 0).getTime() - new Date(a.at || a.healedAt || a.timestamp || 0).getTime());
       const latestEvent = locEvents[0];
-      return { id: l.id, name: l.name, selector: l.selector, healCount: stats?.healCount ?? locEvents.length, lastHealedAt: stats?.lastHealedAt ?? latestEvent?.healedAt ?? latestEvent?.timestamp ?? null, lastHealedFrom: stats?.lastHealedFrom ?? latestEvent?.oldSelector ?? null, lastHealedBy: stats?.lastHealedBy ?? latestEvent?.method ?? null, avgConfidence: locEvents.length ? Math.round(locEvents.reduce((s: number, e: any) => s + (e.confidence ?? e.score ?? 0), 0) / locEvents.length) : null, recentEvents: locEvents.slice(0, 5).map((e: any) => ({ healedAt: e.healedAt ?? e.timestamp, oldSelector: e.oldSelector ?? e.originalSel, newSelector: e.newSelector ?? e.healedSel, confidence: e.confidence ?? e.score, method: e.method ?? (e.auto ? 'auto' : 'approved') })) };
+      const stats = l.healingStats;
+      return {
+        id: l.id, name: l.name, selector: l.selector,
+        healCount: locEvents.length,
+        lastHealedAt: latestEvent?.at ?? latestEvent?.healedAt ?? stats?.lastHealedAt ?? null,
+        lastHealedFrom: latestEvent?.oldSelector ?? stats?.lastHealedFrom ?? null,
+        lastHealedBy: latestEvent?.tier ?? latestEvent?.method ?? stats?.lastHealedBy ?? null,
+        avgConfidence: locEvents.length ? Math.round(locEvents.reduce((s: number, e: any) => s + (e.confidence ?? e.score ?? 0), 0) / locEvents.length) : null,
+        recentEvents: locEvents.slice(0, 5).map((e: any) => ({
+          healedAt: e.at ?? e.healedAt ?? e.timestamp,
+          oldSelector: e.oldSelector ?? e.originalSel,
+          newSelector: e.healed ?? e.newSelector ?? e.healedSel,
+          confidence: e.confidence ?? e.score,
+          tier: e.tier ?? 'T2',
+          method: e.tier ?? e.method ?? (e.auto ? 'auto' : 'approved'),
+        })),
+      };
     }).sort((a, b) => b.healCount - a.healCount);
     res.json(report);
   });

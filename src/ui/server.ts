@@ -233,7 +233,7 @@ app.use('/api', (_req: Request, res: Response, next: NextFunction) => { res.setH
 // OLD: app.use('/api', requireAuth) — blanket auth on all /api routes
 // /api/heal exempted: Playwright spec process has no session cookie; T3/T4 would always 401
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-  if (req.path === '/heal' && req.method === 'POST') { next(); return; }
+  if (req.method === 'POST' && (req.path === '/heal' || req.path === '/heal-t3')) { next(); return; }
   requireAuth(req, res, next);
 });
 

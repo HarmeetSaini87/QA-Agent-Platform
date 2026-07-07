@@ -197,13 +197,14 @@ export function registerDebuggerRoutes(app: express.Application): void {
   });
 
   app.post('/api/debug/continue', requireAuth, (req: Request, res: Response) => {
-    const { sessionId, action, locator, locatorType, value, frameContext } = req.body as {
+    const { sessionId, action, locator, locatorType, value, frameContext, keyword } = req.body as {
       sessionId: string;
       action: 'continue' | 'skip' | 'stop' | 'retry';
       locator?: string;
       locatorType?: string;
       value?: string;
       frameContext?: string | null;
+      keyword?: string;
     };
     const session = debugSessions.get(sessionId);
 
@@ -244,6 +245,9 @@ export function registerDebuggerRoutes(app: express.Application): void {
         if (value !== undefined) gatePayload.value = value;
         // frameContext: null = top frame, string = iframe selector e.g. "#flowIframe"
         if (frameContext !== undefined) gatePayload.frameContext = frameContext;
+        // keyword: when user edits keyword in the debugger retry panel, pass it through
+        // so the generated spec's retry switch can use the updated keyword instead of the hardcoded one
+        if (keyword) gatePayload.keyword = keyword.toUpperCase().trim();
       }
       fs.writeFileSync(gateFile, JSON.stringify(gatePayload));
       logger.info(`[debug:continue] Wrote gate.json for ${sessionId} with action '${action}' → ${gateFile}`);

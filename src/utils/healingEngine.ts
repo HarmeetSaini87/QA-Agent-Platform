@@ -4,17 +4,19 @@
  * Weighted similarity scoring between a stored HealingProfile and
  * serialised DOM candidates captured via page.evaluate() in the spec.
  *
- * Scoring weights (total max = 49 → normalised to 0–100):
- *   testId     → 10   (strongest signal — intentionally stable)
- *   ariaLabel  →  9
- *   text       →  8
- *   role       →  7
- *   class      →  5   (at least one class token must match)
- *   id         →  4   (stable static IDs only)
- *   parentTag  →  3
- *   domDepth   →  2   (proximity — within ±2 levels)
- *   siblingIdx →  1   (proximity — within ±2 positions)
- * total max    = 49 → normalised to 0–100
+ * Scoring weights (total max = 62 → normalised to 0–100):
+ *   testId      → 10   (strongest signal — intentionally stable)
+ *   ariaLabel   →  9
+ *   text        →  8
+ *   role        →  7
+ *   placeholder →  7   (very stable for inputs — primary identifier for most form fields)
+ *   name        →  6   (form name attribute — highly stable HTML contract)
+ *   class       →  5   (at least one class token must match)
+ *   id          →  4   (stable static IDs only; compared profile.id vs candidate.id)
+ *   parentTag   →  3
+ *   domDepth    →  2   (proximity — within ±2 levels)
+ *   siblingIdx  →  1   (proximity — within ±2 positions)
+ * total max     = 62 → normalised to 0–100
  *
  * Auto-apply threshold: score ≥ 75  → T3 auto-heal
  * Human review:         score < 75  → T4 Proposal card
@@ -26,17 +28,19 @@ import { isCompatible } from './interactionType';
 
 export const T3_AUTO_THRESHOLD = 75;   // scores ≥ this → auto-apply
 export const WEIGHTS = {
-  testId:     10,
-  ariaLabel:   9,
-  text:        8,
-  role:        7,
-  class:       5,
-  id:          4,
-  parentTag:   3,
-  domDepth:    2,
-  siblingIdx:  1,
+  testId:      10,
+  ariaLabel:    9,
+  text:         8,
+  role:         7,
+  placeholder:  7,  // very stable for inputs — primary identifier for most form fields
+  name:         6,  // form name attribute — highly stable HTML contract
+  class:        5,
+  id:           4,
+  parentTag:    3,
+  domDepth:     2,
+  siblingIdx:   1,
 };
-export const MAX_SCORE = Object.values(WEIGHTS).reduce((a, b) => a + b, 0); // 49
+export const MAX_SCORE = Object.values(WEIGHTS).reduce((a, b) => a + b, 0); // 62
 
 // ── DOM candidate shape (serialised from page.evaluate in spec) ───────────────
 export interface DomCandidate {
@@ -135,31 +139,38 @@ export function scoreCandidate(
     bd.role = WEIGHTS.role; raw += WEIGHTS.role;
   } else { bd.role = 0; }
 
-  // 5. class — at least one token overlap
+  // 5. placeholder — strong stable signal for form inputs
+  if (profile.placeholder && strMatch(profile.placeholder, candidate.placeholder)) {
+    bd.placeholder = WEIGHTS.placeholder; raw += WEIGHTS.placeholder;
+  } else { bd.placeholder = 0; }
+
+  // 6. name — form field name attribute (highly stable HTML contract)
+  if (profile.name && strMatch(profile.name, candidate.name)) {
+    bd.name = WEIGHTS.name; raw += WEIGHTS.name;
+  } else { bd.name = 0; }
+
+  // 7. class — at least one token overlap
   if (profile.classes?.length && classOverlap(profile.classes, candidate.classes)) {
     bd.class = WEIGHTS.class; raw += WEIGHTS.class;
   } else { bd.class = 0; }
 
-  // 6. id
-  if (profile.testId == null && strMatch(candidate.id, candidate.id) && candidate.id) {
-    // Only award id points if no testId (to avoid double-counting stable identity)
-    // Award when profile has no testId but candidate has a stable-looking id
-    const hasStableId = candidate.id && !/^\d+$/.test(candidate.id) && candidate.id.length > 1;
-    if (hasStableId) { bd.id = WEIGHTS.id; raw += WEIGHTS.id; }
-    else { bd.id = 0; }
+  // 8. id — compare profile.id against candidate.id (was bugged: compared candidate to itself)
+  // Only award when profile recorded a stable id and candidate id matches it
+  if (profile.testId == null && profile.id && strMatch(profile.id, candidate.id) && candidate.id) {
+    bd.id = WEIGHTS.id; raw += WEIGHTS.id;
   } else { bd.id = 0; }
 
-  // 7. parentTag
+  // 9. parentTag
   if (profile.parentTag && strMatch(profile.parentTag, candidate.parentTag)) {
     bd.parentTag = WEIGHTS.parentTag; raw += WEIGHTS.parentTag;
   } else { bd.parentTag = 0; }
 
-  // 8. domDepth — within ±2 levels
+  // 10. domDepth — within ±2 levels
   if (Math.abs(profile.domDepth - candidate.domDepth) <= 2) {
     bd.domDepth = WEIGHTS.domDepth; raw += WEIGHTS.domDepth;
   } else { bd.domDepth = 0; }
 
-  // 9. siblingIndex — within ±2 positions
+  // 11. siblingIndex — within ±2 positions
   if (Math.abs(profile.siblingIndex - candidate.siblingIndex) <= 2) {
     bd.siblingIdx = WEIGHTS.siblingIdx; raw += WEIGHTS.siblingIdx;
   } else { bd.siblingIdx = 0; }
@@ -354,6 +365,28 @@ function __qaDomScan() {
       for (var k = 0; k < inner.length && k < 20; k++) {
         if (shadowCandidates.length >= 200) break outer;
         shadowCandidates.push({ el: inner[k], shadowHostSelector: hostSel });
+      }
+    }
+  }
+
+  // ── L2 nested shadow DOM piercing (depth 2 — host inside another shadow root) ──
+  if (hasShadow) {
+    outer2: for (var h2 = 0; h2 < hosts.length; h2++) {
+      var l1Host = hosts[h2];
+      var l1HostSel = bestHostSel(l1Host);
+      if (!l1HostSel) continue;
+      var l1Inner = Array.from(l1Host.shadowRoot.querySelectorAll('*'));
+      var l2Hosts = l1Inner.filter(function(el) { return !!el.shadowRoot; }).slice(0, 10);
+      for (var h3 = 0; h3 < l2Hosts.length; h3++) {
+        var l2Host = l2Hosts[h3];
+        var l2HostSel = bestHostSel(l2Host);
+        if (!l2HostSel) continue;
+        var combinedSel = l1HostSel + ' >>> ' + l2HostSel;
+        var l2Inner = Array.from(l2Host.shadowRoot.querySelectorAll(INTERACTIVE));
+        for (var k3 = 0; k3 < l2Inner.length && k3 < 10; k3++) {
+          if (shadowCandidates.length >= 300) break outer2;
+          shadowCandidates.push({ el: l2Inner[k3], shadowHostSelector: combinedSel });
+        }
       }
     }
   }

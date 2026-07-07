@@ -36,7 +36,9 @@ export function registerRunsRoutes(app: express.Application): void {
       projectId: r.projectId ?? null, projectName: r.projectName ?? null,
       suiteId: r.suiteId ?? null, suiteName: r.suiteName ?? null,
       environmentId: r.environmentId ?? null, environmentName: r.environmentName ?? null,
-      executedBy: r.executedBy ?? null, healCount: r.healEvents?.length ?? 0,
+      executedBy: r.executedBy ?? null,
+      healCount: (r.healEvents ?? []).filter((e: any) => e.healed && !e.t3llm).length,
+      healTiers: (() => { const tiers: Record<string, number> = {}; (r.healEvents ?? []).filter((e: any) => e.healed && !e.t3llm).forEach((e: any) => { const t = e.tier ?? 'T2'; tiers[t] = (tiers[t] ?? 0) + 1; }); return tiers; })(),
       browsers: r.browsers ?? ['chromium'], tests: r.tests ?? [],
     })));
   });

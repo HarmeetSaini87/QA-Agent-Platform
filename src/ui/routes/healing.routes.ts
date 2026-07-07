@@ -15,6 +15,19 @@ import { config } from '../../framework/config';
 import { runs } from '../helpers/state';
 import { runT4Heal } from '../../utils/t4HealEngine';
 import { attachDefectInfo } from '../helpers/run-spawner';
+import { getLLMConfig, createLLMClient } from '../../utils/llmClient';
+
+/** Deduplicate alternatives: remove any entry identical (selector+type) to the new primary,
+ *  then remove any duplicates within the list itself. */
+function dedupeAlts(alts: any[], primarySel: string, primaryType: string): any[] {
+  const seen = new Set([`${primaryType}::${primarySel}`]);
+  return alts.filter(a => {
+    const k = `${(a.selectorType ?? 'css')}::${a.selector}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
 
 export function registerHealingRoutes(app: express.Application): void {
   // T3 Similarity heal endpoint
@@ -25,14 +38,18 @@ export function registerHealingRoutes(app: express.Application): void {
     // T2 write-back: alternatives are user-trusted — promote winning alt to primary, no proposal needed
     if (source === 't2' && locatorId && winner?.selector) {
       const locEntry = readAll<Locator>(LOCATORS).find(l => l.id === locatorId);
-      if (locEntry) {
+      if (locEntry && winner.selector !== locEntry.selector) {
+        // Skip write-back when winner is already the primary — nothing to promote, avoids duplicate alt entries
         const demoted = { selector: locEntry.selector, selectorType: locEntry.selectorType, confidence: 50 };
-        const existingAlts = (locEntry.alternatives ?? []).filter((a: any) => a.selector !== winner.selector && a.selector !== locEntry.selector);
+        const existingAlts = (locEntry.alternatives ?? []).filter((a: any) =>
+          !(a.selector === winner.selector && (a.selectorType ?? 'css') === (winner.selectorType ?? 'css')) &&
+          !(a.selector === locEntry.selector && (a.selectorType ?? 'css') === locEntry.selectorType)
+        );
         upsert(LOCATORS, {
           ...locEntry,
           selector: winner.selector,
           selectorType: winner.selectorType as Locator['selectorType'],
-          alternatives: [demoted, ...existingAlts].slice(0, 10),
+          alternatives: dedupeAlts([demoted, ...existingAlts], winner.selector, winner.selectorType ?? 'css').slice(0, 10),
           healingStats: { healCount: (locEntry.healingStats?.healCount ?? 0) + 1, lastHealedAt: new Date().toISOString(), lastHealedFrom: locEntry.selector, lastHealedBy: 't2-auto' },
           updatedAt: new Date().toISOString(),
         });
@@ -47,46 +64,92 @@ export function registerHealingRoutes(app: express.Application): void {
     if (!locatorId || !profile || !candidates?.length) { res.status(400).json({ error: 'locatorId, profile and candidates are required' }); return; }
     // Phase 0: pass the step keyword so type-incompatible candidates (e.g. FILL->button) are gated out.
     const ranked = scoreCandidates(profile, candidates, keyword);
-    if (!ranked.length || ranked[0].score < 1) {
+
+    // ── Impl 2: Only bail when ZERO type-compatible candidates exist.
+    // Previously, score < 1 also returned 404 which silently blocked T4.
+    // Now: score = 0 still proceeds — T4 gets invoked even for very low scores.
+    if (!ranked.length) {
       res.status(404).json({
         error: 'No suitable candidate found',
-        reason: ranked.length === 0
-          ? `No type-compatible candidate for keyword "${keyword}"`
-          : 'Best candidate scored below minimum similarity',
+        reason: `No type-compatible candidate for keyword "${keyword}"`,
         triedTiers: ['T1', 'T2', 'T3'],
       });
       return;
     }
+
     const best = ranked[0];
-    // OLD (D2 — inflated weak scores up to a per-type floor, manufacturing acceptable-looking bad heals;
-    //      removed so the honest normalized similarity score is used for auto-apply + proposals):
-    // const TYPE_CONFIDENCE_FLOOR: Record<string, number> = {
-    //   testid: 95, role: 85, label: 80, xpath: 40, id: 60, name: 55, css: 50,
-    // };
-    // const floor = TYPE_CONFIDENCE_FLOOR[best.bestType] ?? 50;
-    // best.score = Math.max(best.score, floor);
+
+    // ── Impl 1: Smart auto-apply — exact single-signal match bypasses the 75 threshold.
+    // When placeholder, name, or testId matches exactly and the element tag matches the
+    // recorded profile, the element IS the same field — no human review needed.
+    // This fixes the core problem: standard inputs without aria-label/testId scored ~34%
+    // (below threshold) and were silently dropped, even though the match was obvious.
+    const exactSignalMatch = (
+      (profile.placeholder && (best.breakdown as any).placeholder > 0 && best.candidate.tag === profile.tag) ||
+      (profile.name        && (best.breakdown as any).name > 0        && best.candidate.tag === profile.tag) ||
+      ((profile as any).id && (best.breakdown as any).id > 0          && best.candidate.tag === profile.tag) ||
+      (profile.testId      && (best.breakdown as any).testId > 0)
+    );
+    const autoApply = best.score >= T3_AUTO_THRESHOLD || exactSignalMatch;
+    if (exactSignalMatch && best.score < T3_AUTO_THRESHOLD) {
+      logger.info(`[heal] T3 exact-signal-match override: locator=${locatorId} score=${best.score} → forcing auto-apply (placeholder=${!!profile.placeholder} name=${!!(profile as any).name})`);
+    }
+
     const locEntry = readAll<Locator>(LOCATORS).find(l => l.id === locatorId);
     const proposalId = uuidv4();
-    const autoApply = best.score >= T3_AUTO_THRESHOLD;
     const proposal: HealingProposal = { id: proposalId, projectId: locEntry?.projectId ?? '', locatorId, locatorName: locEntry?.name ?? locatorId, scriptId: '', scriptTitle: '', stepOrder, oldSelector: locEntry?.selector ?? '', oldSelectorType: locEntry?.selectorType ?? 'css', newSelector: best.bestSelector, newSelectorType: best.bestType, confidence: best.score, healedAt: new Date().toISOString(), status: autoApply ? 'auto-applied' : 'pending-review' };
     const proposalsDir = path.resolve('data', 'proposals');
     try { fs.mkdirSync(proposalsDir, { recursive: true }); fs.writeFileSync(path.join(proposalsDir, `${proposalId}.json`), JSON.stringify(proposal, null, 2)); } catch (err) { logger.warn(`[heal] Failed to write proposal: ${(err as Error).message}`); }
     if (autoApply && locEntry) {
       const demoted = { selector: locEntry.selector, selectorType: locEntry.selectorType, confidence: 50 };
-      const existingAlts = (locEntry.alternatives ?? []).filter((a: any) => a.selector !== best.bestSelector && a.selector !== locEntry.selector);
-      upsert(LOCATORS, { ...locEntry, selector: best.bestSelector, selectorType: best.bestType as Locator['selectorType'], alternatives: [demoted, ...existingAlts].slice(0, 10), healingStats: { healCount: (locEntry.healingStats?.healCount ?? 0) + 1, lastHealedAt: new Date().toISOString(), lastHealedFrom: locEntry.selector, lastHealedBy: 'auto' }, updatedAt: new Date().toISOString() });
+      const existingAlts = (locEntry.alternatives ?? []).filter((a: any) =>
+        !(a.selector === best.bestSelector && (a.selectorType ?? 'css') === (best.bestType ?? 'css')) &&
+        !(a.selector === locEntry.selector && (a.selectorType ?? 'css') === locEntry.selectorType)
+      );
+
+      // ── Impl 3: Profile enrichment on heal.
+      // Merge the winning candidate's stable attributes into the stored HealingProfile.
+      // This self-improves old locators (recorded before v5 with empty name/placeholder/id)
+      // so every successful heal makes T3 scoring more reliable for future heals.
+      const currentProfile = locEntry.healingProfile ?? {} as any;
+      const enrichedProfile = {
+        ...currentProfile,
+        // Only fill in fields that were missing (never overwrite existing profile data)
+        name:        currentProfile.name        ?? best.candidate.name        ?? null,
+        id:          currentProfile.id          ?? (best.candidate.id && !/^\d+$/.test(best.candidate.id) ? best.candidate.id : null),
+        type:        currentProfile.type        ?? best.candidate.tag === 'input' ? (best.candidate as any).type ?? null : null,
+        placeholder: currentProfile.placeholder ?? best.candidate.placeholder  ?? null,
+        testId:      currentProfile.testId      ?? best.candidate.testId       ?? null,
+        ariaLabel:   currentProfile.ariaLabel   ?? best.candidate.ariaLabel    ?? null,
+        classes:     (currentProfile.classes?.length ? currentProfile.classes : best.candidate.classes) ?? [],
+        parentTag:   currentProfile.parentTag   ?? best.candidate.parentTag    ?? null,
+      };
+
+      upsert(LOCATORS, {
+        ...locEntry,
+        selector:     best.bestSelector,
+        selectorType: best.bestType as Locator['selectorType'],
+        alternatives: dedupeAlts([demoted, ...existingAlts], best.bestSelector, best.bestType ?? 'css').slice(0, 10),
+        healingProfile: enrichedProfile,
+        healingStats: { healCount: (locEntry.healingStats?.healCount ?? 0) + 1, lastHealedAt: new Date().toISOString(), lastHealedFrom: locEntry.selector, lastHealedBy: 'auto' },
+        updatedAt: new Date().toISOString(),
+      });
       backfillScriptsAndFunctions(locatorId, locEntry.name, best.bestSelector, best.bestType);
     }
     logger.info(`[heal] T3 locator=${locatorId} score=${best.score} auto=${autoApply} selector=${best.bestSelector}`);
     res.json({ selector: best.bestSelector, selectorType: best.bestType, score: best.score, autoApplied: autoApply, proposalId, breakdown: best.breakdown });
-    // T4-LLM: fire only when T3 could not auto-apply — never blocks test run
+
+    // T4-LLM: fires whenever T3 could not auto-apply (score < 75 OR exact-signal-match already applied).
+    // Impl 2: T4 now also fires when score = 0 (previously blocked by the < 1 gate).
+    // Pass ALL ranked candidates (not just top 3) when score is very low so LLM has full context.
     if (!autoApply) {
+      const t4Candidates = best.score < 20 ? ranked : ranked.slice(0, 3);
       setImmediate(() => {
         runT4Heal({
           locatorId,
           projectId:       locEntry?.projectId ?? '',
           profile,
-          candidates:      ranked.slice(0, 3),
+          candidates:      t4Candidates,
           keyword,
           pageKey:         locEntry?.pageKey ?? null,
           currentUrl:      pageUrl ?? '',
@@ -127,8 +190,11 @@ export function registerHealingRoutes(app: express.Application): void {
       const locEntry = readAll<Locator>(LOCATORS).find(l => l.id === proposal.locatorId);
       if (action === 'approved' && locEntry) {
         const demoted = { selector: locEntry.selector, selectorType: locEntry.selectorType, confidence: 50 };
-        const existingAlts = (locEntry.alternatives ?? []).filter((a: any) => a.selector !== proposal.newSelector && a.selector !== locEntry.selector);
-        upsert(LOCATORS, { ...locEntry, selector: proposal.newSelector, selectorType: proposal.newSelectorType as Locator['selectorType'], alternatives: [demoted, ...existingAlts].slice(0, 10), healingStats: { healCount: (locEntry.healingStats?.healCount ?? 0) + 1, lastHealedAt: proposal.reviewedAt!, lastHealedFrom: proposal.oldSelector, lastHealedBy: 'approved' }, updatedAt: new Date().toISOString() });
+        const existingAlts = (locEntry.alternatives ?? []).filter((a: any) =>
+          !(a.selector === proposal.newSelector && (a.selectorType ?? 'css') === (proposal.newSelectorType ?? 'css')) &&
+          !(a.selector === locEntry.selector && (a.selectorType ?? 'css') === locEntry.selectorType)
+        );
+        upsert(LOCATORS, { ...locEntry, selector: proposal.newSelector, selectorType: proposal.newSelectorType as Locator['selectorType'], alternatives: dedupeAlts([demoted, ...existingAlts], proposal.newSelector, proposal.newSelectorType ?? 'css').slice(0, 10), healingStats: { healCount: (locEntry.healingStats?.healCount ?? 0) + 1, lastHealedAt: proposal.reviewedAt!, lastHealedFrom: proposal.oldSelector, lastHealedBy: 'approved' }, updatedAt: new Date().toISOString() });
         backfillScriptsAndFunctions(locEntry.id, locEntry.name, proposal.newSelector, proposal.newSelectorType);
       } else if (action === 'approved-temporary' && locEntry) {
         const newAlt = { selector: proposal.newSelector, selectorType: proposal.newSelectorType, confidence: proposal.confidence };
@@ -172,5 +238,156 @@ export function registerHealingRoutes(app: express.Application): void {
       }
     }
     res.json({ ok: true });
+  });
+
+  // ── T3 LLM Heal endpoint — called by generated specs when T2 fails ───────────
+  // Body: { locatorId, profile, snapshot, keyword, stepOrder, runId, oldSelector, oldSelectorType }
+  app.post('/api/heal-t3', async (req: Request, res: Response) => {
+    const { locatorId, profile, snapshot, keyword, stepOrder, runId, oldSelector, oldSelectorType } = req.body as {
+      locatorId: string; profile: any; snapshot: string; keyword: string;
+      stepOrder?: number; runId?: string; oldSelector?: string; oldSelectorType?: string;
+    };
+    if (!locatorId || !profile || !snapshot) { res.status(400).json({ error: 'locatorId, profile and snapshot required' }); return; }
+
+    const cfg = getLLMConfig();
+    if (!cfg) { res.status(503).json({ error: 'T3 LLM healing not configured or disabled' }); return; }
+
+    const locEntry = readAll<Locator>(LOCATORS).find(l => l.id === locatorId);
+
+    const prompt = `You are a Playwright test automation expert performing self-healing.
+
+A locator has FAILED. The original broken selector was: "${oldSelector || ''}" (type: ${oldSelectorType || 'css'})
+Action being performed: ${keyword}
+
+ELEMENT PROFILE (captured at record time):
+- tag: ${profile.tag ?? 'unknown'}
+- placeholder: ${profile.placeholder ?? 'null'}
+- name attr: ${profile.name ?? 'null'}
+- id attr: ${profile.id ?? 'null'}
+- ariaLabel: ${profile.ariaLabel ?? 'null'}
+- role: ${profile.role ?? 'null'}
+- text content: ${profile.text ?? 'null'}
+- type attr: ${profile.type ?? 'null'}
+- parentTag: ${profile.parentTag ?? 'null'}
+- siblingIndex: ${profile.siblingIndex ?? 'null'} (0-based position among same-tag siblings)
+
+LIVE PAGE DOM SNAPSHOT:
+${snapshot}
+
+Find the element that EXACTLY matches this profile. Return a selector unique to exactly 1 element.
+
+Respond ONLY with JSON (no markdown):
+{"selector":"<value>","selectorType":"<css|xpath|placeholder|label|text|role|id|name|nth>","confidence":<0-100>,"reasoning":"<one sentence>"}
+
+Rules:
+- placeholder → exact placeholder text e.g. "Enter email"
+- label       → exact label text e.g. "Country"
+- text        → exact visible text
+- role        → "roleName:accessibleName" e.g. "button:Submit"
+- id          → id value without # e.g. "myId"
+- name        → name attribute value only e.g. "email"
+- nth         → "cssSelector:index" (0-based) e.g. "input.form-control:1"
+- css         → full CSS with double quotes e.g. input[name="email"]
+- xpath       → full XPath
+
+Priority: id (stable, non-dynamic) > placeholder > label > role > name > nth > css > xpath
+If element has a stable id — use it directly.
+If multiple elements share same placeholder/name — use nth with the siblingIndex from profile.`;
+
+    try {
+      const client = createLLMClient(cfg);
+      const completion = await client.chat.completions.create({
+        model:       cfg.model,
+        messages:    [{ role: 'user', content: prompt }],
+        max_tokens:  300,
+        temperature: 0,
+      });
+      const raw     = completion.choices[0]?.message?.content?.trim() ?? '';
+      const cleaned = raw.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
+      const result  = JSON.parse(cleaned);
+
+      logger.info(`[heal-t3] locator=${locatorId} healed=${result.selector} type=${result.selectorType} conf=${result.confidence}`);
+      res.json({ selector: result.selector, selectorType: result.selectorType, confidence: result.confidence, reasoning: result.reasoning, tier: 'T3-LLM' });
+    } catch (err: any) {
+      logger.warn(`[heal-t3] LLM error locator=${locatorId}: ${err.message?.slice(0, 120)}`);
+      res.status(502).json({ error: 'LLM call failed', detail: err.message?.slice(0, 120) });
+    }
+  });
+
+  // ── Test LLM connection from Admin Settings ───────────────────────────────────
+  app.post('/api/admin/settings/test-llm', requireAuth, async (req: Request, res: Response) => {
+    const cfg = getLLMConfig();
+    if (!cfg) { res.status(400).json({ ok: false, error: 'T3 LLM healing is disabled or not configured. Enable it and save settings first.' }); return; }
+    try {
+      const client = createLLMClient(cfg);
+      const result = await client.chat.completions.create({
+        model:    cfg.model,
+        messages: [{ role: 'user', content: 'Reply with the single word: ready' }],
+        max_tokens: 10,
+      });
+      const reply = result.choices[0]?.message?.content?.trim() ?? '';
+      res.json({ ok: true, model: cfg.model, provider: cfg.provider, reply });
+    } catch (err: any) {
+      res.status(502).json({ ok: false, error: err.message?.slice(0, 200) });
+    }
+  });
+
+  // ── Fetch available models from configured provider ───────────────────────────
+  // Returns model list from /models endpoint — works for Groq, OpenRouter, OpenAI-compatible.
+  // Body: { provider, apiKey, baseUrl } — uses request body so UI can call before saving.
+  app.post('/api/admin/settings/llm-models', requireAuth, async (req: Request, res: Response) => {
+    const body = req.body as { provider?: string; apiKey?: string; baseUrl?: string };
+    // Fall back to saved config if apiKey not supplied (field left blank = "keep saved key")
+    const savedCfg = getLLMConfig();
+    const provider = body.provider || savedCfg?.provider || '';
+    const apiKey   = body.apiKey?.trim() || savedCfg?.apiKey || '';
+    const baseUrl  = body.baseUrl?.trim() || savedCfg?.baseURL || '';
+    if (!apiKey) { res.status(400).json({ error: 'No API key found — please enter and save your API key first.' }); return; }
+
+    // Anthropic has no /models listing endpoint — return curated list
+    if (provider === 'anthropic') {
+      return res.json({ models: [
+        { id: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (fast, cheap)' },
+        { id: 'claude-sonnet-5',           label: 'Claude Sonnet 5 (balanced)' },
+        { id: 'claude-opus-4-8',           label: 'Claude Opus 4.8 (most capable)' },
+      ]});
+    }
+    // Ollama — call local /api/tags
+    if (provider === 'ollama') {
+      try {
+        const base = (baseUrl || 'http://localhost:11434').replace(/\/v1\/?$/, '');
+        const r = await fetch(`${base}/api/tags`);
+        if (!r.ok) { res.status(502).json({ error: `Ollama /api/tags returned ${r.status}` }); return; }
+        const data: any = await r.json();
+        const models = (data.models ?? []).map((m: any) => ({ id: m.name, label: m.name }));
+        return res.json({ models });
+      } catch (e: any) { res.status(502).json({ error: e.message }); return; }
+    }
+
+    // OpenAI-compatible: call GET /models
+    try {
+      const cfg = getLLMConfig();
+      const resolvedBase = baseUrl || cfg?.baseURL || '';
+      const client = createLLMClient({ enabled: true, provider: provider || 'compatible', model: '', apiKey, baseURL: resolvedBase, timeoutMs: 15000 });
+      const list = await client.models.list();
+      const raw: any[] = list.data ?? [];
+
+      // For OpenRouter — filter to free models or models the user can access
+      // OpenRouter marks free models with :free suffix or pricing.prompt === "0"
+      const models = raw.map((m: any) => {
+        const isFree = m.id?.endsWith(':free') || (m.pricing?.prompt === '0') || (m.pricing?.prompt === 0);
+        const label  = isFree ? `${m.id} (free)` : (m.id ?? m.name ?? '');
+        return { id: m.id, label };
+      }).sort((a: any, b: any) => {
+        // Free models first
+        const aFree = a.label.includes('(free)') ? 0 : 1;
+        const bFree = b.label.includes('(free)') ? 0 : 1;
+        return aFree - bFree || a.id.localeCompare(b.id);
+      });
+
+      res.json({ models: models.slice(0, 200) });
+    } catch (err: any) {
+      res.status(502).json({ error: err.message?.slice(0, 200) });
+    }
   });
 }
