@@ -2026,7 +2026,11 @@
     // The options panel has class p-dropdown-panel / p-overlay-panel / p-connected-overlay.
     const isInsideOptionsPanel = el.closest &&
       el.closest('.p-dropdown-panel, .p-overlay-panel, .p-connected-overlay, [id*="overlay"]');
-    if (!isInsideOptionsPanel) {
+    // Only bubble up to a combobox ancestor when inside a real PrimeNG .p-dropdown component.
+    // Without this scope guard, any nav <a> inside 5 levels of ANY role=combobox element
+    // (e.g. a sidebar search autocomplete nearby) would get redirected and then suppressed.
+    const isInsidePDropdown = el.closest && el.closest('.p-dropdown, p-dropdown, .p-select, p-select');
+    if (!isInsideOptionsPanel && isInsidePDropdown) {
       let cb = el;
       let cbClimb = 0;
       while (cb && cb !== document.body && cbClimb < 5) {
@@ -2181,26 +2185,33 @@
     // ── Suppress combobox trigger CLICK: COMBOBOX_SELECT (emitted above on option click) replaces it ──
     // When the user clicks the trigger to open the dropdown, record nothing — the complete
     // interaction is captured as a single COMBOBOX_SELECT when the option is selected.
-    // If the user opens and closes without selecting, silently dropping the trigger click is
-    // correct: no meaningful state change occurred, so no test step is needed.
     //
-    // Two suppression paths:
-    //   a) role="combobox"  — standard PrimeNG p-dropdown outer trigger div
-    //   b) aria-controls pointing to a listbox panel — PrimeNG inner trigger button (role="button")
-    //      e.g. <button aria-controls="pn_id_X_list"> with the panel having role="listbox"
-    if ((el.getAttribute('role') || '').toLowerCase() === 'combobox') return;
+    // IMPORTANT: Only suppress when element is provably a PrimeNG dropdown trigger, NOT a nav link.
+    // Suppression criteria (ALL must be scoped to real dropdown context):
+    //   a) role="combobox" AND inside a .p-dropdown container — standard PrimeNG outer trigger
+    //   b) aria-controls pointing to a listbox panel — PrimeNG inner trigger button
+    //   c) aria-haspopup="listbox" — explicit listbox popup signal (NOT "true" which is nav menus)
+    //   d) aria-label="dropdown trigger" — explicit labelling of dropdown open button
+    //
+    // Do NOT suppress: nav <a> links, sidebar accordions, any element without a real dropdown panel.
     {
+      const role     = (el.getAttribute('role') || '').toLowerCase();
+      const hasPopup = (el.getAttribute('aria-haspopup') || '').toLowerCase();
       const ariaCtrl = el.getAttribute('aria-controls');
+
+      // Path a: role=combobox but ONLY when inside a real PrimeNG .p-dropdown component
+      if (role === 'combobox' && el.closest && el.closest('.p-dropdown, p-dropdown, .p-select, p-select')) return;
+
+      // Path b: aria-controls → listbox or dropdown panel
       if (ariaCtrl) {
         const ctrlEl = document.getElementById(ariaCtrl);
         if (ctrlEl && (ctrlEl.getAttribute('role') === 'listbox' || (ctrlEl.classList && ctrlEl.classList.contains('p-dropdown-panel')))) return;
       }
-      // Suppress PrimeNG trigger buttons with aria-haspopup="listbox" ONLY.
-      // Do NOT suppress aria-haspopup="true" — that is used by nav menus, sidebars,
-      // and accordion triggers which ARE real navigation steps that must be recorded.
-      const hasPopup = (el.getAttribute('aria-haspopup') || '').toLowerCase();
+
+      // Path c: aria-haspopup="listbox" ONLY (not "true" — that's used by nav accordions)
       if (hasPopup === 'listbox') return;
-      // Suppress any button whose aria-label is "dropdown trigger" — it is always a p-dropdown open trigger
+
+      // Path d: explicit "dropdown trigger" label
       if ((el.getAttribute('aria-label') || '').toLowerCase() === 'dropdown trigger') return;
     }
 
