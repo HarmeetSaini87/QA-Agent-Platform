@@ -1,0 +1,14 @@
+{
+  "id": "7928222e-2e45-47a3-a831-5f774decf393",
+  "projectId": "3e0ceb8c-02b3-498c-9933-be87cc6efef8",
+  "pageKey": "selectorshub.com/input-box/",
+  "pageName": "selectorshub.com/input-box/",
+  "locatorIds": [
+    "b095ea38-1b15-41c4-8eca-f0228dab89d2",
+    "91ff7fef-c3dd-498a-a477-6928766ccaa4",
+    "c05a9d53-89e5-4cef-9c88-a3b70f69ddc5",
+    "9522e92a-b151-47c4-a427-451da7d0a075"
+  ],
+  "capturedAt": "2026-07-06T13:33:53.321Z",
+  "capturedFrom": "recorder"
+}

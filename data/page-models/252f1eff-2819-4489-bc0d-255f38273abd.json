@@ -1,0 +1,14 @@
+{
+  "id": "252f1eff-2819-4489-bc0d-255f38273abd",
+  "projectId": "3e0ceb8c-02b3-498c-9933-be87cc6efef8",
+  "pageKey": "selectorshub.com/iframe-in-shadow-dom/",
+  "pageName": "selectorshub.com/iframe-in-shadow-dom/",
+  "locatorIds": [
+    "b8ad5928-757c-4ecd-aa2a-98564a9e2341",
+    "2bee82da-d6e1-4e18-bc0b-f97ec476a18f",
+    "c487c85a-e78c-469b-87a3-38a7447b0242",
+    "662581f4-6e5f-4a21-a68a-a406161df5c3"
+  ],
+  "capturedAt": "2026-07-06T13:33:53.305Z",
+  "capturedFrom": "recorder"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "c6559967-b22f-42ac-98dd-0af1e4ff9785",
+  "projectId": "b9034b6b-0583-4dc8-9009-a8c03d317827",
+  "pageKey": "qa.bmchealth.in/user/my-appointments-old",
+  "pageName": "qa.bmchealth.in/user/my-appointments-old",
+  "locatorIds": [
+    "48b738c6-5eaa-4f8f-afdc-cfe86651ec1f",
+    "1d45407d-0197-4e4f-9cbb-879d9c902bd8",
+    "81bf0964-17a5-4656-a0ae-3bbc2bcf2ed1",
+    "66388079-bea4-41ac-a644-a1271323a0f2",
+    "a66ef3e7-5c77-4907-b3b2-12d2ee44f08c"
+  ],
+  "capturedAt": "2026-07-02T05:52:19.544Z",
+  "capturedFrom": "recorder"
+}

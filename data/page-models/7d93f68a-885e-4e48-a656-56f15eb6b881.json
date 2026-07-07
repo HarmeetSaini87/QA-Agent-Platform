@@ -1,0 +1,13 @@
+{
+  "id": "7d93f68a-885e-4e48-a656-56f15eb6b881",
+  "projectId": "6bda8ba4-fa6f-44a7-b729-79eda6965552",
+  "pageKey": "practicetestautomation.com/practice-test-login/",
+  "pageName": "practicetestautomation.com/practice-test-login/",
+  "locatorIds": [
+    "8e78969a-1315-4d39-9ee5-8147fc65237d",
+    "27924234-bc04-4874-9d70-7858a4763e2b",
+    "d22ddc0a-e7b3-4437-aa02-b265b5945069"
+  ],
+  "capturedAt": "2026-06-24T06:11:18.062Z",
+  "capturedFrom": "recorder"
+}
