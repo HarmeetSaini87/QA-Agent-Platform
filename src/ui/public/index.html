@@ -2009,40 +2009,47 @@
                 </div>
               </div>
 
-              <!-- T4 Healing AI Config -->
+              <!-- T3 LLM Healing Config -->
               <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--neutral-300)" id="t4-config-card">
-                <div style="font-size:13px;font-weight:700;color:var(--neutral-700);margin-bottom:4px">&#129302; T4 Healing AI <small style="font-weight:400;color:var(--neutral-500)">(separate from NL suggestions — fires when T3 cannot auto-heal)</small></div>
-                <div class="field" style="margin-top:10px">
-                  <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-                    <input type="checkbox" id="t4Enabled"> Enable T4-LLM healing
+                <div style="font-size:13px;font-weight:700;color:var(--neutral-700);margin-bottom:4px">&#129302; T3 LLM Healing <small style="font-weight:400;color:var(--neutral-500)">(fires when T2 alternatives fail — uses live DOM snapshot + LLM to recover locator)</small></div>
+                <div style="font-size:11px;color:var(--neutral-500);margin-bottom:12px">Supports Groq (free), OpenCode, OpenRouter, Google Gemini, OpenAI, Anthropic, Ollama</div>
+                <div class="field" style="margin-top:4px">
+                  <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:500;text-transform:none;font-size:13px;letter-spacing:normal">
+                    <input type="checkbox" id="t4Enabled" style="width:16px;height:16px;cursor:pointer;margin:0"> Enable T3 LLM Healing
                   </label>
                 </div>
                 <div class="field">
                   <label>Provider</label>
-                  <select class="fm-input" id="t4Provider" style="max-width:360px">
-                    <option value="anthropic">anthropic</option>
-                    <option value="openai">openai</option>
-                    <option value="groq">groq</option>
-                    <option value="gemini">gemini</option>
-                    <option value="ollama">ollama</option>
-                    <option value="compatible">compatible</option>
+                  <select class="fm-input" id="t4Provider" style="max-width:360px" onchange="t4ProviderChanged()">
+                    <option value="groq">Groq (free tier available)</option>
+                    <option value="openrouter">OpenRouter (free models available)</option>
+                    <option value="opencode">OpenCode (Go plan)</option>
+                    <option value="anthropic">Anthropic (Claude)</option>
+                    <option value="openai">OpenAI (GPT)</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="ollama">Ollama (local)</option>
+                    <option value="compatible">Custom OpenAI-compatible</option>
                   </select>
                 </div>
                 <div class="field">
                   <label>Model</label>
-                  <input type="text" class="fm-input" id="t4Model" placeholder="claude-haiku-4-5-20251001" style="max-width:360px">
+                  <select class="fm-input" id="t4Model" style="max-width:360px"></select>
                 </div>
                 <div class="field">
                   <label>API Key <span style="font-size:11px;color:var(--neutral-500);font-weight:400">(stored server-side only)</span></label>
                   <input type="password" class="fm-input" id="t4ApiKey" placeholder="sk-..." style="max-width:360px;font-family:monospace">
                 </div>
-                <div class="field">
-                  <label>Base URL <small style="font-weight:400;color:var(--neutral-500)">(Ollama / compatible only)</small></label>
-                  <input type="text" class="fm-input" id="t4BaseUrl" placeholder="http://localhost:11434" style="max-width:360px;font-family:monospace">
+                <div class="field" id="t4BaseUrlField" style="display:none">
+                  <label>Base URL <small style="font-weight:400;color:var(--neutral-500)">(auto-filled for known providers — override if needed)</small></label>
+                  <input type="text" class="fm-input" id="t4BaseUrl" placeholder="https://api.groq.com/openai/v1" style="max-width:360px;font-family:monospace">
                 </div>
                 <div class="field">
                   <label>Timeout (seconds)</label>
-                  <input type="number" class="fm-input" id="t4TimeoutSec" value="10" min="5" max="60" style="width:100px">
+                  <input type="number" class="fm-input" id="t4TimeoutSec" value="30" min="5" max="120" style="width:100px">
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
+                  <button class="btn btn-outline" style="font-size:12px;padding:6px 14px" onclick="t3TestConnection()">&#9654; Test Connection</button>
+                  <span id="t3-test-result" style="font-size:12px"></span>
                 </div>
               </div>
 

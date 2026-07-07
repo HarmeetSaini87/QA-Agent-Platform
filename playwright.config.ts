@@ -7,10 +7,10 @@ const isCI = !!process.env.CI; // Set to 'true' automatically in Azure DevOps
 
 export default defineConfig({
   testDir: './tests',
-  fullyParallel: true,        // Enable parallel execution across browsers/suites
+  fullyParallel: false,       // Sequential — MUST stay false (see CLAUDE.md § workers regression)
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
-  workers: isCI ? 2 : undefined, // 'undefined' lets Playwright automatically scale based on local CPU cores
+  workers: isCI ? 2 : 1,      // Local=1 worker (sequential) — MUST stay 1 (see CLAUDE.md § workers regression)
   timeout: Number(process.env.DEFAULT_TIMEOUT) || 30000,
 
   reporter: [

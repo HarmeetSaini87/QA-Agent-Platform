@@ -111,7 +111,8 @@ function locatorRender() {
   tbody.innerHTML = pageItems.map(l => {
     const isAuto = (l.description || '').toLowerCase().includes('auto-captured');
     const autoTag = isAuto ? `<span class="badge" style="background:#7c3aed;color:#fff;font-size:10px;margin-left:4px">Auto</span>` : '';
-    const truncSel = l.selector.length > 60 ? `<span title="${escHtml(l.selector)}">${escHtml(l.selector.substring(0, 60))}…</span>` : escHtml(l.selector);
+    const _sel = l.selector ?? '';
+    const truncSel = _sel.length > 60 ? `<span title="${escHtml(_sel)}">${escHtml(_sel.substring(0, 60))}…</span>` : escHtml(_sel);
 
     // ── Stability Badge (pill) ────────────────────────────────────────────────
     // Reflects PRIMARY locator health based on REAL test run history.

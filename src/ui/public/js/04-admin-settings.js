@@ -5,6 +5,174 @@
 // NL provider metadata — loaded from server on settings open
 let _nlProviders = [];
 
+// T3 LLM provider base URLs (auto-filled when provider selected)
+const T3_BASE_URLS = {
+  groq:       'https://api.groq.com/openai/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
+  opencode:   'https://opencode.ai/zen/go/v1',
+  anthropic:  '',   // uses SDK natively
+  openai:     'https://api.openai.com/v1',
+  gemini:     'https://generativelanguage.googleapis.com/v1beta/openai',
+  ollama:     'http://localhost:11434/v1',
+  compatible: '',
+};
+
+// T3 model lists per provider
+const T4_MODELS = {
+  groq: [
+    { value: 'llama-3.3-70b-versatile',  label: 'Llama 3.3 70B Versatile (recommended)' },
+    { value: 'llama-3.1-8b-instant',     label: 'Llama 3.1 8B Instant (fastest, free)' },
+    { value: 'mixtral-8x7b-32768',       label: 'Mixtral 8x7B' },
+    { value: 'gemma2-9b-it',             label: 'Gemma 2 9B' },
+  ],
+  openrouter: [
+    { value: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (free)' },
+    { value: 'google/gemini-2.0-flash-exp:free',        label: 'Gemini 2.0 Flash (free)' },
+    { value: 'mistralai/mistral-7b-instruct:free',      label: 'Mistral 7B (free)' },
+    { value: 'meta-llama/llama-3.1-8b-instruct:free',   label: 'Llama 3.1 8B (free)' },
+    { value: 'deepseek/deepseek-r1:free',                label: 'DeepSeek R1 (free)' },
+  ],
+  opencode: [
+    { value: 'kimi-k2.6',    label: 'Kimi K2.6 (recommended)' },
+    { value: 'deepseek-v4',  label: 'DeepSeek V4' },
+    { value: 'glm-5',        label: 'GLM-5' },
+  ],
+  anthropic: [
+    { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (fast, recommended)' },
+    { value: 'claude-sonnet-4-5',         label: 'Claude Sonnet 4.5' },
+    { value: 'claude-sonnet-5',           label: 'Claude Sonnet 5' },
+    { value: 'claude-opus-4-8',           label: 'Claude Opus 4.8 (most capable)' },
+  ],
+  openai: [
+    { value: 'gpt-4o-mini',   label: 'GPT-4o Mini (fast, recommended)' },
+    { value: 'gpt-4o',        label: 'GPT-4o' },
+    { value: 'gpt-4-turbo',   label: 'GPT-4 Turbo' },
+    { value: 'gpt-3.5-turbo', label: 'GPT-3.5 Turbo' },
+  ],
+  gemini: [
+    { value: 'gemini-2.0-flash',      label: 'Gemini 2.0 Flash (recommended)' },
+    { value: 'gemini-2.0-flash-lite', label: 'Gemini 2.0 Flash Lite' },
+    { value: 'gemini-1.5-flash',      label: 'Gemini 1.5 Flash' },
+    { value: 'gemini-1.5-pro',        label: 'Gemini 1.5 Pro' },
+  ],
+  ollama: [
+    { value: 'llama3.2',   label: 'Llama 3.2 (recommended)' },
+    { value: 'llama3.1',   label: 'Llama 3.1' },
+    { value: 'mistral',    label: 'Mistral' },
+    { value: 'codellama',  label: 'CodeLlama' },
+    { value: 'phi3',       label: 'Phi-3' },
+  ],
+  compatible: [
+    { value: 'custom', label: 'Enter model name below' },
+  ],
+};
+
+function t4PopulateModels(provider, selectEl, retainValue) {
+  const models = T4_MODELS[provider] || [];
+  selectEl.innerHTML = models.map(m =>
+    `<option value="${m.value}"${m.value === retainValue ? ' selected' : ''}>${m.label}</option>`
+  ).join('');
+
+  if (retainValue && !models.find(m => m.value === retainValue)) {
+    // saved model isn't in the list (e.g. provider changed) — add it at top
+    const opt = new Option(retainValue + ' (saved)', retainValue, true, true);
+    selectEl.insertBefore(opt, selectEl.firstChild);
+  }
+}
+
+function t4ProviderChanged() {
+  const providerEl = document.getElementById('t4Provider');
+  const modelSel   = document.getElementById('t4Model');
+  const baseField  = document.getElementById('t4BaseUrlField');
+  const baseUrlEl  = document.getElementById('t4BaseUrl');
+  if (!providerEl || !modelSel) return;
+
+  const provider = providerEl.value || 'groq';
+  const current  = modelSel.value;
+  t4PopulateModels(provider, modelSel, current);
+
+  // Always show Base URL field — auto-fill known providers
+  if (baseField) baseField.style.display = '';
+  if (baseUrlEl) {
+    const autoUrl = T3_BASE_URLS[provider] || '';
+    // Only auto-fill if user hasn't customised it or it matches a known auto-url
+    const currentUrl = baseUrlEl.value.trim();
+    const isKnown = Object.values(T3_BASE_URLS).includes(currentUrl) || currentUrl === '';
+    if (isKnown) baseUrlEl.value = autoUrl;
+    baseUrlEl.placeholder = autoUrl || 'https://your-endpoint.com/v1';
+  }
+}
+
+function t4SettingsLoad(provider, savedModel) {
+  const providerEl = document.getElementById('t4Provider');
+  const modelSel   = document.getElementById('t4Model');
+  const baseField  = document.getElementById('t4BaseUrlField');
+  if (!providerEl || !modelSel) return;
+
+  providerEl.value = provider || 'groq';
+  t4PopulateModels(providerEl.value, modelSel, savedModel || '');
+  if (baseField) baseField.style.display = '';
+}
+
+async function t3TestConnection() {
+  const btn      = document.querySelector('[onclick="t3TestConnection()"]');
+  const resultEl = document.getElementById('t3-test-result');
+  const modelSel = document.getElementById('t4Model');
+  const provider = (document.getElementById('t4Provider') || {}).value || '';
+  const apiKey   = (document.getElementById('t4ApiKey')   || {}).value?.trim() || '';
+  const baseUrl  = (document.getElementById('t4BaseUrl')  || {}).value?.trim() || '';
+
+  if (btn) btn.disabled = true;
+  if (resultEl) resultEl.textContent = '⏳ Testing connection...';
+
+  try {
+    // Step 1: Test connection (uses saved config)
+    const r = await fetch('/api/admin/settings/test-llm', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      if (resultEl) resultEl.innerHTML = '<span style="color:var(--red-600)">❌ ' + (d.error || 'Failed') + '</span>';
+      return;
+    }
+
+    // Step 2: Fetch available models from the provider
+    if (resultEl) resultEl.textContent = '⏳ Fetching models...';
+    try {
+      const mr = await fetch('/api/admin/settings/llm-models', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ provider, apiKey, baseUrl }),
+      });
+      if (mr.ok) {
+        const md = await mr.json();
+        const models = md.models || [];
+        if (models.length && modelSel) {
+          const currentVal = modelSel.value;
+          modelSel.innerHTML = models.map(m =>
+            `<option value="${m.id}"${m.id === currentVal ? ' selected' : ''}>${m.label || m.id}</option>`
+          ).join('');
+          // If current value is valid keep it, else select first
+          if (!models.find(m => m.id === currentVal) && modelSel.options.length) {
+            modelSel.selectedIndex = 0;
+          }
+          if (resultEl) resultEl.innerHTML =
+            `<span style="color:var(--green-600)">✅ Connected — ${models.length} model${models.length !== 1 ? 's' : ''} loaded</span>`;
+        } else {
+          if (resultEl) resultEl.innerHTML = '<span style="color:var(--green-600)">✅ Connected (no models listed by provider)</span>';
+        }
+      } else {
+        // Connection OK but model list failed — still show success
+        if (resultEl) resultEl.innerHTML = '<span style="color:var(--green-600)">✅ Connected — ' + (d.model || '') + '</span>';
+      }
+    } catch {
+      if (resultEl) resultEl.innerHTML = '<span style="color:var(--green-600)">✅ Connected — ' + (d.model || '') + '</span>';
+    }
+  } catch (e) {
+    if (resultEl) resultEl.innerHTML = '<span style="color:var(--red-600)">❌ Network error</span>';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function settingsLoad() {
   const res = await fetch('/api/admin/settings');
   const data = await res.json();
@@ -29,14 +197,11 @@ async function settingsLoad() {
   // T4 LLM Config
   const t4 = (data.t4LlmConfig) || {};
   const t4EnabledEl  = document.getElementById('t4Enabled');
-  const t4ProviderEl = document.getElementById('t4Provider');
-  const t4ModelEl    = document.getElementById('t4Model');
   const t4ApiKeyEl   = document.getElementById('t4ApiKey');
   const t4BaseUrlEl  = document.getElementById('t4BaseUrl');
   const t4TimeoutEl  = document.getElementById('t4TimeoutSec');
   if (t4EnabledEl)  t4EnabledEl.checked  = !!t4.enabled;
-  if (t4ProviderEl) t4ProviderEl.value   = t4.provider  || 'anthropic';
-  if (t4ModelEl)    t4ModelEl.value      = t4.model     || '';
+  t4SettingsLoad(t4.provider, t4.model);   // sets provider, populates model dropdown, hides/shows Base URL
   if (t4ApiKeyEl) { t4ApiKeyEl.value = ''; t4ApiKeyEl.placeholder = t4.t4ApiKeySet ? '(API key saved — leave blank to keep)' : 'sk-...'; }
   if (t4BaseUrlEl)  t4BaseUrlEl.value    = t4.baseUrl   || '';
   if (t4TimeoutEl)  t4TimeoutEl.value    = t4.timeoutMs ? Math.round(t4.timeoutMs / 1000) : 10;

@@ -1611,7 +1611,8 @@ function locatorRender() {
   tbody.innerHTML = pageItems.map(l => {
     const isAuto = (l.description || '').toLowerCase().includes('auto-captured');
     const autoTag = isAuto ? `<span class="badge" style="background:#7c3aed;color:#fff;font-size:10px;margin-left:4px">Auto</span>` : '';
-    const truncSel = l.selector.length > 60 ? `<span title="${escHtml(l.selector)}">${escHtml(l.selector.substring(0, 60))}…</span>` : escHtml(l.selector);
+    const _sel = l.selector ?? '';
+    const truncSel = _sel.length > 60 ? `<span title="${escHtml(_sel)}">${escHtml(_sel.substring(0, 60))}…</span>` : escHtml(_sel);
 
     // ── Stability Badge (pill) ────────────────────────────────────────────────
     // Reflects PRIMARY locator health based on REAL test run history.
@@ -2214,7 +2215,9 @@ async function healLogLoad() {
   try {
     const res = await fetch(`/api/heal-log?projectId=${encodeURIComponent(currentProjectId)}&limit=500`);
     if (!res.ok) { _healLog = []; healLogRender(); return; }
-    _healLog = await res.json();
+    const raw = await res.json();
+    // Filter out diagnostic trace entries — only show real heal events that resolved a locator
+    _healLog = raw.filter(e => e.healed && !e.t3llm);
   } catch { _healLog = []; }
   healLogRender();
   // Update count badge
@@ -2237,9 +2240,12 @@ function healLogRender() {
   }
 
   const tierBadge = t => {
-    const colours = { T2: '#2563eb', T3: '#7c3aed', T4: '#16a34a' };
-    const bg = colours[t] || '#6b7280';
-    return `<span style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:${bg};color:#fff">${escHtml(t || '—')}</span>`;
+    const tier = (t || '').toUpperCase();
+    const colours = { 'T2': '#2563eb', 'T3': '#7c3aed', 'T3-LLM': '#9333ea', 'T3-DOM': '#7c3aed', 'T4-PENDING': '#d97706', 'T4': '#d97706' };
+    const labels  = { 'T2': 'T2 Auto', 'T3': 'T3 DOM', 'T3-LLM': 'T3 LLM', 'T3-DOM': 'T3 DOM', 'T4-PENDING': 'T4 Pending', 'T4': 'T4 Pending' };
+    const bg    = colours[tier] || '#6b7280';
+    const label = labels[tier]  || t || '—';
+    return `<span style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:${bg};color:#fff">${escHtml(label)}</span>`;
   };
   const confDot = c => c >= 80 ? '🟢' : c >= 60 ? '🟡' : '🔴';
   const shortId = id => id ? id.substring(0, 8) + '…' : '—';
@@ -7949,10 +7955,15 @@ function histRender() {
     const reportBtn = isDone
       ? `<button class="btn btn-secondary btn-xs" onclick="histOpenReport('${escHtml(r.runId)}')">&#128196; View Report</button>`
       : `<span style="color:#858585;font-size:11px">In Progress</span>`;
-    // Self-healing badge — only shown when at least 1 T2 heal occurred during this run
-    const healBadge = (r.healCount && r.healCount > 0)
-      ? `<span title="${r.healCount} step(s) auto-healed by T2 Alternatives Fallback" style="margin-left:5px;background:#7c3aed;color:#fff;border-radius:3px;padding:1px 5px;font-size:10px;cursor:default">🩹 Healed ${r.healCount}</span>`
-      : '';
+    // Self-healing badge — shown when at least 1 heal occurred during this run
+    const healBadge = (() => {
+      if (!r.healCount || r.healCount < 1) return '';
+      const tiers = r.healTiers || {};
+      const tierStr = Object.keys(tiers).length
+        ? Object.entries(tiers).map(([t, n]) => `${t}×${n}`).join(', ')
+        : 'Auto';
+      return `<span title="${r.healCount} step(s) auto-healed [${tierStr}]" style="margin-left:5px;background:#7c3aed;color:#fff;border-radius:3px;padding:1px 5px;font-size:10px;cursor:default">🩹 Healed ${r.healCount}</span>`;
+    })();
     // Derive browsers from test events (populated by parser) or from run record field
     const browserSet = new Set((r.tests || []).map(t => t.browser).filter(Boolean));
     if (r.browsers && Array.isArray(r.browsers)) r.browsers.forEach(b => browserSet.add(b));
@@ -9025,6 +9036,7 @@ async function _debugApplyRetry(stepIdx, stepNum) {
       locatorType,
       value,
       frameContext,
+      keyword: kwVal || undefined,  // include edited keyword so gate.json can override spec's hardcoded kw
     }),
   }).catch(() => { });
 }

@@ -758,20 +758,29 @@
       ? parent.className.split(/\s+/).filter(c => c && c.length >= 2 && c.length <= 40)[0] || null
       : null;
     return {
-      tag:          el.tagName.toLowerCase(),
-      text:         text && text.length <= 100 ? text : null,
-      ariaLabel:    el.getAttribute('aria-label') || null,
-      role:         el.getAttribute('role') || null,
+      tag:                el.tagName.toLowerCase(),
+      text:               text && text.length <= 100 ? text : null,
+      ariaLabel:          el.getAttribute('aria-label') || null,
+      role:               el.getAttribute('role') || null,
       classes,
-      placeholder:  el.getAttribute('placeholder') || null,
-      testId:       el.getAttribute('data-testid') || null,
-      parentTag:    parent ? parent.tagName.toLowerCase() : null,
-      parentId:     (parent && parent.id && !isDynamicId(parent.id)) ? parent.id : null,
-      parentClass:  parentCls,
-      domDepth:     depth,
-      siblingIndex: siblings.indexOf(el),
-      capturedAt:   new Date().toISOString(),
-      capturedFrom: 'recorder',
+      placeholder:        el.getAttribute('placeholder') || null,
+      testId:             el.getAttribute('data-testid') || null,
+      // Extended fingerprint fields (v5+)
+      name:               el.getAttribute('name') || null,
+      id:                 (el.id && !isDynamicId(el.id)) ? el.id : null,
+      type:               el.getAttribute('type') || null,
+      dataid:             el.getAttribute('data-id') || el.getAttribute('dataid') || null,
+      // Derive shadow context at event fire time from the DOM — not from a module var
+      // (module vars reset synchronously before async event fires)
+      isShadow:           (function() { const r = el.getRootNode(); return r instanceof ShadowRoot; })(),
+      shadowHostSelector: (function() { const r = el.getRootNode(); return (r instanceof ShadowRoot && r.host) ? shadowHostSelector(r.host) : null; })(),
+      parentTag:          parent ? parent.tagName.toLowerCase() : null,
+      parentId:           (parent && parent.id && !isDynamicId(parent.id)) ? parent.id : null,
+      parentClass:        parentCls,
+      domDepth:           depth,
+      siblingIndex:       siblings.indexOf(el),
+      capturedAt:         new Date().toISOString(),
+      capturedFrom:       'recorder',
     };
   }
 
@@ -845,10 +854,13 @@
    */
   function buildStepMeta(el, primarySel) {
     if (!el || el.nodeType !== 1) return {};
+    // Read iframe context stored on the element's owner document at inject time
+    const iframeSel = (el.ownerDocument && el.ownerDocument.__qaIframeSelector) || null;
     return {
-      healingProfile:  buildHealingProfile(el),
+      healingProfile:  { ...buildHealingProfile(el), iframeSelector: iframeSel },
       alternatives:    buildAlternatives(el, primarySel),
       importanceScore: computeImportanceScore(el),
+      iframeSelector:  iframeSel,
       pageKey:         normalizePageKey(window.location.href),
     };
   }
@@ -1421,6 +1433,39 @@
   // Start toast observer (body guaranteed present — recorder injected at DOMContentLoaded)
   toastObserver.observe(document.body || document.documentElement, { childList: true, subtree: true });
 
+  // ── Context tracking — iframe + shadow host ───────────────────────────────────
+  // Set before attaching listeners to a non-main-frame root so that buildStepMeta
+  // can embed the correct frame/shadow context in the healing profile.
+  let _currentIframeSelector  = null;  // CSS selector for the <iframe> element, e.g. 'iframe[src*="input-box"]'
+  let _currentShadowHost      = null;  // CSS selector for the shadow host, e.g. '#userName'
+
+  // Derive a stable CSS selector for an <iframe> element (for Playwright frameLocator)
+  function iframeSelector(iframe) {
+    if (iframe.id && !isDynamicId(iframe.id)) return `#${iframe.id}`;
+    const src = iframe.getAttribute('src') || '';
+    if (src) {
+      // Use a substring of the src path — enough to uniquely identify the frame
+      try {
+        const url  = new URL(src, window.location.href);
+        const slug = url.pathname.replace(/\/$/, '').split('/').pop() || url.hostname;
+        if (slug) return `iframe[src*="${slug}"]`;
+      } catch { /**/ }
+    }
+    // Fall back to nth-of-type among all iframes on the page
+    const iframes = Array.from(document.querySelectorAll('iframe'));
+    const idx     = iframes.indexOf(iframe);
+    return idx >= 0 ? `iframe:nth-of-type(${idx + 1})` : 'iframe';
+  }
+
+  // Derive a stable CSS selector for a shadow host element
+  function shadowHostSelector(host) {
+    if (host.id && !isDynamicId(host.id)) return `#${host.id}`;
+    const cls = host.className && typeof host.className === 'string'
+      ? host.className.trim().split(/\s+/).slice(0, 2).map(c => `.${c}`).join('')
+      : '';
+    return cls ? `${host.tagName.toLowerCase()}${cls}` : host.tagName.toLowerCase();
+  }
+
   // ── Attach listeners to a root ────────────────────────────────────────────────
   function attachToRoot(root) {
     root.addEventListener('click',  handleClick,  true);
@@ -1430,12 +1475,15 @@
   }
 
   // ── Shadow DOM ────────────────────────────────────────────────────────────────
-  function injectIntoShadowRoot(shadowRoot) {
+  function injectIntoShadowRoot(shadowRoot, hostEl) {
+    // Shadow host context is now derived at event fire time via el.getRootNode()
+    // in buildHealingProfile — no module-level tracking needed here.
     attachToRoot(shadowRoot);
+
     const obs = new MutationObserver(mutations => {
       mutations.forEach(m => {
         m.addedNodes.forEach(node => {
-          if (node.shadowRoot) injectIntoShadowRoot(node.shadowRoot);
+          if (node.shadowRoot) injectIntoShadowRoot(node.shadowRoot, node);
         });
       });
     });
@@ -1444,7 +1492,7 @@
 
   function scanForShadowRoots(root) {
     root.querySelectorAll('*').forEach(el => {
-      if (el.shadowRoot) injectIntoShadowRoot(el.shadowRoot);
+      if (el.shadowRoot) injectIntoShadowRoot(el.shadowRoot, el);
     });
   }
 
@@ -1453,6 +1501,9 @@
     try {
       const doc = iframe.contentDocument;
       if (!doc) return;
+      // Track which iframe we're injecting into — stored on the document so
+      // event handlers inside the iframe can read it at fire time.
+      doc.__qaIframeSelector = iframeSelector(iframe);
       attachToRoot(doc);
       scanForShadowRoots(doc);
     } catch { /* cross-origin — skip */ }

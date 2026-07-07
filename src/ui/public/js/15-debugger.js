@@ -687,6 +687,7 @@ async function _debugApplyRetry(stepIdx, stepNum) {
       locatorType,
       value,
       frameContext,
+      keyword: kwVal || undefined,  // include edited keyword so gate.json can override spec's hardcoded kw
     }),
   }).catch(() => { });
 }

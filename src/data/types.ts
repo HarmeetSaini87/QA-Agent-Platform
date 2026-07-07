@@ -97,21 +97,28 @@ export interface LocatorAlternative {
 }
 
 export interface HealingProfile {
-  tag:          string;
-  text:         string | null;
-  ariaLabel:    string | null;
-  role:         string | null;
-  classes:      string[];
-  placeholder:  string | null;
-  testId:       string | null;
-  parentTag:    string | null;
-  parentId:     string | null;
-  parentClass:  string | null;
-  domDepth:     number;
-  siblingIndex: number;
-  capturedAt:   string;
-  capturedFrom: 'recorder' | 'prescan' | 'manual';
-  widgetRule?:  string | null;
+  tag:                string;
+  text:               string | null;
+  ariaLabel:          string | null;
+  role:               string | null;
+  classes:            string[];
+  placeholder:        string | null;
+  testId:             string | null;
+  // Extended fingerprint fields (populated by recorder v5+; optional for backward compat)
+  name?:               string | null;  // element name attribute — strong signal for form inputs
+  id?:                 string | null;  // stable non-dynamic element id
+  type?:               string | null;  // input type attribute (text/email/password etc.)
+  dataid?:             string | null;  // custom data-id / dataid attribute
+  isShadow?:           boolean;        // true when captured inside a shadow root
+  shadowHostSelector?: string | null;  // CSS selector of the nearest shadow host
+  parentTag:          string | null;
+  parentId:           string | null;
+  parentClass:        string | null;
+  domDepth:           number;
+  siblingIndex:       number;
+  capturedAt:         string;
+  capturedFrom:       'recorder' | 'prescan' | 'manual';
+  widgetRule?:        string | null;
 }
 
 export interface HealingStats {
@@ -216,6 +223,7 @@ export interface Locator {
   healingProfile?:   HealingProfile;       // element fingerprint for similarity matching
   healingStats?:     HealingStats;         // runtime heal event counters
   pageKey?:          string | null;        // normalised URL at time of recording
+  iframeSelector?:   string | null;        // CSS selector for the <iframe> element e.g. 'iframe[src*="input-box"]'
   frameContext?:     string | null;        // iframe selector when locator lives inside iframe e.g. "#flowIframe"
   // ── Name provenance (naming preservation feature) ─────────────────────────
   nameSource?:       'auto' | 'user';      // 'auto' = recorder-generated, 'user' = human-renamed (immutable to recorder)

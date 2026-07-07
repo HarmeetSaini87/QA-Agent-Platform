@@ -4,7 +4,11 @@
       "name": "Navigation",
       "keywords": [
         {
-          "key": "GOTO", "label": "GoToURL", "needsLocator": false, "needsValue": true, "valueHint": "https://... or ${varName}",
+          "key": "GOTO",
+          "label": "GoToURL",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "https://... or ${varName}",
           "helpLabel": "Navigates the browser to a URL",
           "tooltip": {
             "what": "Opens a URL in the browser. Use this as the first step to land on your application.",
@@ -13,7 +17,11 @@
           }
         },
         {
-          "key": "RELOAD", "label": "Reload Page", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "RELOAD",
+          "label": "Reload Page",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Refreshes the current browser page",
           "tooltip": {
             "what": "Reloads the current page — same as pressing F5. Use after actions that require a page refresh to reflect changes.",
@@ -22,7 +30,11 @@
           }
         },
         {
-          "key": "BACK", "label": "Go Back", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "BACK",
+          "label": "Go Back",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Clicks the browser Back button",
           "tooltip": {
             "what": "Navigates to the previous page in browser history — same as clicking the Back button.",
@@ -31,12 +43,55 @@
           }
         },
         {
-          "key": "FORWARD", "label": "Go Forward", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "FORWARD",
+          "label": "Go Forward",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Clicks the browser Forward button",
           "tooltip": {
             "what": "Navigates forward in browser history — same as clicking the Forward button.",
             "example": "No locator or value needed.",
             "tip": "Only works if you have previously gone Back. Rarely used in automation."
+          }
+        },
+        {
+          "key": "OPEN NEW TAB",
+          "label": "Open New Tab",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "https://url (optional)",
+          "helpLabel": "Opens a new browser tab and switches focus to it",
+          "tooltip": {
+            "what": "Opens a new browser tab. If a URL is provided it navigates there immediately.",
+            "example": "Value: https://example.com",
+            "tip": "After opening, subsequent steps run on the new tab."
+          }
+        },
+        {
+          "key": "MAXIMIZE WINDOW",
+          "label": "Maximize Window",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Sets viewport to 1920x1080 (desktop full-screen)",
+          "tooltip": {
+            "what": "Sets the browser viewport to 1920x1080.",
+            "example": "(no value needed)",
+            "tip": "Use at test start for full-screen layout."
+          }
+        },
+        {
+          "key": "SET VIEWPORT",
+          "label": "Set Viewport Size",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "{\"width\":1280,\"height\":720}",
+          "helpLabel": "Sets browser viewport to specific dimensions",
+          "tooltip": {
+            "what": "Resizes the viewport to given pixel dimensions. Useful for responsive testing.",
+            "example": "Value: {\"width\":375,\"height\":812}  (iPhone)\nValue: {\"width\":1440,\"height\":900}  (desktop)",
+            "tip": "Combine with ASSERT VISUAL for responsive screenshot tests."
           }
         }
       ]
@@ -45,7 +100,11 @@
       "name": "Actions",
       "keywords": [
         {
-          "key": "CLICK", "label": "Click", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "CLICK",
+          "label": "Click",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Clicks a button, link or any clickable element",
           "tooltip": {
             "what": "Simulates a mouse click on a button, link, menu item, icon or any element.",
@@ -54,7 +113,11 @@
           }
         },
         {
-          "key": "DBLCLICK", "label": "Double Click", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "DBLCLICK",
+          "label": "Double Click",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Double-clicks an element (e.g. to open edit mode)",
           "tooltip": {
             "what": "Performs two rapid clicks on an element. Some applications open edit mode or a detail view on double-click.",
@@ -63,7 +126,11 @@
           }
         },
         {
-          "key": "FILL", "label": "Fill", "needsLocator": true, "needsValue": true, "valueHint": "Text to type",
+          "key": "FILL",
+          "label": "Fill",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Text to type",
           "helpLabel": "Clears and types text into an input field",
           "tooltip": {
             "what": "Clears any existing content and types the given value into a text input, email, search or textarea field.",
@@ -72,7 +139,11 @@
           }
         },
         {
-          "key": "TYPE", "label": "Type (slow)", "needsLocator": true, "needsValue": true, "valueHint": "Text to type",
+          "key": "TYPE",
+          "label": "Type (slow)",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Text to type",
           "helpLabel": "Types character-by-character — safe for passwords with special characters",
           "tooltip": {
             "what": "Types the value one character at a time with a small delay between each keystroke. This is required for password fields containing # or other special characters that Fill may break.",
@@ -81,7 +152,11 @@
           }
         },
         {
-          "key": "CLEAR", "label": "Clear Field", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "CLEAR",
+          "label": "Clear Field",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Clears all text from an input field",
           "tooltip": {
             "what": "Removes all existing content from a text input. Use before Fill if the field already has a value you want to replace.",
@@ -90,7 +165,11 @@
           }
         },
         {
-          "key": "DATE PICKER", "label": "Date Picker", "needsLocator": true, "needsValue": true, "valueHint": "e.g. 02 Apr 2026  or  2026-04-02  or  04/02/2026",
+          "key": "DATE PICKER",
+          "label": "Date Picker",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "e.g. 02 Apr 2026  or  2026-04-02  or  04/02/2026",
           "helpLabel": "Opens a Bootstrap date picker and selects the given date",
           "tooltip": {
             "what": "Clicks the date input field to open a Bootstrap Datepicker widget, navigates to the correct month/year using the < > arrows, and clicks the target day. Handles navigation across any number of months automatically.",
@@ -99,7 +178,11 @@
           }
         },
         {
-          "key": "TOGGLE", "label": "Toggle Switch", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "TOGGLE",
+          "label": "Toggle Switch",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Toggles a switch or checkbox on or off",
           "tooltip": {
             "what": "Clicks a toggle switch or ARIA switch to change its state.",
@@ -108,7 +191,11 @@
           }
         },
         {
-          "key": "RICH TEXT", "label": "Type Rich Text", "needsLocator": true, "needsValue": true, "valueHint": "Text to type in editor",
+          "key": "RICH TEXT",
+          "label": "Type Rich Text",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Text to type in editor",
           "helpLabel": "Types content into a rich text editor (Quill, TipTap, CKEditor, Froala)",
           "tooltip": {
             "what": "Clears and types into a rich text editor.",
@@ -117,7 +204,11 @@
           }
         },
         {
-          "key": "MULTISELECT", "label": "Multi Select", "needsLocator": true, "needsValue": true, "valueHint": "Option A, Option B",
+          "key": "MULTISELECT",
+          "label": "Multi Select",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Option A, Option B",
           "helpLabel": "Selects one or more options from a multi-select widget",
           "tooltip": {
             "what": "Selects multiple options by label.",
@@ -126,7 +217,11 @@
           }
         },
         {
-          "key": "STAR RATING", "label": "Set Star Rating", "needsLocator": true, "needsValue": true, "valueHint": "e.g. 3",
+          "key": "STAR RATING",
+          "label": "Set Star Rating",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "e.g. 3",
           "helpLabel": "Sets a star rating value (e.g. 3 for 3 stars)",
           "tooltip": {
             "what": "Clicks the Nth star in a rating widget.",
@@ -135,7 +230,11 @@
           }
         },
         {
-          "key": "COMBOBOX SELECT", "label": "Combobox Select", "needsLocator": true, "needsValue": true, "valueHint": "Option text to select (e.g. Male, Mr., Jain)",
+          "key": "COMBOBOX SELECT",
+          "label": "Combobox Select",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Option text to select (e.g. Male, Mr., Jain)",
           "helpLabel": "Opens a custom combobox/PrimeNG dropdown and selects an option by text",
           "tooltip": {
             "what": "Clicks the combobox trigger to open its options panel, waits for the panel to appear, then clicks the option matching the given text. Use this for PrimeNG p-dropdown, Angular Material mat-select, and any custom dropdown that is NOT a native <select> element.",
@@ -144,7 +243,11 @@
           }
         },
         {
-          "key": "SELECT", "label": "Select", "needsLocator": true, "needsValue": true, "valueHint": "Option text or value",
+          "key": "SELECT",
+          "label": "Select",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Option text or value",
           "helpLabel": "Selects an option from a <select> dropdown",
           "tooltip": {
             "what": "Chooses an option from a standard HTML dropdown (select element). Use the visible option text or the option's value attribute.",
@@ -153,7 +256,11 @@
           }
         },
         {
-          "key": "CHECK", "label": "Check", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "CHECK",
+          "label": "Check",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Ticks a checkbox to the checked state",
           "tooltip": {
             "what": "Checks a checkbox if it is not already checked. Has no effect if the checkbox is already ticked.",
@@ -162,7 +269,11 @@
           }
         },
         {
-          "key": "UNCHECK", "label": "Uncheck", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "UNCHECK",
+          "label": "Uncheck",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Unticks a checkbox to the unchecked state",
           "tooltip": {
             "what": "Unchecks a checkbox if it is currently checked. Has no effect if already unticked.",
@@ -171,7 +282,11 @@
           }
         },
         {
-          "key": "HOVER", "label": "Hover", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "HOVER",
+          "label": "Hover",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Moves the mouse over an element to reveal hover menus or tooltips",
           "tooltip": {
             "what": "Moves the mouse pointer over an element without clicking. Use to trigger dropdown menus, reveal hidden buttons, or show tooltips.",
@@ -180,7 +295,11 @@
           }
         },
         {
-          "key": "FOCUS", "label": "Focus", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "FOCUS",
+          "label": "Focus",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Moves keyboard focus to an element",
           "tooltip": {
             "what": "Sets the keyboard focus on an element — equivalent to clicking into a field without typing. Useful to trigger validation or reveal dynamic fields.",
@@ -189,7 +308,11 @@
           }
         },
         {
-          "key": "PRESS KEY", "label": "Press Key", "needsLocator": false, "needsValue": true, "valueHint": "e.g. Enter, Tab, Escape, ArrowDown",
+          "key": "PRESS KEY",
+          "label": "Press Key",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "e.g. Enter, Tab, Escape, ArrowDown",
           "helpLabel": "Presses a keyboard key",
           "tooltip": {
             "what": "Simulates pressing a keyboard key. Common uses: submit a form with Enter, dismiss a modal with Escape, move between fields with Tab.",
@@ -198,7 +321,11 @@
           }
         },
         {
-          "key": "DRAG DROP", "label": "Drag & Drop", "needsLocator": true, "needsValue": true, "valueHint": "Target element locator",
+          "key": "DRAG DROP",
+          "label": "Drag & Drop",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Target element locator",
           "helpLabel": "Drags an element and drops it onto a target element",
           "tooltip": {
             "what": "Drags the source element (Locator) and drops it onto the target element (Value). Used for reordering lists, kanban boards or file drop zones.",
@@ -207,7 +334,11 @@
           }
         },
         {
-          "key": "UPLOAD FILE", "label": "Upload File", "needsLocator": true, "needsValue": true, "valueHint": "Absolute file path",
+          "key": "UPLOAD FILE",
+          "label": "Upload File",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Absolute file path",
           "helpLabel": "Uploads a file using a file input element",
           "tooltip": {
             "what": "Attaches a file to a file upload input. The locator targets the <input type=\"file\"> element and the value is the full path to the file on disk.",
@@ -216,7 +347,11 @@
           }
         },
         {
-          "key": "SCROLL TO", "label": "Scroll To", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "SCROLL TO",
+          "label": "Scroll To",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Scrolls the page to bring an element into view",
           "tooltip": {
             "what": "Scrolls the page until the target element is visible in the viewport. Use before interacting with elements that are off-screen.",
@@ -225,7 +360,11 @@
           }
         },
         {
-          "key": "SELECT ALL", "label": "Select All Text", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "SELECT ALL",
+          "label": "Select All Text",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Selects all text inside an input or text area",
           "tooltip": {
             "what": "Triple-clicks the element to select all its text content. Use before typing to replace the full content of a field.",
@@ -234,7 +373,11 @@
           }
         },
         {
-          "key": "RIGHT CLICK", "label": "Right Click", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "RIGHT CLICK",
+          "label": "Right Click",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Right-clicks an element to open its context menu",
           "tooltip": {
             "what": "Performs a right-click (secondary click) on the target element. Used to open context menus, custom right-click panels, or inline action menus.",
@@ -243,7 +386,11 @@
           }
         },
         {
-          "key": "CLICK AT COORDS", "label": "Click At Coordinates", "needsLocator": true, "needsValue": true, "valueHint": "{\"x\": 120, \"y\": 45}",
+          "key": "CLICK AT COORDS",
+          "label": "Click At Coordinates",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "{\"x\": 120, \"y\": 45}",
           "helpLabel": "Clicks at specific x,y pixel coordinates within an element (for canvas UIs)",
           "tooltip": {
             "what": "Clicks at a specific pixel position relative to the element's top-left corner. Required for canvas-based UIs (charts, diagram editors, drawing tools) where Playwright cannot target sub-elements.",
@@ -252,7 +399,11 @@
           }
         },
         {
-          "key": "CANVAS DRAG", "label": "Canvas Drag", "needsLocator": true, "needsValue": true, "valueHint": "{\"fromX\":100,\"fromY\":200,\"toX\":400,\"toY\":200}",
+          "key": "CANVAS DRAG",
+          "label": "Canvas Drag",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "{\"fromX\":100,\"fromY\":200,\"toX\":400,\"toY\":200}",
           "helpLabel": "Drags from one pixel coordinate to another within a canvas element (flow builders, charts)",
           "tooltip": {
             "what": "Performs a pixel-precise mouse drag entirely within a <canvas> element. Used for flow builder node repositioning, chart range selection, diagram editor connections, and drawing tools where sub-elements have no DOM selectors.",
@@ -261,7 +412,11 @@
           }
         },
         {
-          "key": "RF NODE DRAG", "label": "RF Node Drag", "needsLocator": true, "needsValue": true, "valueHint": "{\"nodeId\":\"My Node\",\"fromFlow\":{\"x\":100,\"y\":200},\"toFlow\":{\"x\":400,\"y\":200}}",
+          "key": "RF NODE DRAG",
+          "label": "RF Node Drag",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "{\"nodeId\":\"My Node\",\"fromFlow\":{\"x\":100,\"y\":200},\"toFlow\":{\"x\":400,\"y\":200}}",
           "helpLabel": "Drags a React Flow node to a new position (flow-space coordinates)",
           "tooltip": {
             "what": "Repositions a node in a React Flow canvas. Uses flow-space coordinates that are stable across zoom/pan changes — the recorder captures these automatically by normalizing the viewport transform.",
@@ -270,7 +425,11 @@
           }
         },
         {
-          "key": "RF CONNECT", "label": "RF Connect Nodes", "needsLocator": false, "needsValue": true, "valueHint": "{\"sourceNode\":\"Node A\",\"sourceHandle\":\"source\",\"targetNode\":\"Node B\",\"targetHandle\":\"target\"}",
+          "key": "RF CONNECT",
+          "label": "RF Connect Nodes",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "{\"sourceNode\":\"Node A\",\"sourceHandle\":\"source\",\"targetNode\":\"Node B\",\"targetHandle\":\"target\"}",
           "helpLabel": "Creates an edge by dragging from source handle to target handle in React Flow",
           "tooltip": {
             "what": "Records an edge connection gesture between two React Flow nodes. Uses semantic node labels and handle positions — stable across layout re-renders. Falls back to flow-space coordinates if handles are not found at replay time.",
@@ -279,7 +438,11 @@
           }
         },
         {
-          "key": "RF PAN", "label": "RF Pan Canvas", "needsLocator": false, "needsValue": true, "valueHint": "{\"dx\":100,\"dy\":50}",
+          "key": "RF PAN",
+          "label": "RF Pan Canvas",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "{\"dx\":100,\"dy\":50}",
           "helpLabel": "Pans the React Flow canvas by dragging the background pane",
           "tooltip": {
             "what": "Replays a canvas pan gesture (dragging blank area). Stores the screen-space delta in pixels. Applied from the center of the pane so it is independent of viewport size.",
@@ -288,7 +451,11 @@
           }
         },
         {
-          "key": "RF DROP NODE", "label": "RF Drop Node", "needsLocator": false, "needsValue": true, "valueHint": "{\"nodeType\":\"decision\",\"dropFlow\":{\"x\":300,\"y\":200}}",
+          "key": "RF DROP NODE",
+          "label": "RF Drop Node",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "{\"nodeType\":\"decision\",\"dropFlow\":{\"x\":300,\"y\":200}}",
           "helpLabel": "Drops a new node from sidebar onto the React Flow canvas via HTML5 drag-and-drop",
           "tooltip": {
             "what": "Simulates an HTML5 DnD sidebar→canvas drop. Dispatches dragover + drop events with the correct dataTransfer data at the recorded flow-space coordinates. The node type is captured from dataTransfer.getData('application/reactflow').",
@@ -297,7 +464,11 @@
           }
         },
         {
-          "key": "JS CLICK", "label": "JS Click", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "JS CLICK",
+          "label": "JS Click",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Clicks an element using JavaScript — bypasses visibility checks",
           "tooltip": {
             "what": "Fires a click event via JavaScript directly on the element. Use when normal Click fails due to the element being overlaid, obscured, or not fully visible to Playwright.",
@@ -306,7 +477,11 @@
           }
         },
         {
-          "key": "SELECT BY INDEX", "label": "Select By Index", "needsLocator": true, "needsValue": true, "valueHint": "0-based index (e.g. 0 for first option)",
+          "key": "SELECT BY INDEX",
+          "label": "Select By Index",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "0-based index (e.g. 0 for first option)",
           "helpLabel": "Selects a dropdown option by its position (0 = first)",
           "tooltip": {
             "what": "Selects a <select> option by its 0-based index position rather than by text or value. Use when option text is dynamic or unknown at script-write time.",
@@ -315,7 +490,11 @@
           }
         },
         {
-          "key": "DRAG BY OFFSET", "label": "Drag By Offset", "needsLocator": true, "needsValue": true, "valueHint": "x,y offset in pixels (e.g. 100,0 or -50,200)",
+          "key": "DRAG BY OFFSET",
+          "label": "Drag By Offset",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "x,y offset in pixels (e.g. 100,0 or -50,200)",
           "helpLabel": "Drags an element by a pixel offset (x, y) from its current position",
           "tooltip": {
             "what": "Picks up the target element and moves it by the specified pixel offset (deltaX, deltaY). Use for sliders, resizable panels, or canvas elements where there is no fixed drop target.",
@@ -324,7 +503,11 @@
           }
         },
         {
-          "key": "CLICK N TIMES", "label": "Click N Times", "needsLocator": true, "needsValue": true, "valueHint": "Number of clicks (e.g. 3)",
+          "key": "CLICK N TIMES",
+          "label": "Click N Times",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Number of clicks (e.g. 3)",
           "helpLabel": "Clicks an element a specified number of times",
           "tooltip": {
             "what": "Clicks the target element N times in sequence with a short delay between each click. Useful for increment/decrement buttons, quantity controls, or rating stars.",
@@ -333,7 +516,11 @@
           }
         },
         {
-          "key": "HOVER AND CLICK", "label": "Hover & Click", "needsLocator": true, "needsValue": true, "valueHint": "Locator of element to click after hover",
+          "key": "HOVER AND CLICK",
+          "label": "Hover & Click",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Locator of element to click after hover",
           "helpLabel": "Hovers over an element then clicks a revealed child element",
           "tooltip": {
             "what": "Hovers over the Locator element to reveal hidden children (e.g. a dropdown, tooltip, or action menu), then clicks the element specified in the Value field.",
@@ -342,7 +529,11 @@
           }
         },
         {
-          "key": "PROMPT TYPE", "label": "Prompt Type", "needsLocator": false, "needsValue": true, "valueHint": "Text to type into the prompt, then accept",
+          "key": "PROMPT TYPE",
+          "label": "Prompt Type",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Text to type into the prompt, then accept",
           "helpLabel": "Types text into a browser prompt dialog and accepts it",
           "tooltip": {
             "what": "Intercepts a browser window.prompt() dialog, types the given text into it, and accepts it. Used when an action triggers a native browser prompt asking for user input.",
@@ -351,12 +542,133 @@
           }
         },
         {
-          "key": "SWITCH TO WINDOW", "label": "Switch to Window", "needsLocator": false, "needsValue": true, "valueHint": "Window index (0 = first/original) or title substring",
+          "key": "SWITCH TO WINDOW",
+          "label": "Switch to Window",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Window index (0 = first/original) or title substring",
           "helpLabel": "Switches focus to another open browser window or tab",
           "tooltip": {
             "what": "Switches the active page context to another browser window or tab. Use index 0 for the original window, 1 for the second, etc. Or provide a partial title to match by title.",
             "example": "Value: 1         →  switch to the second opened window\nValue: Patient Portal  →  switch to window whose title contains 'Patient Portal'",
             "tip": "Always switch back to the main window (Value: 0) when done. Use New Tab Wait before this step if waiting for a window to open."
+          }
+        },
+        {
+          "key": "TRIPLE CLICK",
+          "label": "Triple Click",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Triple-clicks to select all text in an element",
+          "tooltip": {
+            "what": "Sends three rapid clicks — the standard way to select all text in an input.",
+            "example": "Locator: #search-input\nLocator: input[name=\"username\"]",
+            "tip": "Follow with Fill or Type to replace the selected content."
+          }
+        },
+        {
+          "key": "CLEAR AND FILL",
+          "label": "Clear and Fill",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "new text value",
+          "helpLabel": "Clears an input field then fills it with a new value in one step",
+          "tooltip": {
+            "what": "Combines Clear + Fill. Clears existing content then sets the field to the given value.",
+            "example": "Locator: #email\nValue: newemail@example.com",
+            "tip": "Use when the field already has a value that must be replaced."
+          }
+        },
+        {
+          "key": "MOUSE DOWN",
+          "label": "Mouse Down",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Dispatches a mousedown event on the element",
+          "tooltip": {
+            "what": "Simulates pressing the mouse button down without releasing. Useful for drag handles.",
+            "example": "Locator: .drag-handle",
+            "tip": "Pair with MOUSE UP on the target to complete a drag."
+          }
+        },
+        {
+          "key": "MOUSE UP",
+          "label": "Mouse Up",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Dispatches a mouseup event on the element",
+          "tooltip": {
+            "what": "Simulates releasing the mouse button. Use after MOUSE DOWN to complete a drag.",
+            "example": "Locator: .drop-zone",
+            "tip": "Use DRAG DROP for simple drags; MOUSE DOWN + MOUSE UP for complex multi-step drags."
+          }
+        },
+        {
+          "key": "SCROLL DOWN",
+          "label": "Scroll Down",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "300 (pixels)",
+          "helpLabel": "Scrolls the page or element down by N pixels",
+          "tooltip": {
+            "what": "Scrolls the window or a scoped element down by the specified pixels.",
+            "example": "Value: 500\nLocator: .scrollable-panel  (scope to element)",
+            "tip": "Leave locator blank to scroll the main window."
+          }
+        },
+        {
+          "key": "SCROLL UP",
+          "label": "Scroll Up",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "300 (pixels)",
+          "helpLabel": "Scrolls the page or element up by N pixels",
+          "tooltip": {
+            "what": "Scrolls the window or a scoped element up by the specified pixels.",
+            "example": "Value: 500\nLocator: .scrollable-list",
+            "tip": "Leave locator blank to scroll the main window."
+          }
+        },
+        {
+          "key": "SCROLL TO TOP",
+          "label": "Scroll to Top",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Scrolls to the very top of the page or element",
+          "tooltip": {
+            "what": "Instantly scrolls to position 0,0 of the page or scoped element.",
+            "example": "(no value needed)",
+            "tip": "Useful before asserting elements near the page top."
+          }
+        },
+        {
+          "key": "SCROLL TO BOTTOM",
+          "label": "Scroll to Bottom",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Scrolls to the very bottom of the page or element",
+          "tooltip": {
+            "what": "Instantly scrolls to the bottom of the page or scoped element.",
+            "example": "(no value needed)\nLocator: .infinite-scroll-container",
+            "tip": "Use to trigger lazy-loaded content or to reach footer elements."
+          }
+        },
+        {
+          "key": "SCROLL INTO VIEW",
+          "label": "Scroll Into View",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Scrolls until the target element is visible in the viewport",
+          "tooltip": {
+            "what": "Uses scrollIntoViewIfNeeded to bring the element into the visible area.",
+            "example": "Locator: #submit-btn\nLocator: .terms-checkbox",
+            "tip": "Playwright does this automatically before most interactions, but use explicitly when needed."
           }
         }
       ]
@@ -365,7 +677,11 @@
       "name": "Assertions",
       "keywords": [
         {
-          "key": "ASSERT VISIBLE", "label": "Assert Visible", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT VISIBLE",
+          "label": "Assert Visible",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies an element is visible on the page",
           "tooltip": {
             "what": "Confirms the element exists and is visible to the user. The test fails if the element is hidden or not in the DOM.",
@@ -374,7 +690,11 @@
           }
         },
         {
-          "key": "ASSERT HIDDEN", "label": "Assert Hidden", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT HIDDEN",
+          "label": "Assert Hidden",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies an element is NOT visible (hidden or removed)",
           "tooltip": {
             "what": "Confirms the element is no longer visible — either hidden by CSS or removed from the DOM. Use after Delete to confirm a record is gone.",
@@ -383,7 +703,11 @@
           }
         },
         {
-          "key": "ASSERT TEXT", "label": "Assert Text", "needsLocator": true, "needsValue": true, "valueHint": "Expected text",
+          "key": "ASSERT TEXT",
+          "label": "Assert Text",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Expected text",
           "helpLabel": "Verifies an element contains the expected text",
           "tooltip": {
             "what": "Checks that the element's visible text contains the expected value. The match is partial — the element just needs to include the text, not match it exactly.",
@@ -392,7 +716,11 @@
           }
         },
         {
-          "key": "ASSERT VALUE", "label": "Assert Value", "needsLocator": true, "needsValue": true, "valueHint": "Expected field value",
+          "key": "ASSERT VALUE",
+          "label": "Assert Value",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Expected field value",
           "helpLabel": "Verifies an input field contains the expected value",
           "tooltip": {
             "what": "Checks the current value inside an input, select or textarea field. Use to verify a form loaded with the correct pre-filled data.",
@@ -401,7 +729,11 @@
           }
         },
         {
-          "key": "ASSERT ATTRIBUTE", "label": "Assert Attribute", "needsLocator": true, "needsValue": true, "valueHint": "attributeName=expectedValue",
+          "key": "ASSERT ATTRIBUTE",
+          "label": "Assert Attribute",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "attributeName=expectedValue",
           "helpLabel": "Verifies an element has the expected HTML attribute value",
           "tooltip": {
             "what": "Checks a specific HTML attribute on the element. Format the value as attributeName=expectedValue.",
@@ -410,7 +742,11 @@
           }
         },
         {
-          "key": "ASSERT COUNT", "label": "Assert Count", "needsLocator": true, "needsValue": true, "valueHint": "Expected number of elements",
+          "key": "ASSERT COUNT",
+          "label": "Assert Count",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Expected number of elements",
           "helpLabel": "Verifies the number of matching elements on the page",
           "tooltip": {
             "what": "Counts all elements matching the locator and compares to the expected number. Use to verify how many rows, items or results are shown.",
@@ -419,7 +755,11 @@
           }
         },
         {
-          "key": "ASSERT URL", "label": "Assert URL", "needsLocator": false, "needsValue": true, "valueHint": "Expected URL or partial URL",
+          "key": "ASSERT URL",
+          "label": "Assert URL",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Expected URL or partial URL",
           "helpLabel": "Verifies the current browser URL",
           "tooltip": {
             "what": "Checks that the current page URL contains the expected value. Use after navigation or login to confirm you landed on the right page.",
@@ -428,7 +768,11 @@
           }
         },
         {
-          "key": "ASSERT TITLE", "label": "Assert Title", "needsLocator": false, "needsValue": true, "valueHint": "Expected page title",
+          "key": "ASSERT TITLE",
+          "label": "Assert Title",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Expected page title",
           "helpLabel": "Verifies the browser tab page title",
           "tooltip": {
             "what": "Checks the HTML <title> of the page — the text shown in the browser tab.",
@@ -437,7 +781,11 @@
           }
         },
         {
-          "key": "ASSERT CHECKED", "label": "Assert Checked", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT CHECKED",
+          "label": "Assert Checked",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies a checkbox is in the checked (ticked) state",
           "tooltip": {
             "what": "Confirms the checkbox is currently ticked. Fails if it is unchecked.",
@@ -446,7 +794,11 @@
           }
         },
         {
-          "key": "ASSERT UNCHECKED", "label": "Assert Unchecked", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT UNCHECKED",
+          "label": "Assert Unchecked",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies a checkbox is in the unchecked (unticked) state",
           "tooltip": {
             "what": "Confirms the checkbox is NOT ticked. Fails if it is currently checked.",
@@ -455,7 +807,11 @@
           }
         },
         {
-          "key": "ASSERT EDITABLE", "label": "Assert Editable", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT EDITABLE",
+          "label": "Assert Editable",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies an input or textarea is editable (not read-only or disabled)",
           "tooltip": {
             "what": "Confirms the element accepts user input — it is neither disabled nor read-only.",
@@ -464,7 +820,11 @@
           }
         },
         {
-          "key": "ASSERT READONLY", "label": "Assert Read-Only", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT READONLY",
+          "label": "Assert Read-Only",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies an input field is read-only (cannot be typed into)",
           "tooltip": {
             "what": "Confirms the element has the readonly attribute set — the user can see the value but cannot change it.",
@@ -473,7 +833,11 @@
           }
         },
         {
-          "key": "ASSERT EMPTY", "label": "Assert Empty", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT EMPTY",
+          "label": "Assert Empty",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies an input or element contains no text / is empty",
           "tooltip": {
             "what": "Confirms the target element has no text content and no value. Works on inputs, textareas and container elements.",
@@ -482,7 +846,11 @@
           }
         },
         {
-          "key": "ASSERT FOCUSED", "label": "Assert Focused", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT FOCUSED",
+          "label": "Assert Focused",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies the element currently has keyboard focus",
           "tooltip": {
             "what": "Confirms the element is the currently focused element on the page (i.e. document.activeElement).",
@@ -491,7 +859,11 @@
           }
         },
         {
-          "key": "ASSERT CLASS", "label": "Assert Class", "needsLocator": true, "needsValue": true, "valueHint": "Expected CSS class name (e.g. active)",
+          "key": "ASSERT CLASS",
+          "label": "Assert Class",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Expected CSS class name (e.g. active)",
           "helpLabel": "Verifies an element has the specified CSS class applied",
           "tooltip": {
             "what": "Checks that the element's class list contains the given CSS class name. Partial match — the element may have additional classes.",
@@ -500,7 +872,11 @@
           }
         },
         {
-          "key": "ASSERT CSS", "label": "Assert CSS", "needsLocator": true, "needsValue": true, "valueHint": "property:value (e.g. color:rgb(255,0,0))",
+          "key": "ASSERT CSS",
+          "label": "Assert CSS",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "property:value (e.g. color:rgb(255,0,0))",
           "helpLabel": "Verifies a computed CSS property on an element has the expected value",
           "tooltip": {
             "what": "Reads the element's computed style and checks that the given CSS property matches the expected value. Format: property:value separated by a colon.",
@@ -509,7 +885,11 @@
           }
         },
         {
-          "key": "ASSERT RESPONSE OK", "label": "Assert Response OK", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "ASSERT RESPONSE OK",
+          "label": "Assert Response OK",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies the last intercepted HTTP response returned a 2xx status",
           "tooltip": {
             "what": "Asserts that the most recently intercepted network response had a successful HTTP status code (200–299). Requires an active network intercept set up earlier in the test.",
@@ -518,7 +898,11 @@
           }
         },
         {
-          "key": "ASSERT ENABLED", "label": "Assert Enabled", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT ENABLED",
+          "label": "Assert Enabled",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies a button or input is enabled (clickable)",
           "tooltip": {
             "what": "Confirms the element is enabled and interactive — not grayed out or disabled.",
@@ -527,7 +911,11 @@
           }
         },
         {
-          "key": "ASSERT DISABLED", "label": "Assert Disabled", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "ASSERT DISABLED",
+          "label": "Assert Disabled",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Verifies a button or input is disabled (greyed out)",
           "tooltip": {
             "what": "Confirms the element is disabled and cannot be interacted with.",
@@ -536,7 +924,11 @@
           }
         },
         {
-          "key": "ASSERT CONTAINS", "label": "Assert Contains", "needsLocator": true, "needsValue": true, "valueHint": "Text to find inside element",
+          "key": "ASSERT CONTAINS",
+          "label": "Assert Contains",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Text to find inside element",
           "helpLabel": "Verifies an element's content contains given text",
           "tooltip": {
             "what": "Similar to Assert Text but specifically checks partial text containment within an element's full content.",
@@ -545,7 +937,11 @@
           }
         },
         {
-          "key": "WAIT FOR TOAST", "label": "Wait For Toast", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "WAIT FOR TOAST",
+          "label": "Wait For Toast",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits for any toast / notification message to appear",
           "tooltip": {
             "what": "Pauses the test until a toast, snackbar or alert notification appears anywhere on the page. No locator or text value needed — detects any visible notification element.",
@@ -554,7 +950,11 @@
           }
         },
         {
-          "key": "ASSERT TOAST", "label": "Assert Toast", "needsLocator": false, "needsValue": true, "valueHint": "Expected message text (partial match)",
+          "key": "ASSERT TOAST",
+          "label": "Assert Toast",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Expected message text (partial match)",
           "helpLabel": "Waits for a toast message and verifies its text",
           "tooltip": {
             "what": "Waits for a toast, snackbar or alert notification to appear and checks that it contains the expected text. No locator needed — scans the full page for any notification element.",
@@ -563,7 +963,11 @@
           }
         },
         {
-          "key": "ASSERT NOT CONTAINS", "label": "Assert Not Contains", "needsLocator": true, "needsValue": true, "valueHint": "Text that must NOT appear in the element",
+          "key": "ASSERT NOT CONTAINS",
+          "label": "Assert Not Contains",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Text that must NOT appear in the element",
           "helpLabel": "Verifies an element's content does NOT contain the given text",
           "tooltip": {
             "what": "Asserts that the target element's text does not include the specified value. Use for negative checks — confirming an error message is gone, a deleted item no longer appears, etc.",
@@ -572,7 +976,11 @@
           }
         },
         {
-          "key": "ASSERT COUNT GT", "label": "Assert Count GreaterThan", "needsLocator": true, "needsValue": true, "valueHint": "Minimum count (exclusive, e.g. 0 means at least 1)",
+          "key": "ASSERT COUNT GT",
+          "label": "Assert Count GreaterThan",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Minimum count (exclusive, e.g. 0 means at least 1)",
           "helpLabel": "Verifies the element count is greater than the given number",
           "tooltip": {
             "what": "Asserts that the number of matching elements exceeds the given value. Use to confirm at least N results exist — e.g. 'at least 1 search result', 'more than 0 rows in grid'.",
@@ -581,7 +989,11 @@
           }
         },
         {
-          "key": "ASSERT COUNT LT", "label": "Assert Count LessThan", "needsLocator": true, "needsValue": true, "valueHint": "Maximum count (exclusive, e.g. 10 means fewer than 10)",
+          "key": "ASSERT COUNT LT",
+          "label": "Assert Count LessThan",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Maximum count (exclusive, e.g. 10 means fewer than 10)",
           "helpLabel": "Verifies the element count is less than the given number",
           "tooltip": {
             "what": "Asserts that the number of matching elements is fewer than the given value. Use to enforce upper limits — e.g. 'no more than 5 errors shown', 'fewer than 10 items in queue'.",
@@ -590,7 +1002,11 @@
           }
         },
         {
-          "key": "ASSERT GREATER THAN", "label": "Assert Greater Than", "needsLocator": true, "needsValue": true, "valueHint": "Numeric threshold (e.g. 100)",
+          "key": "ASSERT GREATER THAN",
+          "label": "Assert Greater Than",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Numeric threshold (e.g. 100)",
           "helpLabel": "Verifies a numeric value in an element is greater than the threshold",
           "tooltip": {
             "what": "Reads the text of the target element, parses it as a number, and asserts it is greater than the given value. Use for price checks, score validations, quantity assertions.",
@@ -599,7 +1015,11 @@
           }
         },
         {
-          "key": "ASSERT LESS THAN", "label": "Assert Less Than", "needsLocator": true, "needsValue": true, "valueHint": "Numeric threshold (e.g. 1000)",
+          "key": "ASSERT LESS THAN",
+          "label": "Assert Less Than",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Numeric threshold (e.g. 1000)",
           "helpLabel": "Verifies a numeric value in an element is less than the threshold",
           "tooltip": {
             "what": "Reads the text of the target element, parses it as a number, and asserts it is less than the given value. Use for validating caps, limits or maximum allowed values.",
@@ -608,7 +1028,11 @@
           }
         },
         {
-          "key": "ASSERT VISUAL", "label": "Assert Visual", "needsLocator": true, "needsValue": false, "valueHint": "Threshold 0–100 (default 10 = 10% pixel diff tolerance)",
+          "key": "ASSERT VISUAL",
+          "label": "Assert Visual",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "Threshold 0–100 (default 10 = 10% pixel diff tolerance)",
           "helpLabel": "Captures a screenshot and compares it to the stored baseline — locator = element only; blank = full page",
           "visualLocatorOptional": true,
           "tooltip": {
@@ -618,7 +1042,11 @@
           }
         },
         {
-          "key": "ASSERT URL NOT", "label": "Assert URL Not", "needsLocator": false, "needsValue": true, "valueHint": "URL or partial URL that must NOT be current",
+          "key": "ASSERT URL NOT",
+          "label": "Assert URL Not",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "URL or partial URL that must NOT be current",
           "helpLabel": "Verifies the current page URL does NOT contain the given value",
           "tooltip": {
             "what": "Asserts that the browser's current URL does not contain the specified text. Use to confirm a redirect did NOT happen, or that the user is not on an error/login page.",
@@ -627,7 +1055,11 @@
           }
         },
         {
-          "key": "ASSERT TITLE NOT", "label": "Assert Title Not", "needsLocator": false, "needsValue": true, "valueHint": "Text that must NOT appear in the page title",
+          "key": "ASSERT TITLE NOT",
+          "label": "Assert Title Not",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Text that must NOT appear in the page title",
           "helpLabel": "Verifies the page title does NOT contain the given text",
           "tooltip": {
             "what": "Asserts that the browser tab title does not contain the specified value. Use to confirm an error page or wrong section did not load.",
@@ -636,7 +1068,11 @@
           }
         },
         {
-          "key": "ASSERT ATTR NOT", "label": "Assert Attr Not", "needsLocator": true, "needsValue": true, "valueHint": "attributeName=unexpectedValue",
+          "key": "ASSERT ATTR NOT",
+          "label": "Assert Attr Not",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "attributeName=unexpectedValue",
           "helpLabel": "Verifies an element's attribute does NOT have the given value",
           "tooltip": {
             "what": "Asserts that an element's attribute value does NOT equal the expected value. Use to confirm a state change happened — e.g. 'aria-disabled is no longer true', 'class no longer contains active'.",
@@ -645,12 +1081,146 @@
           }
         },
         {
-          "key": "ASSERT ATTR CONTAINS", "label": "Assert Attr Contains", "needsLocator": true, "needsValue": true, "valueHint": "attributeName=partialValue",
+          "key": "ASSERT ATTR CONTAINS",
+          "label": "Assert Attr Contains",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "attributeName=partialValue",
           "helpLabel": "Verifies an element's attribute contains the given partial value",
           "tooltip": {
             "what": "Asserts that an element's attribute value contains (partial match) the expected text. Most useful for class attribute checks where a class name is one of many.",
             "example": "Locator: #nav-patients  Value: class=active     →  tab has the active class\nLocator: #status-badge  Value: class=badge-green →  badge has green styling\nLocator: #modal         Value: class=visible     →  modal is open",
             "tip": "Format: attributeName=partialValue. For class checks, just include the class name fragment — no need for the full class string."
+          }
+        },
+        {
+          "key": "ASSERT NOT EMPTY",
+          "label": "Assert Not Empty",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Asserts that an element is not empty",
+          "tooltip": {
+            "what": "Fails if the element has no text content or empty value.",
+            "example": "Locator: #result-count\nLocator: input#patient-name",
+            "tip": "Use ASSERT EMPTY for the opposite check."
+          }
+        },
+        {
+          "key": "ASSERT PLACEHOLDER",
+          "label": "Assert Placeholder",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "placeholder text",
+          "helpLabel": "Asserts the placeholder attribute of an input field",
+          "tooltip": {
+            "what": "Checks the input placeholder attribute exactly matches the expected text.",
+            "example": "Locator: input#search\nValue: Search patients...",
+            "tip": "Verify that form fields reset correctly after clearing."
+          }
+        },
+        {
+          "key": "ASSERT SELECTED",
+          "label": "Assert Selected Option",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "option value or text",
+          "helpLabel": "Asserts the current selected value of a dropdown",
+          "tooltip": {
+            "what": "Checks that the native HTML select element has the expected option selected.",
+            "example": "Locator: select#country\nValue: India",
+            "tip": "For PrimeNG p-dropdown use ASSERT TEXT on the displayed value element."
+          }
+        },
+        {
+          "key": "ASSERT TABLE ROW COUNT",
+          "label": "Assert Table Row Count",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "expectedCount",
+          "helpLabel": "Asserts the number of rows in a table",
+          "tooltip": {
+            "what": "Counts tr elements inside tbody and asserts the total equals the expected number.",
+            "example": "Locator: #patients-table  (optional)\nValue: 10",
+            "tip": "Set locator to scope to a specific table when multiple tables exist."
+          }
+        },
+        {
+          "key": "ASSERT TABLE CELL",
+          "label": "Assert Table Cell",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "row,col,expectedText",
+          "helpLabel": "Asserts the text content of a specific table cell",
+          "tooltip": {
+            "what": "Locates the Nth row and Mth column in a table and asserts the cell contains expected text.",
+            "example": "Locator: #appointments-table\nValue: 1,3,Dr. Smith  (row 1, column 3)",
+            "tip": "Rows and columns are 1-indexed."
+          }
+        },
+        {
+          "key": "ASSERT RESPONSE BODY",
+          "label": "Assert Response Body",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "expected text fragment",
+          "helpLabel": "Asserts the last intercepted API response body contains text",
+          "tooltip": {
+            "what": "Checks that the response body from WAIT RESPONSE contains the expected string.",
+            "example": "Value: {\"status\":\"success\"}",
+            "tip": "Requires a WAIT RESPONSE or CALL API step before this assertion."
+          }
+        },
+        {
+          "key": "ASSERT RESPONSE HEADER",
+          "label": "Assert Response Header",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "header-name=expected-value",
+          "helpLabel": "Asserts a header value in the last intercepted response",
+          "tooltip": {
+            "what": "Checks that the specified response header contains the expected value.",
+            "example": "Value: content-type=application/json\nValue: cache-control=no-store",
+            "tip": "Use WAIT RESPONSE before this step."
+          }
+        },
+        {
+          "key": "ASSERT STATUS CODE",
+          "label": "Assert Status Code",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "200",
+          "helpLabel": "Asserts the HTTP status code of the last intercepted response",
+          "tooltip": {
+            "what": "Checks the last API response returned the expected HTTP status code.",
+            "example": "Value: 200\nValue: 201\nValue: 404",
+            "tip": "Use after WAIT RESPONSE or CALL API."
+          }
+        },
+        {
+          "key": "ASSERT ARIA ROLE",
+          "label": "Assert ARIA Role",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "button | checkbox | dialog",
+          "helpLabel": "Asserts the ARIA role of an element",
+          "tooltip": {
+            "what": "Checks the element ARIA role attribute matches the expected value.",
+            "example": "Locator: .modal-container\nValue: dialog",
+            "tip": "Use to verify accessibility markup is correct."
+          }
+        },
+        {
+          "key": "ASSERT ARIA LABEL",
+          "label": "Assert ARIA Label",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "expected aria-label text",
+          "helpLabel": "Asserts the aria-label attribute of an element",
+          "tooltip": {
+            "what": "Checks the element has the exact aria-label attribute value.",
+            "example": "Locator: button.close-btn\nValue: Close dialog",
+            "tip": "Combine with ASSERT ARIA ROLE for full accessibility checks."
           }
         }
       ]
@@ -659,7 +1229,11 @@
       "name": "Wait",
       "keywords": [
         {
-          "key": "WAIT SELECTOR", "label": "Wait For Element", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "WAIT SELECTOR",
+          "label": "Wait For Element",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits until an element appears in the DOM",
           "tooltip": {
             "what": "Pauses the test until the element exists in the page DOM. Use before interacting with elements that load dynamically.",
@@ -668,7 +1242,11 @@
           }
         },
         {
-          "key": "WAIT VISIBLE", "label": "Wait Visible", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "WAIT VISIBLE",
+          "label": "Wait Visible",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits until an element becomes visible on screen",
           "tooltip": {
             "what": "Pauses until the element is visible to the user (in DOM and not hidden). More reliable than Wait For Element when elements are present but hidden.",
@@ -677,7 +1255,11 @@
           }
         },
         {
-          "key": "WAIT HIDDEN", "label": "Wait Hidden", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "WAIT HIDDEN",
+          "label": "Wait Hidden",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits until an element disappears from view",
           "tooltip": {
             "what": "Pauses until the element is no longer visible. Use after closing modals or waiting for loading spinners to finish.",
@@ -686,7 +1268,11 @@
           }
         },
         {
-          "key": "WAIT PAGE LOAD", "label": "Wait PageLoad", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "WAIT PAGE LOAD",
+          "label": "Wait PageLoad",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits for the full page to finish loading",
           "tooltip": {
             "what": "Waits until the browser reports the page has fully loaded (networkidle state). Use after navigation, form submit or any action that triggers a page reload.",
@@ -695,7 +1281,11 @@
           }
         },
         {
-          "key": "WAIT NAVIGATION", "label": "Wait Navigation", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "WAIT NAVIGATION",
+          "label": "Wait Navigation",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits for page navigation to complete after a click",
           "tooltip": {
             "what": "Waits for the browser to complete a navigation triggered by a link click or button that redirects to a new page.",
@@ -704,7 +1294,11 @@
           }
         },
         {
-          "key": "WAIT RESPONSE", "label": "Wait For API Response", "needsLocator": false, "needsValue": true, "valueHint": "URL pattern (partial is fine)",
+          "key": "WAIT RESPONSE",
+          "label": "Wait For API Response",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "URL pattern (partial is fine)",
           "helpLabel": "Waits for a specific API/network response before continuing",
           "tooltip": {
             "what": "Pauses the test until a network response matching the URL pattern is received. Useful after form submits that call an API in the background.",
@@ -713,7 +1307,11 @@
           }
         },
         {
-          "key": "WAIT ENABLED", "label": "Wait Enabled", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "WAIT ENABLED",
+          "label": "Wait Enabled",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits until a button or input becomes enabled (not disabled)",
           "tooltip": {
             "what": "Pauses the test until the target element is no longer disabled. Extremely common after form fill — the Save/Submit button only activates once required fields are valid.",
@@ -722,7 +1320,11 @@
           }
         },
         {
-          "key": "WAIT TEXT", "label": "Wait For Text", "needsLocator": true, "needsValue": true, "valueHint": "Text to wait for inside the element",
+          "key": "WAIT TEXT",
+          "label": "Wait For Text",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Text to wait for inside the element",
           "helpLabel": "Waits until an element's text contains the expected value",
           "tooltip": {
             "what": "Pauses the test until the target element contains the specified text. Essential for async updates where element text changes after an API call completes.",
@@ -731,7 +1333,11 @@
           }
         },
         {
-          "key": "WAIT ALERT", "label": "Wait For Alert", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "WAIT ALERT",
+          "label": "Wait For Alert",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits for a browser alert dialog to appear",
           "tooltip": {
             "what": "Pauses the test until a native browser alert dialog appears. Use before Accept Dialog or Dismiss Dialog when the alert is triggered asynchronously (e.g. after an API response).",
@@ -740,12 +1346,68 @@
           }
         },
         {
-          "key": "WAIT DISABLED", "label": "Wait Disabled", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "WAIT DISABLED",
+          "label": "Wait Disabled",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits until an element becomes disabled",
           "tooltip": {
             "what": "Pauses the test until the target element has the disabled attribute. Use in scenarios where an action disables a control (e.g. a Submit button disables after click to prevent double-submit).",
             "example": "Locator: #submit-btn  →  wait until submit is disabled (processing started)\nLocator: #edit-btn    →  wait until edit button is locked during save",
             "tip": "Useful for verifying that double-submission protection is working correctly."
+          }
+        },
+        {
+          "key": "WAIT TIMEOUT",
+          "label": "Wait (Timeout)",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "1000 (milliseconds)",
+          "helpLabel": "Pauses test execution for a fixed number of milliseconds",
+          "tooltip": {
+            "what": "Adds an unconditional pause. Use sparingly — prefer event-driven waits.",
+            "example": "Value: 500\nValue: 2000",
+            "tip": "Always prefer WAIT VISIBLE or WAIT SELECTOR over fixed timeouts."
+          }
+        },
+        {
+          "key": "WAIT FOR URL",
+          "label": "Wait For URL",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "/dashboard or URL fragment",
+          "helpLabel": "Waits until the page URL contains the specified fragment",
+          "tooltip": {
+            "what": "Polls the URL until it contains the given string. Useful after form submissions.",
+            "example": "Value: /patients/list\nValue: /success",
+            "tip": "Timeout is 15 seconds."
+          }
+        },
+        {
+          "key": "WAIT FOR ATTRIBUTE",
+          "label": "Wait For Attribute",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "attr=value  e.g. aria-expanded=true",
+          "helpLabel": "Waits until an element has a specific attribute value",
+          "tooltip": {
+            "what": "Polls the element until the given attribute equals the expected value.",
+            "example": "Locator: #accordion-panel\nValue: aria-expanded=true",
+            "tip": "Timeout is 15 seconds."
+          }
+        },
+        {
+          "key": "WAIT FOR COUNT",
+          "label": "Wait For Count",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "expected count (number)",
+          "helpLabel": "Waits until a locator matches exactly N elements",
+          "tooltip": {
+            "what": "Polls until the number of matching elements equals the expected count.",
+            "example": "Locator: .patient-row\nValue: 5",
+            "tip": "Timeout is 15 seconds."
           }
         }
       ]
@@ -754,7 +1416,11 @@
       "name": "Frames & Tabs",
       "keywords": [
         {
-          "key": "ACCEPT DIALOG", "label": "Accept Dialog", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "ACCEPT DIALOG",
+          "label": "Accept Dialog",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Clicks OK / Accept on a browser confirm, alert or prompt dialog",
           "tooltip": {
             "what": "Handles browser-native dialogs (confirm, alert, prompt) by clicking the OK/Accept button. Place this step BEFORE the action that triggers the dialog.",
@@ -763,7 +1429,11 @@
           }
         },
         {
-          "key": "DISMISS DIALOG", "label": "Dismiss Dialog", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "DISMISS DIALOG",
+          "label": "Dismiss Dialog",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Clicks Cancel / Dismiss on a browser confirm or prompt dialog",
           "tooltip": {
             "what": "Handles browser-native dialogs (confirm, prompt) by clicking the Cancel/Dismiss button. Place this step BEFORE the action that triggers the dialog.",
@@ -772,7 +1442,11 @@
           }
         },
         {
-          "key": "SWITCH FRAME", "label": "Switch to Frame", "needsLocator": true, "needsValue": false, "valueHint": "iframe locator",
+          "key": "SWITCH FRAME",
+          "label": "Switch to Frame",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "iframe locator",
           "helpLabel": "Switches the test context into an iframe",
           "tooltip": {
             "what": "Moves the test focus inside an embedded iframe. All subsequent steps will interact with elements inside that iframe until you Switch to Main Frame.",
@@ -781,7 +1455,11 @@
           }
         },
         {
-          "key": "SWITCH MAIN", "label": "Switch to Main Frame", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "SWITCH MAIN",
+          "label": "Switch to Main Frame",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Returns focus from an iframe back to the main page",
           "tooltip": {
             "what": "Exits the current iframe and returns test focus to the main page. Always use this after finishing actions inside a Switch to Frame block.",
@@ -790,7 +1468,11 @@
           }
         },
         {
-          "key": "NEW TAB WAIT", "label": "Wait for New Tab", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "NEW TAB WAIT",
+          "label": "Wait for New Tab",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Waits for a new browser tab or popup to open",
           "tooltip": {
             "what": "Pauses and switches focus to a newly opened browser tab or popup window. Use when a Click opens a link in a new tab.",
@@ -799,7 +1481,11 @@
           }
         },
         {
-          "key": "CLOSE TAB", "label": "Close Tab", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "CLOSE TAB",
+          "label": "Close Tab",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Closes the current browser tab",
           "tooltip": {
             "what": "Closes the currently active browser tab and returns focus to the previous tab.",
@@ -813,7 +1499,11 @@
       "name": "Screenshot & Media",
       "keywords": [
         {
-          "key": "SCREENSHOT", "label": "Screenshot", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "SCREENSHOT",
+          "label": "Screenshot",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Captures a full-page screenshot at this point in the test",
           "tooltip": {
             "what": "Takes a screenshot of the entire visible page and saves it with the test results. Use to capture evidence of test execution.",
@@ -822,7 +1512,11 @@
           }
         },
         {
-          "key": "SCREENSHOT ELEM", "label": "Screenshot Element", "needsLocator": true, "needsValue": false, "valueHint": "",
+          "key": "SCREENSHOT ELEM",
+          "label": "Screenshot Element",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Captures a screenshot of a specific element only",
           "tooltip": {
             "what": "Takes a cropped screenshot of just the specified element. Use to capture a specific widget, chart, table or form.",
@@ -836,7 +1530,11 @@
       "name": "Retrieve & Store",
       "keywords": [
         {
-          "key": "GET ATTRIBUTE", "label": "Get Attribute", "needsLocator": true, "needsValue": true, "valueHint": "Attribute name (e.g. href, data-id, value)",
+          "key": "GET ATTRIBUTE",
+          "label": "Get Attribute",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Attribute name (e.g. href, data-id, value)",
           "helpLabel": "Reads an element attribute and saves it as a variable",
           "tooltip": {
             "what": "Reads the specified attribute from the target element and stores the result in a variable. The variable name is set in the 'Save As' field. Use {{var.name}} in any later step to reference it.",
@@ -845,7 +1543,11 @@
           }
         },
         {
-          "key": "GET CURRENT URL", "label": "Get Current URL", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "GET CURRENT URL",
+          "label": "Get Current URL",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Captures the current page URL and saves it as a variable",
           "tooltip": {
             "what": "Reads the browser's current URL and stores the full URL string in a variable. Set the variable name in the 'Save As' field. Useful for capturing redirected URLs or dynamic page links.",
@@ -854,7 +1556,11 @@
           }
         },
         {
-          "key": "GET ALERT TEXT", "label": "Get Alert Text", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "GET ALERT TEXT",
+          "label": "Get Alert Text",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Captures the message text from a browser alert dialog",
           "tooltip": {
             "what": "Intercepts the next browser alert dialog, reads its message text, stores it in a variable (Save As field), then dismisses the dialog. Use when you need to assert or log the exact alert message content.",
@@ -863,12 +1569,107 @@
           }
         },
         {
-          "key": "GET NETWORK RESPONSE", "label": "Get Network Response", "needsLocator": false, "needsValue": true, "valueHint": "URL pattern to intercept (e.g. /api/patients)",
+          "key": "GET NETWORK RESPONSE",
+          "label": "Get Network Response",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "URL pattern to intercept (e.g. /api/patients)",
           "helpLabel": "Waits for an API response and saves the response body as a variable",
           "tooltip": {
             "what": "Waits for a network response whose URL contains the given pattern, reads the JSON response body, and stores it as a string in the Save As variable. Use to capture API-generated IDs, tokens or data for use in later steps.",
             "example": "Value: /api/patients/create  Save As: createResponse  →  captures {patientId:'P-20045',...}\nValue: /api/auth/login      Save As: authResponse    →  captures {token:'abc123',...}",
             "tip": "The response body is stored as a JSON string. Use EVALUATE in a later step with JSON.parse({{var.createResponse}}) to extract specific fields."
+          }
+        },
+        {
+          "key": "GET TEXT",
+          "label": "Get Text",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Reads the text content of an element into a variable",
+          "tooltip": {
+            "what": "Gets the trimmed text content of the matched element and stores it.",
+            "example": "Locator: h1.patient-name\nSave As: patientName",
+            "tip": "Use {{patientName}} token in subsequent Fill or Assert steps."
+          }
+        },
+        {
+          "key": "GET ELEMENT COUNT",
+          "label": "Get Element Count",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Counts matching elements and stores the number in a variable",
+          "tooltip": {
+            "what": "Counts all elements matching the locator and stores the count as a string.",
+            "example": "Locator: .patient-row\nSave As: rowCount",
+            "tip": "Use in ASSERT VALUE: Value: {{rowCount}}"
+          }
+        },
+        {
+          "key": "GET SELECTED OPTION",
+          "label": "Get Selected Option",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Gets the text of the currently selected option",
+          "tooltip": {
+            "what": "Reads the visible text of the selected option in a native HTML select element.",
+            "example": "Locator: select#country\nSave As: selectedCountry",
+            "tip": "For PrimeNG dropdowns use GET ATTRIBUTE on the displayed value element."
+          }
+        },
+        {
+          "key": "GET INNER HTML",
+          "label": "Get Inner HTML",
+          "needsLocator": true,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Gets the innerHTML of an element into a variable",
+          "tooltip": {
+            "what": "Captures the raw HTML markup inside the element.",
+            "example": "Locator: .report-section\nSave As: reportHTML",
+            "tip": "Use GET TEXT for plain text; GET INNER HTML only when markup is needed."
+          }
+        },
+        {
+          "key": "GET PAGE TITLE",
+          "label": "Get Page Title",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Gets the current page title into a variable",
+          "tooltip": {
+            "what": "Reads the document title and stores it.",
+            "example": "Save As: pageTitle",
+            "tip": "Combine with ASSERT VALUE to verify the title after navigation."
+          }
+        },
+        {
+          "key": "GET COOKIE",
+          "label": "Get Cookie",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "cookie-name",
+          "helpLabel": "Reads a browser cookie value into a variable",
+          "tooltip": {
+            "what": "Finds the named cookie and stores its value.",
+            "example": "Value: auth-token\nSave As: authToken",
+            "tip": "Returns empty string if the cookie does not exist."
+          }
+        },
+        {
+          "key": "GET LOCAL STORAGE",
+          "label": "Get Local Storage",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "storage-key",
+          "helpLabel": "Reads a localStorage item into a variable",
+          "tooltip": {
+            "what": "Gets the value of the specified key from localStorage.",
+            "example": "Value: userPreferences\nSave As: prefs",
+            "tip": "Returns empty string if the key does not exist."
           }
         }
       ]
@@ -877,7 +1678,11 @@
       "name": "Custom",
       "keywords": [
         {
-          "key": "CALL FUNCTION", "label": "Call Function", "needsLocator": false, "needsValue": true, "valueHint": "Select a Common Function",
+          "key": "CALL FUNCTION",
+          "label": "Call Function",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Select a Common Function",
           "helpLabel": "Runs a reusable Common Function (e.g. login, logout, navigate to module)",
           "tooltip": {
             "what": "Executes a pre-defined Common Function — a saved sequence of steps that can be reused across many test scripts. Use this for repetitive flows like Login, Logout or standard navigation.",
@@ -886,7 +1691,11 @@
           }
         },
         {
-          "key": "LOG", "label": "Log Message", "needsLocator": false, "needsValue": true, "valueHint": "Message to write to the test log",
+          "key": "LOG",
+          "label": "Log Message",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Message to write to the test log",
           "helpLabel": "Writes a custom message to the test execution log",
           "tooltip": {
             "what": "Adds a descriptive message to the test run output. Use to mark important checkpoints in the log for easier debugging.",
@@ -895,7 +1704,11 @@
           }
         },
         {
-          "key": "FILE CHOOSER", "label": "File Chooser", "needsLocator": true, "needsValue": true, "valueHint": "Full file path e.g. C:\\Downloads\\report.xlsx",
+          "key": "FILE CHOOSER",
+          "label": "File Chooser",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "Full file path e.g. C:\\Downloads\\report.xlsx",
           "helpLabel": "Clicks a Choose File button and selects a file from the OS dialog",
           "tooltip": {
             "what": "Intercepts the native OS file picker dialog that opens when a Choose File / Browse button is clicked. Sets the selected file without the dialog ever appearing on screen. Use this when UPLOAD FILE does not work because the input is hidden behind a button.",
@@ -904,7 +1717,11 @@
           }
         },
         {
-          "key": "SET VARIABLE", "label": "Set Variable", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "SET VARIABLE",
+          "label": "Set Variable",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Captures a value from the page and saves it for use in later steps",
           "tooltip": {
             "what": "Reads a value from the page (element text, input value, or JavaScript expression) and stores it under a name. Choose 📌 Session scope (this script only) or 🌐 Global scope (shared across all scripts in the suite). Use {{var.name}} in any later step's value field to reference it.",
@@ -913,7 +1730,11 @@
           }
         },
         {
-          "key": "EVALUATE", "label": "Run JavaScript", "needsLocator": false, "needsValue": true, "valueHint": "JavaScript expression",
+          "key": "EVALUATE",
+          "label": "Run JavaScript",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "JavaScript expression",
           "helpLabel": "Executes custom JavaScript directly in the browser",
           "tooltip": {
             "what": "Runs a JavaScript snippet in the browser context. Use for advanced scenarios that cannot be handled by standard keywords.",
@@ -922,7 +1743,11 @@
           }
         },
         {
-          "key": "CALL API", "label": "Call API", "needsLocator": false, "needsValue": true, "valueHint": "GET|POST|PUT|DELETE https://url  (body and headers optional)",
+          "key": "CALL API",
+          "label": "Call API",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "GET|POST|PUT|DELETE https://url  (body and headers optional)",
           "helpLabel": "Makes an HTTP API call and optionally saves the response",
           "tooltip": {
             "what": "Sends an HTTP request (GET, POST, PUT, DELETE, PATCH) to a URL and optionally saves the response body as a variable. Supports JSON body and custom headers. URL and body values support {{var.name}} tokens.\n\nFormat: METHOD url\nBody (optional): JSON string in description field prefixed with BODY:\nHeaders: JSON string in description field prefixed with HEADERS:",
@@ -931,7 +1756,11 @@
           }
         },
         {
-          "key": "DATE TOKEN", "label": "📅 Date Tokens (reference)", "needsLocator": false, "needsValue": false, "valueHint": "",
+          "key": "DATE TOKEN",
+          "label": "📅 Date Tokens (reference)",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
           "helpLabel": "Use date tokens in any value field to insert dynamic dates at run time",
           "tooltip": {
             "what": "Date tokens are resolved at spec-generation time and replaced with real date values. Use them inside any value field — FILL, ASSERT TEXT, LOG, etc.\n\n{{date.today}} — today's date as YYYY-MM-DD\n{{date.format('DD/MM/YYYY')}} — today in custom format\n{{date.add(7,'days')}} — 7 days from today\n{{date.subtract(1,'month')}} — 1 month ago\n{{date.diff('2026-01-01','2026-04-19','days')}} — days between two dates",
@@ -945,7 +1774,11 @@
       "name": "Files & Downloads",
       "keywords": [
         {
-          "key": "ASSERT FILE DOWNLOADED", "label": "Assert File Downloaded", "needsLocator": false, "needsValue": true, "valueHint": "Filename or partial filename (e.g. report.pdf or export)",
+          "key": "ASSERT FILE DOWNLOADED",
+          "label": "Assert File Downloaded",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Filename or partial filename (e.g. report.pdf or export)",
           "helpLabel": "Verifies a file was downloaded after a download action",
           "tooltip": {
             "what": "Waits for a download event triggered by the previous action and asserts the downloaded filename contains the expected text. Use after clicking a Download / Export button.",
@@ -954,7 +1787,11 @@
           }
         },
         {
-          "key": "ASSERT DOWNLOAD COUNT", "label": "Assert Download Count", "needsLocator": false, "needsValue": true, "valueHint": "Expected number of downloads (e.g. 1)",
+          "key": "ASSERT DOWNLOAD COUNT",
+          "label": "Assert Download Count",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "Expected number of downloads (e.g. 1)",
           "helpLabel": "Verifies the exact number of files downloaded in this test",
           "tooltip": {
             "what": "Asserts that exactly N download events occurred during this test run. Use after bulk export operations to confirm the expected number of files were generated.",
@@ -963,7 +1800,11 @@
           }
         },
         {
-          "key": "READ EXCEL VALUE", "label": "Read Excel Value", "needsLocator": false, "needsValue": true, "valueHint": "filePath|sheetName|row|col  (e.g. data.xlsx|Sheet1|2|3)",
+          "key": "READ EXCEL VALUE",
+          "label": "Read Excel Value",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "filePath|sheetName|row|col  (e.g. data.xlsx|Sheet1|2|3)",
           "helpLabel": "Reads a cell value from an Excel file and saves it as a variable",
           "tooltip": {
             "what": "Reads a specific cell from an Excel (.xlsx) file on disk and stores the value in a variable (Save As field). Use for data-driven tests where test inputs come from a spreadsheet.",
@@ -972,7 +1813,11 @@
           }
         },
         {
-          "key": "ASSERT EXCEL ROW COUNT", "label": "Assert Excel Row Count", "needsLocator": false, "needsValue": true, "valueHint": "filePath|sheetName|expectedCount  (e.g. export.xlsx|Sheet1|25)",
+          "key": "ASSERT EXCEL ROW COUNT",
+          "label": "Assert Excel Row Count",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "filePath|sheetName|expectedCount  (e.g. export.xlsx|Sheet1|25)",
           "helpLabel": "Verifies the number of data rows in an Excel sheet",
           "tooltip": {
             "what": "Opens an Excel file and counts the number of non-empty rows in the specified sheet. Asserts the count matches the expected value. Use to verify export completeness.",
@@ -981,17 +1826,60 @@
           }
         },
         {
-          "key": "READ PDF TEXT", "label": "Read PDF Text", "needsLocator": false, "needsValue": true, "valueHint": "filePath|textToFind  (e.g. invoice.pdf|Total Amount)",
+          "key": "READ PDF TEXT",
+          "label": "Read PDF Text",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "filePath|textToFind  (e.g. invoice.pdf|Total Amount)",
           "helpLabel": "Reads text from a PDF file and verifies it contains expected content",
           "tooltip": {
             "what": "Opens a PDF file from disk and searches for the expected text anywhere in the document. Use to verify downloaded invoices, reports, or letters contain the correct content.",
             "example": "Value: downloads/invoice-123.pdf|Total Amount: £450.00  →  verify invoice total\nValue: reports/summary.pdf|Patient ID: P-20045         →  verify patient ID in report",
             "tip": "Text search is partial and case-sensitive. The PDF must be a text-based PDF (not a scanned image). File path is relative to the project root."
           }
+        },
+        {
+          "key": "ASSERT FILE EXISTS",
+          "label": "Assert File Exists",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "/path/to/file.pdf",
+          "helpLabel": "Asserts a file exists on the local filesystem",
+          "tooltip": {
+            "what": "Checks the specified file path exists on the runner machine.",
+            "example": "Value: /downloads/report.pdf",
+            "tip": "Use absolute paths for reliability."
+          }
+        },
+        {
+          "key": "ASSERT PDF CONTAINS",
+          "label": "Assert PDF Contains",
+          "needsLocator": true,
+          "needsValue": true,
+          "valueHint": "text to find in PDF",
+          "helpLabel": "Reads a PDF file and asserts it contains text",
+          "tooltip": {
+            "what": "Extracts text from the PDF at the locator path and checks for the expected string.",
+            "example": "Locator: /downloads/report.pdf\nValue: Patient Summary Report",
+            "tip": "Requires pdf-parse package installed in the project."
+          }
+        },
+        {
+          "key": "WRITE CSV",
+          "label": "Write CSV Row",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "col1,col2,col3",
+          "helpLabel": "Appends a row to a CSV file",
+          "tooltip": {
+            "what": "Appends comma-separated values as a new row to the file path in Save As.",
+            "example": "Value: {{name}},{{dob}},{{status}}\nSave As: /output/results.csv",
+            "tip": "File is created if it does not exist. Each call appends one row."
+          }
         }
       ]
-    }
-    ,{
+    },
+    {
       "name": "Browser Control",
       "keywords": [
         {
@@ -1041,6 +1929,123 @@
             "example": "Value: aria-label=Close dialog  →  verify close button is labelled for screen readers\nValue: aria-expanded=true  →  verify accordion panel is open\nValue: aria-disabled=false  →  verify submit button is enabled",
             "tip": "Format: attributeName=expectedValue. The assertion is exact-match. For partial match use ASSERT ATTR CONTAINS instead."
           }
+        },
+        {
+          "key": "SET COOKIE",
+          "label": "Set Cookie",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "name=value [;domain=x] [;path=/]",
+          "helpLabel": "Sets a browser cookie",
+          "tooltip": {
+            "what": "Injects a cookie into the browser context.",
+            "example": "Value: session-token=abc123\nValue: theme=dark;domain=localhost;path=/",
+            "tip": "Domain defaults to localhost if omitted."
+          }
+        },
+        {
+          "key": "DELETE COOKIE",
+          "label": "Delete Cookie",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "cookie-name",
+          "helpLabel": "Deletes a specific browser cookie by name",
+          "tooltip": {
+            "what": "Removes the named cookie from the browser context.",
+            "example": "Value: session-token",
+            "tip": "Use CLEAR COOKIES to remove all cookies."
+          }
+        },
+        {
+          "key": "CLEAR COOKIES",
+          "label": "Clear Cookies",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Clears all browser cookies for the current context",
+          "tooltip": {
+            "what": "Removes all cookies from the browser context.",
+            "example": "(no value needed)",
+            "tip": "Place at test start for a clean cookie state."
+          }
+        },
+        {
+          "key": "SET LOCAL STORAGE",
+          "label": "Set Local Storage",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "key=value",
+          "helpLabel": "Sets a localStorage item",
+          "tooltip": {
+            "what": "Stores a key-value pair in localStorage.",
+            "example": "Value: featureFlag=enabled",
+            "tip": "Call before navigating if the app reads localStorage on load."
+          }
+        },
+        {
+          "key": "CLEAR LOCAL STORAGE",
+          "label": "Clear Local Storage",
+          "needsLocator": false,
+          "needsValue": false,
+          "valueHint": "",
+          "helpLabel": "Clears all localStorage items for the current page",
+          "tooltip": {
+            "what": "Calls localStorage.clear() on the page.",
+            "example": "(no value needed)",
+            "tip": "Use for test isolation between scenarios."
+          }
+        },
+        {
+          "key": "SET GEOLOCATION",
+          "label": "Set Geolocation",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "lat,lng  or  lat,lng,accuracy",
+          "helpLabel": "Sets the browser geolocation to specific coordinates",
+          "tooltip": {
+            "what": "Overrides the browser geolocation to given latitude and longitude.",
+            "example": "Value: 19.0760,72.8777  (Mumbai)\nValue: 37.7749,-122.4194  (San Francisco)",
+            "tip": "Pair with GRANT PERMISSION geolocation before this step."
+          }
+        },
+        {
+          "key": "GRANT PERMISSION",
+          "label": "Grant Permission",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "geolocation | camera | microphone | notifications",
+          "helpLabel": "Grants a browser permission to the page",
+          "tooltip": {
+            "what": "Pre-grants a permission so permission dialogs do not appear.",
+            "example": "Value: geolocation\nValue: camera",
+            "tip": "Grant before using SET GEOLOCATION."
+          }
+        },
+        {
+          "key": "EMULATE DEVICE",
+          "label": "Emulate Device",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "iPhone 15  |  Pixel 7  |  iPad Pro 11",
+          "helpLabel": "Emulates a mobile device viewport and user-agent",
+          "tooltip": {
+            "what": "Sets the viewport and User-Agent to simulate a mobile device.",
+            "example": "Value: iPhone 15\nValue: Pixel 7",
+            "tip": "Use Playwright device names. Combine with ASSERT VISUAL for responsive tests."
+          }
+        },
+        {
+          "key": "BLOCK REQUEST",
+          "label": "Block Request",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "**/analytics/**  or exact URL",
+          "helpLabel": "Blocks network requests matching a URL pattern",
+          "tooltip": {
+            "what": "Intercepts and aborts all requests matching the pattern.",
+            "example": "Value: **/google-analytics.com/**\nValue: **/api/slow-endpoint**",
+            "tip": "Use glob patterns with ** for flexible matching."
+          }
         }
       ]
     },
@@ -1072,89 +2077,396 @@
             "example": "Connection: staging-mysql · SQL: SELECT status FROM orders WHERE id={{var.orderId}} · Assert: status == paid",
             "tip": "Pair a UI action with a DB ASSERT to verify the action persisted to the database."
           }
+        },
+        {
+          "key": "DB INSERT",
+          "label": "DB Insert",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "INSERT INTO table (col) VALUES (val)",
+          "helpLabel": "Executes an INSERT SQL statement",
+          "tooltip": {
+            "what": "Runs an INSERT statement on the configured database connection.",
+            "example": "Value: INSERT INTO patients (name, dob) VALUES ('Test', '1990-01-01')",
+            "tip": "Use dynamic tokens {{varName}} in the SQL."
+          }
+        },
+        {
+          "key": "DB UPDATE",
+          "label": "DB Update",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "UPDATE table SET col=val WHERE id=1",
+          "helpLabel": "Executes an UPDATE SQL statement",
+          "tooltip": {
+            "what": "Runs an UPDATE statement on the configured database.",
+            "example": "Value: UPDATE patients SET status='inactive' WHERE name='Test'",
+            "tip": "Always include a WHERE clause to avoid updating all rows."
+          }
+        },
+        {
+          "key": "DB DELETE",
+          "label": "DB Delete",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "DELETE FROM table WHERE id=1",
+          "helpLabel": "Executes a DELETE SQL statement",
+          "tooltip": {
+            "what": "Runs a DELETE statement to remove records. Use for test data teardown.",
+            "example": "Value: DELETE FROM patients WHERE name='Test'",
+            "tip": "Use in teardown scripts to clean test data after a run."
+          }
+        },
+        {
+          "key": "DB COUNT",
+          "label": "DB Count",
+          "needsLocator": false,
+          "needsValue": true,
+          "valueHint": "SELECT * FROM table WHERE col=val",
+          "helpLabel": "Runs a query and stores the row count in a variable",
+          "tooltip": {
+            "what": "Runs the SQL query, counts returned rows, and stores the count.",
+            "example": "Value: SELECT * FROM appointments WHERE patient_id=123\nSave As: apptCount",
+            "tip": "Use ASSERT VALUE {{apptCount}} to verify the count."
+          }
         }
       ]
     }
   ],
   "locatorTypes": [
-    { "value": "css",         "label": "CSS Selector" },
-    { "value": "xpath",       "label": "XPath" },
-    { "value": "id",          "label": "ID" },
-    { "value": "name",        "label": "Name" },
-    { "value": "text",        "label": "Text" },
-    { "value": "testid",      "label": "data-testid" },
-    { "value": "role",        "label": "ARIA Role" },
-    { "value": "label",       "label": "Label" },
-    { "value": "placeholder", "label": "Placeholder" },
-    { "value": "nth",         "label": "Nth Element (index)" },
-    { "value": "last",        "label": "Last Element" }
+    {
+      "value": "css",
+      "label": "CSS Selector"
+    },
+    {
+      "value": "xpath",
+      "label": "XPath"
+    },
+    {
+      "value": "id",
+      "label": "ID"
+    },
+    {
+      "value": "name",
+      "label": "Name"
+    },
+    {
+      "value": "text",
+      "label": "Text"
+    },
+    {
+      "value": "testid",
+      "label": "data-testid"
+    },
+    {
+      "value": "role",
+      "label": "ARIA Role"
+    },
+    {
+      "value": "label",
+      "label": "Label"
+    },
+    {
+      "value": "placeholder",
+      "label": "Placeholder"
+    },
+    {
+      "value": "nth",
+      "label": "Nth Element (index)"
+    },
+    {
+      "value": "last",
+      "label": "Last Element"
+    },
+    {
+      "value": "shadow-css",
+      "label": "Shadow DOM CSS"
+    },
+    {
+      "value": "iframe-css",
+      "label": "Inside iframe"
+    }
   ],
   "dynamicTokens": [
-    { "group": "Date & Time",  "token": "{{date}}",                               "label": "Current Date (YYYY-MM-DD)" },
-    { "group": "Date & Time",  "token": "{{datetime}}",                           "label": "Current DateTime (ISO)" },
-    { "group": "Date & Time",  "token": "{{timestamp}}",                          "label": "Current Timestamp (ms)" },
-    { "group": "Date & Time",  "token": "{{date.offset(0,DD-MM-YYYY)}}",          "label": "Date with Offset & Format" },
-
-    { "group": "Person",       "token": "{{random.firstName}}",                   "label": "First Name" },
-    { "group": "Person",       "token": "{{random.lastName}}",                    "label": "Last Name" },
-    { "group": "Person",       "token": "{{random.email}}",                       "label": "Email Address" },
-    { "group": "Person",       "token": "{{random.phone}}",                       "label": "Phone Number" },
-    { "group": "Person",       "token": "{{random.jobTitle}}",                    "label": "Job Title" },
-    { "group": "Person",       "token": "{{random.jobType}}",                     "label": "Job Type" },
-    { "group": "Person",       "token": "{{random.zodiacSign}}",                  "label": "Zodiac Sign" },
-    { "group": "Person",       "token": "{{random.avatar}}",                      "label": "Avatar URL" },
-
-    { "group": "Address",      "token": "{{random.address}}",                     "label": "Street Address" },
-    { "group": "Address",      "token": "{{random.city}}",                        "label": "City" },
-    { "group": "Address",      "token": "{{random.state}}",                       "label": "State / Province" },
-    { "group": "Address",      "token": "{{random.country}}",                     "label": "Country" },
-    { "group": "Address",      "token": "{{random.zipCode}}",                     "label": "ZIP / Postal Code" },
-
-    { "group": "Internet",     "token": "{{random.url}}",                         "label": "Random URL" },
-    { "group": "Internet",     "token": "{{random.domainName}}",                  "label": "Domain Name" },
-    { "group": "Internet",     "token": "{{random.ipv4}}",                        "label": "IPv4 Address" },
-    { "group": "Internet",     "token": "{{random.ipv6}}",                        "label": "IPv6 Address" },
-    { "group": "Internet",     "token": "{{random.mac}}",                         "label": "MAC Address" },
-    { "group": "Internet",     "token": "{{random.userAgent}}",                   "label": "User Agent" },
-
-    { "group": "Finance",      "token": "{{random.accountName}}",                 "label": "Account Name" },
-    { "group": "Finance",      "token": "{{random.accountNumber}}",               "label": "Account Number" },
-    { "group": "Finance",      "token": "{{random.creditCardNumber(visa)}}",      "label": "Credit Card Number (Visa)" },
-    { "group": "Finance",      "token": "{{random.creditCardNumber(mastercard)}}", "label": "Credit Card Number (Mastercard)" },
-    { "group": "Finance",      "token": "{{random.creditCardCVV}}",               "label": "Credit Card CVV" },
-    { "group": "Finance",      "token": "{{random.creditCardIssuer}}",            "label": "Credit Card Issuer" },
-
-    { "group": "Travel",       "token": "{{random.airline}}",                     "label": "Airline Name" },
-    { "group": "Travel",       "token": "{{random.airplane}}",                    "label": "Airplane Model" },
-    { "group": "Travel",       "token": "{{random.flightNumber}}",                "label": "Flight Number" },
-
-    { "group": "Vehicle",      "token": "{{random.vehicle}}",                     "label": "Vehicle Name" },
-    { "group": "Vehicle",      "token": "{{random.bicycle}}",                     "label": "Bicycle Brand" },
-    { "group": "Vehicle",      "token": "{{random.color}}",                       "label": "Color" },
-    { "group": "Vehicle",      "token": "{{random.fuel}}",                        "label": "Fuel Type" },
-    { "group": "Vehicle",      "token": "{{random.model}}",                       "label": "Vehicle Model" },
-    { "group": "Vehicle",      "token": "{{random.vin}}",                         "label": "VIN (Vehicle ID Number)" },
-    { "group": "Vehicle",      "token": "{{random.vrm}}",                         "label": "VRM (Registration Number)" },
-
-    { "group": "Commerce",     "token": "{{random.product}}",                     "label": "Product Name" },
-    { "group": "Commerce",     "token": "{{random.productName}}",                 "label": "Product Title" },
-    { "group": "Commerce",     "token": "{{random.productDescription}}",          "label": "Product Description" },
-    { "group": "Commerce",     "token": "{{random.productMaterial}}",             "label": "Product Material" },
-    { "group": "Commerce",     "token": "{{random.department}}",                  "label": "Department Name" },
-
-    { "group": "Strings",      "token": "{{random.text(8)}}",                     "label": "Random Text (8 chars)" },
-    { "group": "Strings",      "token": "{{random.text(16)}}",                    "label": "Random Text (16 chars)" },
-    { "group": "Strings",      "token": "{{random.word(10)}}",                    "label": "Random Word (10 chars)" },
-    { "group": "Strings",      "token": "{{random.string(8)}}",                   "label": "Alphanumeric String (8 chars)" },
-    { "group": "Strings",      "token": "{{random.string(10)}}",                  "label": "Alphanumeric String (10 chars)" },
-    { "group": "Strings",      "token": "{{random.uuid}}",                        "label": "UUID / GUID" },
-
-    { "group": "Numbers",      "token": "{{random.number}}",                      "label": "Random Number" },
-    { "group": "Numbers",      "token": "{{random.number(1,100)}}",               "label": "Random Number (1–100)" },
-    { "group": "Numbers",      "token": "{{random.number(1,99999)}}",             "label": "Random Number (1–99999)" },
-    { "group": "Numbers",      "token": "{{random.phoneimei}}",                   "label": "Phone IMEI" },
-
-    { "group": "Environment",  "token": "{{env.USERNAME}}",                       "label": "Env: Username (from project)" },
-    { "group": "Environment",  "token": "{{env.PASSWORD}}",                       "label": "Env: Password (from project)" }
+    {
+      "group": "Date & Time",
+      "token": "{{date}}",
+      "label": "Current Date (YYYY-MM-DD)"
+    },
+    {
+      "group": "Date & Time",
+      "token": "{{datetime}}",
+      "label": "Current DateTime (ISO)"
+    },
+    {
+      "group": "Date & Time",
+      "token": "{{timestamp}}",
+      "label": "Current Timestamp (ms)"
+    },
+    {
+      "group": "Date & Time",
+      "token": "{{date.offset(0,DD-MM-YYYY)}}",
+      "label": "Date with Offset & Format"
+    },
+    {
+      "group": "Person",
+      "token": "{{random.firstName}}",
+      "label": "First Name"
+    },
+    {
+      "group": "Person",
+      "token": "{{random.lastName}}",
+      "label": "Last Name"
+    },
+    {
+      "group": "Person",
+      "token": "{{random.email}}",
+      "label": "Email Address"
+    },
+    {
+      "group": "Person",
+      "token": "{{random.phone}}",
+      "label": "Phone Number"
+    },
+    {
+      "group": "Person",
+      "token": "{{random.jobTitle}}",
+      "label": "Job Title"
+    },
+    {
+      "group": "Person",
+      "token": "{{random.jobType}}",
+      "label": "Job Type"
+    },
+    {
+      "group": "Person",
+      "token": "{{random.zodiacSign}}",
+      "label": "Zodiac Sign"
+    },
+    {
+      "group": "Person",
+      "token": "{{random.avatar}}",
+      "label": "Avatar URL"
+    },
+    {
+      "group": "Address",
+      "token": "{{random.address}}",
+      "label": "Street Address"
+    },
+    {
+      "group": "Address",
+      "token": "{{random.city}}",
+      "label": "City"
+    },
+    {
+      "group": "Address",
+      "token": "{{random.state}}",
+      "label": "State / Province"
+    },
+    {
+      "group": "Address",
+      "token": "{{random.country}}",
+      "label": "Country"
+    },
+    {
+      "group": "Address",
+      "token": "{{random.zipCode}}",
+      "label": "ZIP / Postal Code"
+    },
+    {
+      "group": "Internet",
+      "token": "{{random.url}}",
+      "label": "Random URL"
+    },
+    {
+      "group": "Internet",
+      "token": "{{random.domainName}}",
+      "label": "Domain Name"
+    },
+    {
+      "group": "Internet",
+      "token": "{{random.ipv4}}",
+      "label": "IPv4 Address"
+    },
+    {
+      "group": "Internet",
+      "token": "{{random.ipv6}}",
+      "label": "IPv6 Address"
+    },
+    {
+      "group": "Internet",
+      "token": "{{random.mac}}",
+      "label": "MAC Address"
+    },
+    {
+      "group": "Internet",
+      "token": "{{random.userAgent}}",
+      "label": "User Agent"
+    },
+    {
+      "group": "Finance",
+      "token": "{{random.accountName}}",
+      "label": "Account Name"
+    },
+    {
+      "group": "Finance",
+      "token": "{{random.accountNumber}}",
+      "label": "Account Number"
+    },
+    {
+      "group": "Finance",
+      "token": "{{random.creditCardNumber(visa)}}",
+      "label": "Credit Card Number (Visa)"
+    },
+    {
+      "group": "Finance",
+      "token": "{{random.creditCardNumber(mastercard)}}",
+      "label": "Credit Card Number (Mastercard)"
+    },
+    {
+      "group": "Finance",
+      "token": "{{random.creditCardCVV}}",
+      "label": "Credit Card CVV"
+    },
+    {
+      "group": "Finance",
+      "token": "{{random.creditCardIssuer}}",
+      "label": "Credit Card Issuer"
+    },
+    {
+      "group": "Travel",
+      "token": "{{random.airline}}",
+      "label": "Airline Name"
+    },
+    {
+      "group": "Travel",
+      "token": "{{random.airplane}}",
+      "label": "Airplane Model"
+    },
+    {
+      "group": "Travel",
+      "token": "{{random.flightNumber}}",
+      "label": "Flight Number"
+    },
+    {
+      "group": "Vehicle",
+      "token": "{{random.vehicle}}",
+      "label": "Vehicle Name"
+    },
+    {
+      "group": "Vehicle",
+      "token": "{{random.bicycle}}",
+      "label": "Bicycle Brand"
+    },
+    {
+      "group": "Vehicle",
+      "token": "{{random.color}}",
+      "label": "Color"
+    },
+    {
+      "group": "Vehicle",
+      "token": "{{random.fuel}}",
+      "label": "Fuel Type"
+    },
+    {
+      "group": "Vehicle",
+      "token": "{{random.model}}",
+      "label": "Vehicle Model"
+    },
+    {
+      "group": "Vehicle",
+      "token": "{{random.vin}}",
+      "label": "VIN (Vehicle ID Number)"
+    },
+    {
+      "group": "Vehicle",
+      "token": "{{random.vrm}}",
+      "label": "VRM (Registration Number)"
+    },
+    {
+      "group": "Commerce",
+      "token": "{{random.product}}",
+      "label": "Product Name"
+    },
+    {
+      "group": "Commerce",
+      "token": "{{random.productName}}",
+      "label": "Product Title"
+    },
+    {
+      "group": "Commerce",
+      "token": "{{random.productDescription}}",
+      "label": "Product Description"
+    },
+    {
+      "group": "Commerce",
+      "token": "{{random.productMaterial}}",
+      "label": "Product Material"
+    },
+    {
+      "group": "Commerce",
+      "token": "{{random.department}}",
+      "label": "Department Name"
+    },
+    {
+      "group": "Strings",
+      "token": "{{random.text(8)}}",
+      "label": "Random Text (8 chars)"
+    },
+    {
+      "group": "Strings",
+      "token": "{{random.text(16)}}",
+      "label": "Random Text (16 chars)"
+    },
+    {
+      "group": "Strings",
+      "token": "{{random.word(10)}}",
+      "label": "Random Word (10 chars)"
+    },
+    {
+      "group": "Strings",
+      "token": "{{random.string(8)}}",
+      "label": "Alphanumeric String (8 chars)"
+    },
+    {
+      "group": "Strings",
+      "token": "{{random.string(10)}}",
+      "label": "Alphanumeric String (10 chars)"
+    },
+    {
+      "group": "Strings",
+      "token": "{{random.uuid}}",
+      "label": "UUID / GUID"
+    },
+    {
+      "group": "Numbers",
+      "token": "{{random.number}}",
+      "label": "Random Number"
+    },
+    {
+      "group": "Numbers",
+      "token": "{{random.number(1,100)}}",
+      "label": "Random Number (1–100)"
+    },
+    {
+      "group": "Numbers",
+      "token": "{{random.number(1,99999)}}",
+      "label": "Random Number (1–99999)"
+    },
+    {
+      "group": "Numbers",
+      "token": "{{random.phoneimei}}",
+      "label": "Phone IMEI"
+    },
+    {
+      "group": "Environment",
+      "token": "{{env.USERNAME}}",
+      "label": "Env: Username (from project)"
+    },
+    {
+      "group": "Environment",
+      "token": "{{env.PASSWORD}}",
+      "label": "Env: Password (from project)"
+    }
   ]
 }

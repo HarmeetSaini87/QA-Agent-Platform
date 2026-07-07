@@ -901,15 +901,18 @@ function renderReport(r) {
         </thead>
         <tbody>
           ${r.healEvents.map(h => {
-            const conf  = h.confidence ?? 0;
-            const auto  = conf >= 75;
+            const tier = (h.tier || 'T2').toUpperCase();
+            const isPending = tier === 'T4-PENDING' || tier === 'T4';
+            const tierLabel = tier === 'T2' ? 'T2 Auto' : tier === 'T3-LLM' ? 'T3 LLM' : tier === 'T3' ? 'T3 DOM' : tier === 'T4-PENDING' ? 'T4 Pending' : tier;
+            const tierCls   = isPending ? 'heal-rev' : 'heal-auto';
+            const confColor = isPending ? '#d97706' : '#16a34a';
             return `<tr>
               <td style="text-align:center;color:var(--g500)">${h.stepOrder??'—'}</td>
               <td><code style="font-size:11.5px;color:var(--primary-dk)">${esc(h.keyword||'—')}</code></td>
               <td style="font-family:monospace;font-size:11.5px;color:var(--primary);word-break:break-all">${esc(h.healed||'—')}</td>
               <td style="font-size:12px">${esc(h.healedType||'—')}</td>
-              <td style="text-align:center"><span class="heal-tier ${auto?'heal-auto':'heal-rev'}">${auto?'T2/T3 Auto':'T4 Review'}</span></td>
-              <td style="text-align:center;font-weight:700;font-size:12px;color:${auto?'#16a34a':'#d97706'}">${h.confidence!=null?h.confidence+'%':'—'}</td>
+              <td style="text-align:center"><span class="heal-tier ${tierCls}">${tierLabel}</span></td>
+              <td style="text-align:center;font-weight:700;font-size:12px;color:${confColor}">${h.confidence!=null?h.confidence+'%':'—'}</td>
               <td style="font-size:11.5px;color:var(--g500);white-space:nowrap">${fmtDate(h.at)}</td>
             </tr>`;
           }).join('')}
