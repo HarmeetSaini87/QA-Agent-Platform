@@ -2663,7 +2663,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`    const resp = await fetch(__PLATFORM_URL + '/api/heal-t3', {`);
   lines.push(`      method: 'POST',`);
   lines.push(`      headers: { 'Content-Type': 'application/json' },`);
-  lines.push(`      body: JSON.stringify({ locatorId, profile, snapshot: snapshotTrunc, keyword, stepOrder, runId, oldSelector, oldSelectorType }),`);
+  lines.push(`      body: JSON.stringify({ locatorId, profile, snapshot: snapshotTrunc, keyword, stepOrder, runId, oldSelector, oldSelectorType, currentUrl: page.url() }),`);
   lines.push(`    }).catch((err: any) => { __t3log('fetch-error', { error: err?.message }); return null; });`);
   lines.push(`    if (!resp || !resp.ok) { __t3log('api-error', { status: resp?.status }); return null; }`);
   lines.push(`    const result = await resp.json().catch(() => null);`);

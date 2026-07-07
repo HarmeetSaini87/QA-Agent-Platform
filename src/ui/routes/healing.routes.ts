@@ -241,11 +241,11 @@ export function registerHealingRoutes(app: express.Application): void {
   });
 
   // ── T3 LLM Heal endpoint — called by generated specs when T2 fails ───────────
-  // Body: { locatorId, profile, snapshot, keyword, stepOrder, runId, oldSelector, oldSelectorType }
+  // Body: { locatorId, profile, snapshot, keyword, stepOrder, runId, oldSelector, oldSelectorType, currentUrl }
   app.post('/api/heal-t3', async (req: Request, res: Response) => {
-    const { locatorId, profile, snapshot, keyword, stepOrder, runId, oldSelector, oldSelectorType } = req.body as {
+    const { locatorId, profile, snapshot, keyword, stepOrder, runId, oldSelector, oldSelectorType, currentUrl } = req.body as {
       locatorId: string; profile: any; snapshot: string; keyword: string;
-      stepOrder?: number; runId?: string; oldSelector?: string; oldSelectorType?: string;
+      stepOrder?: number; runId?: string; oldSelector?: string; oldSelectorType?: string; currentUrl?: string;
     };
     if (!locatorId || !profile || !snapshot) { res.status(400).json({ error: 'locatorId, profile and snapshot required' }); return; }
 
@@ -254,10 +254,39 @@ export function registerHealingRoutes(app: express.Application): void {
 
     const locEntry = readAll<Locator>(LOCATORS).find(l => l.id === locatorId);
 
+    // ── Page-mismatch guard ───────────────────────────────────────────────────
+    // If the test is on a completely different page than where this element lives,
+    // LLM cannot heal it — the element simply isn't in the DOM. Return an explicit
+    // page_mismatch error so the spec can surface a clear "missing navigation step"
+    // failure instead of a misleading timeout after a hallucinated selector.
+    if (currentUrl && locEntry?.pageKey) {
+      try {
+        const currentPath  = new URL(currentUrl).pathname.replace(/\/$/, '');
+        const expectedPath = new URL(
+          locEntry.pageKey.startsWith('http') ? locEntry.pageKey : `https://${locEntry.pageKey}`
+        ).pathname.replace(/\/$/, '');
+        if (currentPath !== expectedPath) {
+          logger.warn(`[heal-t3] PAGE_MISMATCH locator=${locatorId} currentPath=${currentPath} expectedPath=${expectedPath}`);
+          res.json({
+            selector: null,
+            selectorType: null,
+            confidence: 0,
+            tier: 'T3-LLM',
+            error: 'page_mismatch',
+            reasoning: `Element belongs to page "${expectedPath}" but test is currently on "${currentPath}". A navigation step is missing in the script — T3 cannot heal a locator that is not in the current DOM.`,
+          });
+          return;
+        }
+      } catch { /* URL parse error — proceed normally */ }
+    }
+
+    const pageLine = currentUrl ? `\nCURRENT PAGE URL: ${currentUrl}` : '';
+    const expectedPageLine = locEntry?.pageKey ? `\nELEMENT'S RECORDED PAGE: ${locEntry.pageKey}` : '';
+
     const prompt = `You are a Playwright test automation expert performing self-healing.
 
 A locator has FAILED. The original broken selector was: "${oldSelector || ''}" (type: ${oldSelectorType || 'css'})
-Action being performed: ${keyword}
+Action being performed: ${keyword}${pageLine}${expectedPageLine}
 
 ELEMENT PROFILE (captured at record time):
 - tag: ${profile.tag ?? 'unknown'}
@@ -275,6 +304,7 @@ LIVE PAGE DOM SNAPSHOT:
 ${snapshot}
 
 Find the element that EXACTLY matches this profile. Return a selector unique to exactly 1 element.
+If the element is NOT present in the DOM snapshot, respond with confidence 0 and explain why.
 
 Respond ONLY with JSON (no markdown):
 {"selector":"<value>","selectorType":"<css|xpath|placeholder|label|text|role|id|name|nth>","confidence":<0-100>,"reasoning":"<one sentence>"}
