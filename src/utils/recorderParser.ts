@@ -33,6 +33,7 @@ export interface RecorderEvent {
   pageKey?:          string;
   // ── v5 gap-fix fields ──────────────────────────────────────────────────────
   frameContext?:    { frameId: string | null; frameName: string | null; frameSrc: string | null } | null;
+  iframeSelector?:  string | null;   // CSS selector for the <iframe> element e.g. 'iframe[src*="input-box"]'
   position?:        { x: number; y: number } | null;   // CLICK_AT_COORDS
   scrollPosition?:  { x: number; y: number } | null;   // SCROLL
   toSelector?:      string | null;                      // DRAG target selector
@@ -260,6 +261,7 @@ function createLocator(
   pageKey?:        string,
   widgetRule?:     string | null,
   frameworkHints?: FrameworkHints | null,
+  iframeSelector?: string | null,
 ): { loc: Locator; created: boolean } {
   const name = buildLocatorName(smartName, selector, eventType, stepNum);
 
@@ -285,7 +287,8 @@ function createLocator(
       lastHealedFrom: null,
       lastHealedBy:   null,
     },
-    pageKey:    pageKey ?? null,
+    pageKey:        pageKey        ?? null,
+    iframeSelector: iframeSelector ?? null,
     nameSource: 'auto',   // recorder-generated — user rename via UI flips this to 'user'
     // Phase 2: Widget Pattern Engine metadata
     widgetRule:     widgetRule     ?? undefined,
@@ -388,12 +391,16 @@ export function parseRecorderEvent(
       locatorType = existing.selectorType;
       // Refresh healing data from recorder v4+ if not yet captured
       if (event.healingProfile && !existing.healingProfile) {
+        const hp = event.iframeSelector
+          ? { ...event.healingProfile, iframeSelector: event.iframeSelector }
+          : event.healingProfile;
         upsert(LOCATORS, {
           ...existing,
-          healingProfile:  event.healingProfile,
+          healingProfile:  hp,
           alternatives:    event.alternatives?.length ? event.alternatives : existing.alternatives,
           importanceScore: event.importanceScore ?? existing.importanceScore,
           pageKey:         event.pageKey ?? existing.pageKey ?? null,
+          iframeSelector:  event.iframeSelector ?? existing.iframeSelector ?? null,
           healingStats:    existing.healingStats ?? { healCount: 0, lastHealedAt: null, lastHealedFrom: null, lastHealedBy: null },
           widgetRule:      event.widgetRule     ?? existing.widgetRule     ?? null,
           frameworkHints:  event.frameworkHints ?? existing.frameworkHints ?? null,
@@ -402,6 +409,9 @@ export function parseRecorderEvent(
       }
     } else {
       // Step 2: auto-create with decoded selector + type (including healing data from recorder v4+)
+      const newHealingProfile = event.iframeSelector && event.healingProfile
+        ? { ...event.healingProfile, iframeSelector: event.iframeSelector }
+        : event.healingProfile;
       const { loc: newLoc, created } = createLocator(
         projectId,
         decoded.selector,
@@ -410,12 +420,13 @@ export function parseRecorderEvent(
         event.eventType,
         event.stepNum,
         createdBy,
-        event.healingProfile,
+        newHealingProfile,
         event.alternatives,
         event.importanceScore,
         event.pageKey,
         event.widgetRule,
         event.frameworkHints,
+        event.iframeSelector,
       );
       locatorId      = newLoc.id;
       locatorName    = newLoc.name;
@@ -439,7 +450,8 @@ export function parseRecorderEvent(
     description:  buildDescription(event),
     screenshot:   false,
     // ── v5 extra metadata (stored on step for codegen + UI display) ──────────
-    ...(event.frameContext  ? { frameContext:   event.frameContext  } : {}),
+    ...(event.frameContext   ? { frameContext:    event.frameContext   } : {}),
+    ...(event.iframeSelector ? { iframeSelector: event.iframeSelector } : {}),
     ...(event.position      ? { position:       event.position      } : {}),
     ...(event.scrollPosition? { scrollPosition: event.scrollPosition} : {}),
     ...(event.toSelector    ? { toSelector:     event.toSelector,
@@ -724,6 +736,23 @@ export function normalizeRecordedSteps(steps: ScriptStep[]): ScriptStep[] {
   // (tag-qualified) form and drops the wildcard //* version.
   out = collapseAriaLabelDuplicates(out);
 
+  // NF1 — Fix SWITCH_FRAME/SWITCH_MAIN ordering: when an action step lands immediately before
+  // a SWITCH_FRAME (race condition in Chrome extension async sendMessage), swap them so the
+  // frame switch precedes the action that needs it.
+  out = fixFrameSwitchOrder(out);
+
+  // NF2 — Remove consecutive duplicate SWITCH_FRAME steps for the same frame.
+  out = deduplicateFrameSwitches(out);
+
+  // NF3 — Drop steps with blank/null keyword (orphan steps from recorder race conditions).
+  out = out.filter(s => !!(s.keyword ?? '').trim());
+
+  // NF4 — Drop redundant SWITCH FRAME steps when already inside that frame (no SWITCH MAIN in between).
+  out = dropRedundantFrameSwitches(out);
+
+  // NF5 — Drop consecutive duplicate action steps (same keyword + locator + value) — race condition artifact.
+  out = deduplicateConsecutiveSteps(out);
+
   // N13 — re-number
   out = out.map((s, i) => ({ ...s, order: i + 1 }));
 
@@ -881,6 +910,74 @@ function collapseRepeatedSubsequence(steps: ScriptStep[]): ScriptStep[] {
     }
   }
   return out;
+}
+
+// NF1 — Swap action step + immediately-following SWITCH_FRAME when the SWITCH_FRAME belongs
+// before the action (Chrome extension race condition: action HTTP arrived before SWITCH_FRAME)
+function fixFrameSwitchOrder(steps: ScriptStep[]): ScriptStep[] {
+  const FRAME_KWS = new Set(['SWITCH FRAME', 'SWITCH_FRAME', 'SWITCH MAIN', 'SWITCH_MAIN']);
+  const result = [...steps];
+  for (let i = 0; i < result.length - 1; i++) {
+    const cur  = result[i];
+    const next = result[i + 1];
+    const curKw  = (cur.keyword ?? '').toUpperCase().trim();
+    const nextKw = (next.keyword ?? '').toUpperCase().trim();
+    if (!FRAME_KWS.has(curKw) && FRAME_KWS.has(nextKw)) {
+      result[i]     = next;
+      result[i + 1] = cur;
+      i++; // skip the just-placed action step
+    }
+  }
+  return result;
+}
+
+// NF2 — Remove consecutive duplicate SWITCH_FRAME steps for the same frame
+function deduplicateFrameSwitches(steps: ScriptStep[]): ScriptStep[] {
+  const FRAME_KWS = new Set(['SWITCH FRAME', 'SWITCH_FRAME']);
+  return steps.filter((step, i) => {
+    if (i === 0) return true;
+    const kw = (step.keyword ?? '').toUpperCase().trim();
+    if (!FRAME_KWS.has(kw)) return true;
+    const prev = steps[i - 1];
+    const prevKw = (prev.keyword ?? '').toUpperCase().trim();
+    return !(FRAME_KWS.has(prevKw) && (prev.locator ?? '') === (step.locator ?? ''));
+  });
+}
+
+// NF4 — Drop SWITCH FRAME steps that are redundant because we're already inside that frame.
+// Tracks current frame state as steps are processed; resets on SWITCH MAIN.
+function dropRedundantFrameSwitches(steps: ScriptStep[]): ScriptStep[] {
+  const SWITCH_FRAME_KWS = new Set(['SWITCH FRAME', 'SWITCH_FRAME']);
+  const SWITCH_MAIN_KWS  = new Set(['SWITCH MAIN', 'SWITCH_MAIN']);
+  let currentFrame: string | null = null;
+  return steps.filter(step => {
+    const kw = (step.keyword ?? '').toUpperCase().trim();
+    if (SWITCH_MAIN_KWS.has(kw)) {
+      currentFrame = null;
+      return true;
+    }
+    if (SWITCH_FRAME_KWS.has(kw)) {
+      const target = (step.locator ?? '').trim();
+      if (target === currentFrame) return false; // already in this frame — drop
+      currentFrame = target;
+      return true;
+    }
+    return true;
+  });
+}
+
+// NF5 — Remove consecutive duplicate action steps (same keyword + locator + value).
+// Caused by Chrome extension race: the same action gets emitted twice in rapid succession.
+function deduplicateConsecutiveSteps(steps: ScriptStep[]): ScriptStep[] {
+  return steps.filter((step, i) => {
+    if (i === 0) return true;
+    const prev = steps[i - 1];
+    return !(
+      (step.keyword ?? '') === (prev.keyword ?? '') &&
+      (step.locator  ?? '') === (prev.locator  ?? '') &&
+      (step.value    ?? '') === (prev.value    ?? '')
+    );
+  });
 }
 
 // ── Login boilerplate detector ────────────────────────────────────────────────

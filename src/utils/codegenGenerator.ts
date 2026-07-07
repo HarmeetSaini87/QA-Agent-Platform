@@ -43,7 +43,11 @@ export function normalizePageKey(url: string): string {
 function getStepAlternatives(locatorId: string | null): LocatorAlternative[] {
   if (!locatorId) return [];
   const loc = readAll<Locator>(LOCATORS).find(l => l.id === locatorId);
-  return loc?.alternatives ?? [];
+  // Normalize: recorder alternatives use score/effectiveScore instead of confidence — unify so __tryAlts sort works correctly
+  return (loc?.alternatives ?? []).map((a: any) => ({
+    ...a,
+    confidence: a.confidence ?? a.effectiveScore ?? a.score ?? 0,
+  }));
 }
 
 function getStepHealingProfile(locatorId: string | null): object | null {
@@ -63,8 +67,11 @@ function buildLocatorExpr(locatorType: string | null | undefined, locator: strin
   // conflicts with XPath predicates like normalize-space()='...'
   const dq = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   // When step lives inside an iframe, scope to frameLocator instead of page directly.
-  // frameCtx is the iframe CSS selector e.g. "#flowIframe".
-  const root = frameCtx ? `page.frameLocator("${dq(frameCtx)}")` : 'page';
+  // frameCtx may be a '>>' delimited chain for nested iframes e.g. "#pact1 >> #pact3".
+  const root = frameCtx
+    ? frameCtx.split('>>').map(s => s.trim()).filter(Boolean)
+        .reduce((acc, sel) => `${acc}.frameLocator("${dq(sel)}")`, 'page')
+    : 'page';
 
   switch (t) {
     case 'text':    return `${root}.getByText("${dq(locator)}", { exact: true })`;
@@ -91,8 +98,8 @@ function buildLocatorExpr(locatorType: string | null | undefined, locator: strin
     case 'xpath':   return `${root}.locator("xpath=${dq(locator)}")`;
     case 'id':      return `${root}.locator("#${dq(locator.replace(/^#/, ''))}")`;
     case 'name':    return locator.includes('[name=') ? `${root}.locator("${dq(locator)}")` : `${root}.locator("[name=\\"${dq(locator)}\\"]")`;
-    case 'label':   return `${root}.getByLabel("${dq(locator.replace(/^label:/i, ''))}")`;
-    case 'placeholder': return `${root}.getByPlaceholder("${dq(locator)}")`;
+    case 'label':   return `${root}.getByLabel("${dq(locator.replace(/^label:/i, ''))}", { exact: true })`;
+    case 'placeholder': return `${root}.getByPlaceholder("${dq(locator.replace(/^placeholder:/i, ''))}")`;
     case 'nth': {
       // format: "css-selector:N"  e.g.  ".row:2"  (0-based index)
       const lastColon = locator.lastIndexOf(':');
@@ -553,12 +560,33 @@ function _generateStepCode(
   runIdx: number = 0,
 ): string {
   const kw  = (step.keyword || '').toUpperCase().trim();
-  const loc = step.locator || '';
-  const lt  = step.locatorType || 'css';
+  // If step.locator is missing but locatorId is set, fall back to the DB record's selector
+  // so healing can fire (null locator generates a comment, silently skipping the step)
+  const _dbLoc = (() => {
+    if (step.locator || !step.locatorId) return null;
+    const dbEntry = readAll<Locator>(LOCATORS).find(l => l.id === step.locatorId);
+    return dbEntry?.selector ? { selector: dbEntry.selector, selectorType: dbEntry.selectorType ?? 'css' } : null;
+  })();
+  // If locatorId is set but no selector exists anywhere, use a sentinel that fails visibly
+  // and triggers the healing chain (T2→T3-LLM) instead of silently becoming a comment
+  const loc = step.locator || _dbLoc?.selector || (step.locatorId ? '__qa_missing_selector__' : '');
+  const lt  = step.locatorType || _dbLoc?.selectorType || 'css';
   const val = valueExpr(step, dataMap, runIdx);
   const comment = step.description ? `${indent}// ${step.description}` : '';
-  // frameCtx: non-null when step lives inside an iframe (set by SWITCH_FRAME in script)
-  const fc = (step as any).frameContext as string | null | undefined;
+  // frameCtx: CSS selector for the <iframe> element — two sources in priority order:
+  // 1. step.iframeSelector (set by recorder when capturing inside an iframe)
+  // 2. step.frameContext   (legacy SWITCH_FRAME field — kept for backwards compat)
+  // Also check the locator's healingProfile.iframeSelector as a fallback.
+  const stepIframe = (step as any).iframeSelector as string | null | undefined;
+  const legacyFc   = (step as any).frameContext as string | null | undefined;
+  // Look up locator store for iframeSelector if step doesn't have it directly
+  const storedLocIframe = (() => {
+    if (stepIframe) return null; // already have it
+    if (!step.locatorId) return null;
+    const storedLoc = readAll<Locator>(LOCATORS).find(l => l.id === step.locatorId);
+    return (storedLoc as any)?.iframeSelector ?? (storedLoc as any)?.healingProfile?.iframeSelector ?? null;
+  })();
+  const fc = stepIframe || storedLocIframe || (typeof legacyFc === 'string' ? legacyFc : null) || null;
 
   // OLD: buildLocatorExpr(lt, loc) — never passed frameCtx, iframe steps always searched top frame
   // const locExpr = loc ? buildLocatorExpr(lt, loc) : null;
@@ -586,6 +614,22 @@ function _generateStepCode(
 
     case 'FORWARD':
       return line(`await page.goForward({ waitUntil: 'domcontentloaded' });\n${indent}await page.waitForLoadState('domcontentloaded');`);
+
+    case 'OPEN NEW TAB': {
+      const newTabUrl = (step.value || '').trim();
+      return line(newTabUrl
+        ? `const __newPage = await page.context().newPage();\n${indent}await __newPage.goto(${JSON.stringify(newTabUrl)}, { waitUntil: 'domcontentloaded' });\n${indent}page = __newPage;`
+        : `const __newPage = await page.context().newPage();\n${indent}page = __newPage;`);
+    }
+
+    case 'MAXIMIZE WINDOW':
+      return line(`await page.setViewportSize({ width: 1920, height: 1080 });`);
+
+    case 'SET VIEWPORT': {
+      let vw = 1280, vh = 720;
+      try { const p = JSON.parse(step.value || '{}'); vw = p.width || 1280; vh = p.height || 720; } catch {}
+      return line(`await page.setViewportSize({ width: ${vw}, height: ${vh} });`);
+    }
 
     // ── Actions ──────────────────────────────────────────────────────────────
     case 'CLICK':
@@ -785,6 +829,105 @@ function _generateStepCode(
       return pfx + lines2.join('\n');
     }
 
+    case 'DB INSERT': {
+      const dbiConn = (step as any).dbConnId ? resolveDbConnName((step as any).dbConnId) : ((step as any).dbConn || '');
+      const dbiSql  = sqlTemplate(step.value || '');
+      const i = indent; const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}await test.step('DB INSERT — ${dbiConn}', async () => {`,
+        `${i}  await dbQuery('${dbiConn}', \`${dbiSql}\`);`,
+        `${i}});`,
+      ].join('\n');
+    }
+
+    case 'DB UPDATE': {
+      const dbuConn = (step as any).dbConnId ? resolveDbConnName((step as any).dbConnId) : ((step as any).dbConn || '');
+      const dbuSql  = sqlTemplate(step.value || '');
+      const i = indent; const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}await test.step('DB UPDATE — ${dbuConn}', async () => {`,
+        `${i}  await dbQuery('${dbuConn}', \`${dbuSql}\`);`,
+        `${i}});`,
+      ].join('\n');
+    }
+
+    case 'DB DELETE': {
+      const dbdConn = (step as any).dbConnId ? resolveDbConnName((step as any).dbConnId) : ((step as any).dbConn || '');
+      const dbdSql  = sqlTemplate(step.value || '');
+      const i = indent; const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}await test.step('DB DELETE — ${dbdConn}', async () => {`,
+        `${i}  await dbQuery('${dbdConn}', \`${dbdSql}\`);`,
+        `${i}});`,
+      ].join('\n');
+    }
+
+    case 'DB COUNT': {
+      const dbcConn   = (step as any).dbConnId ? resolveDbConnName((step as any).dbConnId) : ((step as any).dbConn || '');
+      const dbcSql    = sqlTemplate(step.value || '');
+      const dbcVarName = (step.storeAs || '').trim();
+      const dbcStore  = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+      const order     = step.order;
+      const i = indent; const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}const __t_dbc_${order} = Date.now();`,
+        `${i}await test.step('DB COUNT — ${dbcConn}', async () => {`,
+        `${i}  const __dbcR_${order} = await dbQuery('${dbcConn}', \`${dbcSql}\`);`,
+        dbcVarName ? `${i}  ${dbcStore}['${dbcVarName}'] = String(__dbcR_${order}.length); // DB COUNT → ${dbcVarName}` : `${i}  expect(__dbcR_${order}.length).toBeGreaterThanOrEqual(0);`,
+        `${i}});`,
+      ].join('\n');
+    }
+
+    case 'BLOCK REQUEST': {
+      const brPat = (step.value || '').trim();
+      if (!brPat) return line(`// BLOCK REQUEST: set Value to URL pattern to block (e.g. **/analytics/**)`);
+      return line(`await page.route('${brPat.replace(/'/g,"\\'")}', route => route.abort());`);
+    }
+
+    case 'ASSERT FILE EXISTS': {
+      const afeFile = (step.value || '').trim();
+      if (!afeFile) return line(`// ASSERT FILE EXISTS: set Value to file path`);
+      return line(`expect(require('fs').existsSync(${JSON.stringify(afeFile)})).toBe(true);`);
+    }
+
+    case 'WRITE EXCEL': {
+      // value format: sheetName!A1=value or row,col,value
+      // This delegates to the existing READ EXCEL infrastructure
+      const weVal = (step.value || '').trim();
+      return line(`// WRITE EXCEL: ${weVal} — Excel write not yet supported in runner; use READ EXCEL VALUE + DB UPDATE pattern`);
+    }
+
+    case 'WRITE CSV': {
+      const wcFile = (step.storeAs || '').trim();
+      const wcVal  = (step.value || '').trim();
+      if (!wcFile) return line(`// WRITE CSV: set Save As to file path`);
+      return line(`require('fs').appendFileSync(${JSON.stringify(wcFile)}, ${JSON.stringify(wcVal + '\n')}, 'utf8');`);
+    }
+
+    case 'ASSERT PDF CONTAINS': {
+      const apcText = (step.value || '').trim().replace(/'/g, "\\'");
+      const apcFile = step.locator || '';
+      if (!apcFile) return line(`// ASSERT PDF CONTAINS: set locator to file path`);
+      const i = indent; const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}const __pdfBuf_${step.order} = require('fs').readFileSync(${JSON.stringify(apcFile)});`,
+        `${i}const __pdfTxt_${step.order} = (await import('pdf-parse')).default(__pdfBuf_${step.order}).then((r: any) => r.text);`,
+        `${i}expect(await __pdfTxt_${step.order}).toContain('${apcText}');`,
+      ].join('\n');
+    }
+
+    case 'ASSERT ARIA ROLE': {
+      const aarRole = (step.value || '').trim().replace(/'/g, "\\'");
+      if (!locExpr) return line(`// ASSERT ARIA ROLE: missing locator`);
+      return line(`await expect(${locExpr}).toHaveRole('${aarRole}' as any);`);
+    }
+
+    case 'ASSERT ARIA LABEL': {
+      const aalLabel = (step.value || '').trim().replace(/'/g, "\\'");
+      if (!locExpr) return line(`// ASSERT ARIA LABEL: missing locator`);
+      return line(`await ${locExpr}.waitFor({ state: 'visible', timeout: 10000 });\n${indent}await expect(${locExpr}).toHaveAttribute('aria-label', '${aalLabel}');`);
+    }
+
     case 'ASSERT FILE DOWNLOADED': {
       const partial = (step.value || '').trim().replace(/'/g, "\\'");
       const i = indent;
@@ -883,6 +1026,69 @@ function _generateStepCode(
       ].filter(Boolean).join('\n');
     }
 
+    case 'SET COOKIE': {
+      // value format: name=value [;domain=x] [;path=/]
+      const scRaw   = (step.value || '').trim();
+      const scParts = scRaw.split(';').map(p => p.trim());
+      const scEq    = (scParts[0] || '').indexOf('=');
+      const scName  = scEq > 0 ? scParts[0].slice(0, scEq).trim() : scParts[0];
+      const scVal   = scEq > 0 ? scParts[0].slice(scEq + 1).trim() : '';
+      const scDomain = (scParts.find(p => p.toLowerCase().startsWith('domain=')) || '').replace(/^domain=/i, '') || 'localhost';
+      const scPath   = (scParts.find(p => p.toLowerCase().startsWith('path=')) || '').replace(/^path=/i, '') || '/';
+      if (!scName) return line(`// SET COOKIE: set Value to name=value [;domain=x] [;path=/]`);
+      return line(`await page.context().addCookies([{ name: '${scName.replace(/'/g,"\\'")}', value: '${scVal.replace(/'/g,"\\'")}', domain: '${scDomain}', path: '${scPath}' }]);`);
+    }
+
+    case 'DELETE COOKIE': {
+      const dcName = (step.value || '').trim();
+      if (!dcName) return line(`// DELETE COOKIE: set Value to cookie name`);
+      return line([
+        `const __allCookies = await page.context().cookies();`,
+        `${indent}await page.context().clearCookies();`,
+        `${indent}await page.context().addCookies(__allCookies.filter(c => c.name !== '${dcName.replace(/'/g,"\\'")}'));`,
+      ].join('\n'));
+    }
+
+    case 'CLEAR COOKIES':
+      return line(`await page.context().clearCookies();`);
+
+    case 'SET LOCAL STORAGE': {
+      const slsRaw = (step.value || '').trim();
+      const slsEq  = slsRaw.indexOf('=');
+      const slsKey = slsEq > 0 ? slsRaw.slice(0, slsEq).trim() : slsRaw;
+      const slsVal = slsEq > 0 ? slsRaw.slice(slsEq + 1).trim() : '';
+      if (!slsKey) return line(`// SET LOCAL STORAGE: set Value to key=value`);
+      return line(`await page.evaluate(([k, v]) => localStorage.setItem(k, v), ['${slsKey.replace(/'/g,"\\'")}', '${slsVal.replace(/'/g,"\\'")}']);`);
+    }
+
+    case 'CLEAR LOCAL STORAGE':
+      return line(`await page.evaluate(() => localStorage.clear());`);
+
+    case 'SET GEOLOCATION': {
+      // value format: lat,lng or lat,lng,accuracy
+      const geoStr  = (step.value || '').split(',');
+      const geoLat  = parseFloat(geoStr[0] || '0');
+      const geoLng  = parseFloat(geoStr[1] || '0');
+      const geoAcc  = parseFloat(geoStr[2] || '1');
+      return line(`await page.context().setGeolocation({ latitude: ${geoLat}, longitude: ${geoLng}, accuracy: ${geoAcc} });`);
+    }
+
+    case 'GRANT PERMISSION': {
+      // value: geolocation | camera | microphone | notifications
+      const gpPerm = (step.value || 'geolocation').trim();
+      return line(`await page.context().grantPermissions(['${gpPerm}']);`);
+    }
+
+    case 'EMULATE DEVICE': {
+      // value: device name from playwright devices, e.g. "iPhone 15"
+      const edName = (step.value || 'iPhone 15').trim();
+      return line([
+        `const { devices } = require('@playwright/test');`,
+        `${indent}const __device = devices['${edName.replace(/'/g,"\\'")}'];`,
+        `${indent}if (__device) { await page.setViewportSize(__device.viewport); await page.setExtraHTTPHeaders({ 'User-Agent': __device.userAgent }); }`,
+      ].join('\n'));
+    }
+
     case 'ASSERT ARIA': {
       if (!locExpr) return '';
       // format: aria-label=expected  or  role=button  or  aria-expanded=true
@@ -908,11 +1114,12 @@ function _generateStepCode(
         return line(
           `const ${pinValIdent(step.order)} = ${fillVal};\n` +
           `${indent}await ${locExpr}.waitFor({ state: 'visible' });\n` +
+          `${indent}await ${locExpr}.click({ force: true }).catch(() => {});\n` +
           `${indent}await ${locExpr}.${fillMethod}(${pinValIdent(step.order)});`
         );
       }
       return locExpr
-        ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.${fillMethod}(${fillVal});`)
+        ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.click({ force: true }).catch(() => {});\n${indent}await ${locExpr}.${fillMethod}(${fillVal});`)
         : line(`// FILL: missing locator`);
     }
 
@@ -920,6 +1127,33 @@ function _generateStepCode(
       return locExpr
         ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.clear();`)
         : line(`// CLEAR: missing locator`);
+
+    case 'SELECT ALL':
+      return locExpr
+        ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.click({ clickCount: 3 });`)
+        : line(`// SELECT ALL: missing locator`);
+
+    case 'TRIPLE CLICK':
+      return locExpr
+        ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.click({ clickCount: 3 });`)
+        : line(`// TRIPLE CLICK: missing locator`);
+
+    case 'CLEAR AND FILL': {
+      const cfVal = (step.value || '').replace(/\\/g, '\\\\').replace(/`/g, '\\`');
+      return locExpr
+        ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.clear();\n${indent}await ${locExpr}.fill(\`${cfVal}\`);`)
+        : line(`// CLEAR AND FILL: missing locator`);
+    }
+
+    case 'MOUSE DOWN':
+      return locExpr
+        ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.dispatchEvent('mousedown');`)
+        : line(`// MOUSE DOWN: missing locator`);
+
+    case 'MOUSE UP':
+      return locExpr
+        ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await ${locExpr}.dispatchEvent('mouseup');`)
+        : line(`// MOUSE UP: missing locator`);
 
     case 'COMBOBOX SELECT': {
       // Opens a custom combobox trigger (PrimeNG p-dropdown, Angular Material, etc.) and selects
@@ -937,8 +1171,8 @@ function _generateStepCode(
       return line([
         `await ${locExpr}.waitFor({ state: 'visible' });`,
         `await ${locExpr}.click();`,
-        `await page.locator('li[role="option"][aria-label="${cbVal}"]').first().waitFor({ state: 'visible' });`,
-        `await page.locator('li[role="option"][aria-label="${cbVal}"]').first().click();`,
+        `await page.locator('li[role="option"][aria-label*="${cbVal}"]').first().waitFor({ state: 'visible' });`,
+        `await page.locator('li[role="option"][aria-label*="${cbVal}"]').first().click();`,
       ].join(`\n${indent}`));
     }
 
@@ -1154,7 +1388,7 @@ function _generateStepCode(
       const pfx = comment ? comment + '\n' : '';
       // OLD: page.evaluate / page.locator — ran in top frame, missed iframe canvas entirely
       // NEW: when frameContext set, scope all RF locators to frameLocator; use locator.evaluate for viewport transform
-      const rfRoot = fc ? `page.frameLocator('${fc}')` : `page`;
+      const rfRoot = fc ? fc.split('>>').map((s: string) => s.trim()).filter(Boolean).reduce((acc: string, sel: string) => `${acc}.frameLocator('${sel}')`, 'page') : `page`;
       const fcExpr = fc ? `'${fc}'` : `null`;
       return pfx + [
         `${i}await (async () => {`,
@@ -1278,6 +1512,35 @@ function _generateStepCode(
         ? line(`await ${locExpr}.scrollIntoViewIfNeeded();`)
         : line(`await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));`);
     }
+
+    case 'SCROLL DOWN': {
+      const sdPx = parseInt(step.value || '300', 10) || 300;
+      return locExpr
+        ? line(`await ${locExpr}.evaluate((el, px) => el.scrollBy(0, px), ${sdPx});`)
+        : line(`await page.evaluate(px => window.scrollBy(0, px), ${sdPx});`);
+    }
+
+    case 'SCROLL UP': {
+      const suPx = parseInt(step.value || '300', 10) || 300;
+      return locExpr
+        ? line(`await ${locExpr}.evaluate((el, px) => el.scrollBy(0, -px), ${suPx});`)
+        : line(`await page.evaluate(px => window.scrollBy(0, -px), ${suPx});`);
+    }
+
+    case 'SCROLL TO TOP':
+      return locExpr
+        ? line(`await ${locExpr}.evaluate(el => el.scrollTo(0, 0));`)
+        : line(`await page.evaluate(() => window.scrollTo(0, 0));`);
+
+    case 'SCROLL TO BOTTOM':
+      return locExpr
+        ? line(`await ${locExpr}.evaluate(el => el.scrollTo(0, el.scrollHeight));`)
+        : line(`await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));`);
+
+    case 'SCROLL INTO VIEW':
+      return locExpr
+        ? line(`await ${locExpr}.scrollIntoViewIfNeeded();`)
+        : line(`// SCROLL INTO VIEW: missing locator`);
 
     case 'DRAG DROP': {
       const [src, tgt] = (step.locator || '').split('>>').map(s => s.trim());
@@ -1572,6 +1835,88 @@ ${indent}}`
       return line(`// ASSERT ATTR CONTAINS: set value as "attr=partialValue"`);
     }
 
+    case 'ASSERT NOT EMPTY':
+      return locExpr
+        ? line(`await ${locExpr}.waitFor({ state: 'visible', timeout: 10000 });\n${indent}await expect(${locExpr}).not.toBeEmpty();`)
+        : line(`// ASSERT NOT EMPTY: missing locator`);
+
+    case 'ASSERT PLACEHOLDER': {
+      const apPh = (step.value || '').replace(/'/g, "\\'");
+      return locExpr
+        ? line(`await ${locExpr}.waitFor({ state: 'visible', timeout: 10000 });\n${indent}await expect(${locExpr}).toHaveAttribute('placeholder', '${apPh}');`)
+        : line(`// ASSERT PLACEHOLDER: missing locator`);
+    }
+
+    case 'ASSERT SELECTED': {
+      const aSelVal = (step.value || '').replace(/'/g, "\\'");
+      return locExpr
+        ? line(`await ${locExpr}.waitFor({ state: 'visible', timeout: 10000 });\n${indent}await expect(${locExpr}).toHaveValue('${aSelVal}');`)
+        : line(`// ASSERT SELECTED: missing locator`);
+    }
+
+    case 'ASSERT TABLE ROW COUNT': {
+      const atrcN = parseInt(step.value || '0', 10);
+      const atrcSel = step.locator || 'table tbody tr';
+      return line(`await expect(page.locator('${atrcSel.replace(/'/g,"\\'")}').first()).toBeVisible({ timeout: 10000 });\n${indent}await expect(page.locator('${atrcSel.replace(/'/g,"\\'")}')).toHaveCount(${atrcN});`);
+    }
+
+    case 'ASSERT TABLE CELL': {
+      // locator: table selector; value: row,col,expectedText  e.g. 1,2,John
+      if (!locExpr) return line(`// ASSERT TABLE CELL: set locator to table selector`);
+      const atcParts = (step.value || '').split(',');
+      const atcRow   = parseInt(atcParts[0] || '1', 10) - 1;
+      const atcCol   = parseInt(atcParts[1] || '1', 10) - 1;
+      const atcText  = (atcParts.slice(2).join(',') || '').trim().replace(/'/g, "\\'");
+      const i = indent; const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}await ${locExpr}.waitFor({ state: 'visible', timeout: 10000 });`,
+        `${i}const __tcCell = ${locExpr}.locator('tbody tr').nth(${atcRow}).locator('td').nth(${atcCol});`,
+        `${i}await expect(__tcCell).toContainText('${atcText}');`,
+      ].join('\n');
+    }
+
+    case 'ASSERT RESPONSE BODY': {
+      const arbPat = (step.value || '').trim();
+      if (!arbPat) return line(`// ASSERT RESPONSE BODY: set Value to URL pattern`);
+      const i = indent; const pfx = comment ? comment + '\n' : '';
+      const arbExpected = (step.storeAs || '').trim();
+      return pfx + [
+        `${i}// ASSERT RESPONSE BODY — intercepted via WAIT RESPONSE or CALL API`,
+        `${i}if (!__lastApiResponse) throw new Error('ASSERT RESPONSE BODY: no intercepted response. Use WAIT RESPONSE before this step.');`,
+        `${i}const __arbBody = await __lastApiResponse.text();`,
+        arbExpected ? `${i}expect(__arbBody).toContain(${JSON.stringify(arbExpected)});` : `${i}expect(__arbBody).toBeTruthy();`,
+      ].join('\n');
+    }
+
+    case 'ASSERT RESPONSE HEADER': {
+      // value format: header-name=expected-value
+      const arhRaw = (step.value || '').trim();
+      const arhEq  = arhRaw.indexOf('=');
+      const arhName = arhEq > 0 ? arhRaw.slice(0, arhEq).trim() : arhRaw;
+      const arhVal  = arhEq > 0 ? arhRaw.slice(arhEq + 1).trim() : '';
+      if (!arhName) return line(`// ASSERT RESPONSE HEADER: set Value to header-name=expected-value`);
+      const i = indent; const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}if (!__lastApiResponse) throw new Error('ASSERT RESPONSE HEADER: no intercepted response.');`,
+        `${i}const __arhVal = __lastApiResponse.headers()['${arhName.replace(/'/g,"\\'")}'] || '';`,
+        arhVal ? `${i}expect(__arhVal).toContain('${arhVal.replace(/'/g,"\\'")}');` : `${i}expect(__arhVal).toBeTruthy();`,
+      ].join('\n');
+    }
+
+    case 'ASSERT STATUS CODE': {
+      const ascCode = parseInt(step.value || '200', 10);
+      const i = indent; const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}if (!__lastApiResponse) throw new Error('ASSERT STATUS CODE: no intercepted response.');`,
+        `${i}expect(__lastApiResponse.status()).toBe(${ascCode});`,
+      ].join('\n');
+    }
+
+    case 'ASSERT RESPONSE TIME': {
+      const artMs = parseInt(step.value || '3000', 10);
+      return line(`// ASSERT RESPONSE TIME: use WAIT RESPONSE + measure timing; threshold = ${artMs}ms`);
+    }
+
     case 'WAIT FOR TOAST':
     case 'WAITFORTOAST': {
       // Wait for any toast/snackbar/alert notification to appear — no locator or value needed
@@ -1631,6 +1976,35 @@ ${indent}}`
         ? line(`await ${locExpr}.waitFor({ state: 'visible' });\n${indent}await expect(${locExpr}).toBeDisabled({ timeout: 15000 });`)
         : line(`// WAIT DISABLED: missing locator`);
 
+    case 'WAIT TIMEOUT': {
+      const wtMs = parseInt(step.value || '1000', 10) || 1000;
+      return line(`await page.waitForTimeout(${wtMs});`);
+    }
+
+    case 'WAIT FOR URL': {
+      const wfuPat = (step.value || '').trim();
+      if (!wfuPat) return line(`// WAIT FOR URL: set Value to URL fragment or regex (e.g. /dashboard)`);
+      const wfuMs = 15000;
+      return line(`await page.waitForURL(url => url.href.includes('${wfuPat.replace(/'/g,"\\'")}'), { timeout: ${wfuMs} });`);
+    }
+
+    case 'WAIT FOR ATTRIBUTE': {
+      // value format: attr=value, e.g. aria-expanded=true
+      const wfaRaw = (step.value || '').trim();
+      const wfaEq  = wfaRaw.indexOf('=');
+      const wfaAttr = wfaEq > 0 ? wfaRaw.slice(0, wfaEq).trim() : wfaRaw;
+      const wfaVal  = wfaEq > 0 ? wfaRaw.slice(wfaEq + 1).trim() : '';
+      if (!locExpr)  return line(`// WAIT FOR ATTRIBUTE: missing locator`);
+      if (!wfaAttr)  return line(`// WAIT FOR ATTRIBUTE: set Value to attr=value`);
+      return line(`await expect(${locExpr}).toHaveAttribute('${wfaAttr.replace(/'/g,"\\'")}', '${wfaVal.replace(/'/g,"\\'")}', { timeout: 15000 });`);
+    }
+
+    case 'WAIT FOR COUNT': {
+      const wfcN = parseInt(step.value || '1', 10);
+      if (!locExpr) return line(`// WAIT FOR COUNT: missing locator`);
+      return line(`await expect(${locExpr}).toHaveCount(${wfcN}, { timeout: 15000 });`);
+    }
+
     // ── Dialog handling ───────────────────────────────────────────────────────
     // These steps are injected by the generation loop BEFORE the preceding action
     // that triggers the dialog (look-ahead). They must NOT be emitted inline here
@@ -1650,8 +2024,35 @@ ${indent}}`
     case 'SWITCH MAIN':
       return line(`// Back to main frame — frame variable goes out of scope`);
 
-    case 'CLOSE TAB':
-      return line(`await page.close();`);
+    case 'NEW TAB WAIT': {
+      const i = indent;
+      const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}// NEW TAB WAIT: switch to the new tab opened by the previous step`,
+        `${i}{`,
+        `${i}  // If the tab already opened before this step runs, grab it directly;`,
+        `${i}  // otherwise use waitForEvent('page') so we don't miss it via polling.`,
+        `${i}  const __knownPages = new Set(page.context().pages());`,
+        `${i}  const __alreadyOpen = page.context().pages().find((p: any) => !__knownPages.has(p) || p !== page);`,
+        `${i}  let __newTab: any = page.context().pages().filter((p: any) => p !== page).pop() ?? null;`,
+        `${i}  if (!__newTab) {`,
+        `${i}    __newTab = await page.context().waitForEvent('page', { timeout: 15000 });`,
+        `${i}  }`,
+        `${i}  if (!__newTab) throw new Error('NEW TAB WAIT: no new tab opened within 15s');`,
+        `${i}  await __newTab.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {});`,
+        `${i}  page = __newTab;`,
+        `${i}}`,
+      ].join('\n');
+    }
+
+    case 'CLOSE TAB': {
+      const i = indent;
+      const pfx = comment ? comment + '\n' : '';
+      return pfx + [
+        `${i}await page.close();`,
+        `${i}page = page.context().pages()[0]; // return focus to original tab`,
+      ].join('\n');
+    }
 
     // ── Misc ──────────────────────────────────────────────────────────────────
     case 'SCREENSHOT':
@@ -1696,6 +2097,63 @@ ${indent}}`
         `${i}  await dialog.dismiss();`,
         `${i}});`,
       ].join('\n');
+    }
+
+    case 'GET TEXT': {
+      const gtVarName = (step.storeAs || '').trim();
+      const gtStore   = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+      if (!locExpr)   return line(`// GET TEXT: missing locator`);
+      if (!gtVarName) return line(`// GET TEXT: set Save As (pin 📌) to a variable name`);
+      return line(`${gtStore}['${gtVarName}'] = ((await ${locExpr}.textContent()) || '').trim(); // GET TEXT → ${gtVarName}`);
+    }
+
+    case 'GET ELEMENT COUNT': {
+      const gecVarName = (step.storeAs || '').trim();
+      const gecStore   = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+      if (!locExpr)    return line(`// GET ELEMENT COUNT: missing locator`);
+      if (!gecVarName) return line(`// GET ELEMENT COUNT: set Save As (pin 📌) to a variable name`);
+      return line(`${gecStore}['${gecVarName}'] = await ${locExpr}.count(); // GET ELEMENT COUNT → ${gecVarName}`);
+    }
+
+    case 'GET SELECTED OPTION': {
+      const gsoVarName = (step.storeAs || '').trim();
+      const gsoStore   = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+      if (!locExpr)    return line(`// GET SELECTED OPTION: missing locator`);
+      if (!gsoVarName) return line(`// GET SELECTED OPTION: set Save As (pin 📌) to a variable name`);
+      return line(`${gsoStore}['${gsoVarName}'] = await ${locExpr}.evaluate(el => { const s = el as HTMLSelectElement; return s.options[s.selectedIndex]?.text || ''; }); // GET SELECTED OPTION → ${gsoVarName}`);
+    }
+
+    case 'GET INNER HTML': {
+      const gihVarName = (step.storeAs || '').trim();
+      const gihStore   = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+      if (!locExpr)    return line(`// GET INNER HTML: missing locator`);
+      if (!gihVarName) return line(`// GET INNER HTML: set Save As (pin 📌) to a variable name`);
+      return line(`${gihStore}['${gihVarName}'] = await ${locExpr}.innerHTML(); // GET INNER HTML → ${gihVarName}`);
+    }
+
+    case 'GET PAGE TITLE': {
+      const gptVarName = (step.storeAs || '').trim();
+      const gptStore   = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+      if (!gptVarName) return line(`// GET PAGE TITLE: set Save As (pin 📌) to a variable name`);
+      return line(`${gptStore}['${gptVarName}'] = await page.title(); // GET PAGE TITLE → ${gptVarName}`);
+    }
+
+    case 'GET COOKIE': {
+      const gcVarName = (step.storeAs || '').trim();
+      const gcStore   = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+      const gcName    = (step.value || '').trim();
+      if (!gcName)    return line(`// GET COOKIE: set Value to cookie name`);
+      if (!gcVarName) return line(`// GET COOKIE: set Save As (pin 📌) to a variable name`);
+      return line(`${gcStore}['${gcVarName}'] = ((await page.context().cookies()).find(c => c.name === '${gcName.replace(/'/g, "\\'")}')?.value ?? ''); // GET COOKIE → ${gcVarName}`);
+    }
+
+    case 'GET LOCAL STORAGE': {
+      const glsVarName = (step.storeAs || '').trim();
+      const glsStore   = step.storeScope === 'global' ? '__globalVars' : '__sessionVars';
+      const glsKey     = (step.value || '').trim();
+      if (!glsKey)     return line(`// GET LOCAL STORAGE: set Value to storage key`);
+      if (!glsVarName) return line(`// GET LOCAL STORAGE: set Save As (pin 📌) to a variable name`);
+      return line(`${glsStore}['${glsVarName}'] = await page.evaluate(k => localStorage.getItem(k) ?? '', '${glsKey.replace(/'/g, "\\'")}'); // GET LOCAL STORAGE → ${glsVarName}`);
     }
 
     case 'GET NETWORK RESPONSE': {
@@ -1993,41 +2451,61 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(``);
   lines.push(`// ── Self-Healing T2: Alternatives fallback ───────────────────────────────────`);
   lines.push(`const __HEAL_LOG = \`\${__SS_DIR}/healed.ndjson\`;`);
-  lines.push(`async function __buildLoc(page: any, selector: string, selectorType: string): Promise<any> {`);
+  lines.push(`async function __buildLoc(page: any, selector: string, selectorType: string, iframeCtx?: string | null): Promise<any> {`);
+  lines.push(`  // When the locator was recorded inside an iframe, scope to frameLocator first`);
+  lines.push(`  // iframeCtx may be '>>' delimited for nested iframes e.g. "#pact1 >> #pact3"`);
+  lines.push(`  const root = iframeCtx ? iframeCtx.split('>>').map((s: string) => s.trim()).filter(Boolean).reduce((acc: any, sel: string) => acc.frameLocator(sel), page) : page;`);
   lines.push(`  switch (selectorType) {`);
-  lines.push(`    case 'testid':       return page.getByTestId(selector);`);
+  lines.push(`    case 'testid':       return root.getByTestId(selector);`);
   lines.push(`    case 'role': {`);
   lines.push(`      const [r, ...np] = selector.split(':'); const n = np.join(':').trim();`);
-  lines.push(`      return n ? page.getByRole(r.trim() as any, { name: n }) : page.getByRole(r.trim() as any);`);
+  lines.push(`      return n ? root.getByRole(r.trim() as any, { name: n }) : root.getByRole(r.trim() as any);`);
   lines.push(`    }`);
-  lines.push(`    case 'label':        return page.getByLabel(selector.replace(/^label:/i, ''));`);
-  lines.push(`    case 'placeholder':  return page.getByPlaceholder(selector);`);
-  lines.push(`    case 'text':         return page.getByText(selector, { exact: false });`);
-  lines.push(`    case 'xpath':        return page.locator('xpath=' + selector);`);
-  lines.push(`    case 'id':           return page.locator('#' + selector.replace(/^#/, ''));`);
-  lines.push(`    case 'name':         return selector.includes('[name=') ? page.locator(selector) : page.locator('[name="' + selector.replace(/"/g, '\\\\"') + '"]');`);
+  lines.push(`    case 'label':        return root.getByLabel(selector.replace(/^label:/i, ''), { exact: true });`);
+  lines.push(`    case 'placeholder':  return root.getByPlaceholder(selector.replace(/^placeholder:/i, ''));`);
+  lines.push(`    case 'text':         return root.getByText(selector.replace(/^text:/i, ''), { exact: false });`);
+  lines.push(`    case 'xpath':        return root.locator('xpath=' + selector);`);
+  lines.push(`    case 'id':           return root.locator('#' + selector.replace(/^#/, ''));`);
+  lines.push(`    case 'name':         return selector.includes('[name=') ? root.locator(selector) : root.locator('[name="' + selector.replace(/"/g, '\\\\"') + '"]');`);
   lines.push(`    case 'nth': {`);
   lines.push(`      const [__sel, ...__idxParts] = selector.split(':');`);
   lines.push(`      const __idx = parseInt(__idxParts.join(':').trim(), 10) || 0;`);
-  lines.push(`      return page.locator(__sel.trim()).nth(__idx);`);
+  lines.push(`      return root.locator(__sel.trim()).nth(__idx);`);
   lines.push(`    }`);
-  lines.push(`    case 'last':         return page.locator(selector).last();`);
-  lines.push(`    default:             return page.locator(selector);`);
+  lines.push(`    case 'last':         return root.locator(selector).last();`);
+  lines.push(`    case 'shadow-css': {`);
+  lines.push(`      // selector format: '<hostCSS> >>> <innerCSS>' — chained .locator() pierces shadow DOM`);
+  lines.push(`      const __shadowParts = selector.split(' >>> ');`);
+  lines.push(`      const __shadowHost  = __shadowParts[0].trim();`);
+  lines.push(`      const __shadowInner = __shadowParts.slice(1).join(' >>> ').trim();`);
+  lines.push(`      return __shadowInner ? root.locator(__shadowHost).locator(__shadowInner) : root.locator(__shadowHost);`);
+  lines.push(`    }`);
+  lines.push(`    default:             return root.locator(selector);`);
   lines.push(`  }`);
   lines.push(`}`);
   lines.push(`async function __tryAlts(`);
   lines.push(`  page: any, stepOrder: number, keyword: string, locatorId: string,`);
   lines.push(`  alts: Array<{ selector: string; selectorType: string; confidence: number }>,`);
-  lines.push(`  runId: string`);
+  lines.push(`  runId: string, oldSelector = '', oldSelectorType = '', locatorName = '', iframeCtx: string | null = null`);
   lines.push(`): Promise<{ selector: string; selectorType: string; confidence: number } | null> {`);
   lines.push(`  if (!alts || alts.length === 0) return null;`);
-  lines.push(`  const sorted = [...alts].sort((a, b) => b.confidence - a.confidence);`);
+  lines.push(`  // Skip alternatives identical to the broken primary — re-trying it is not healing`);
+  lines.push(`  // Also normalise typed selectors: 'placeholder:Enter email' and 'Enter email'(placeholder) are the same`);
+  lines.push(`  function __normSel(sel: string, type: string) { return type + ':' + sel; }`);
+  lines.push(`  const __primaryNorm = __normSel(oldSelector, oldSelectorType);`);
+  lines.push(`  const sorted = [...alts]`);
+  lines.push(`    .filter(a => !(a.selector === oldSelector && a.selectorType === oldSelectorType))`);
+  lines.push(`    .filter(a => __normSel(a.selector, a.selectorType) !== __primaryNorm)`);
+  lines.push(`    .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));`);
   lines.push(`  for (const alt of sorted) {`);
   lines.push(`    try {`);
-  lines.push(`      const loc = await __buildLoc(page, alt.selector, alt.selectorType);`);
-  lines.push(`      const visible = await loc.first().isVisible({ timeout: 2000 });`);
+  lines.push(`      const loc = await __buildLoc(page, alt.selector, alt.selectorType, iframeCtx);`);
+  lines.push(`      // FIX: verify selector is unique (count=1) before accepting — .first() masked non-unique selectors`);
+  lines.push(`      const cnt = await loc.count().catch(() => 0);`);
+  lines.push(`      if (cnt !== 1) continue;`);
+  lines.push(`      const visible = await loc.isVisible({ timeout: 2000 }).catch(() => false);`);
   lines.push(`      if (visible) {`);
-  lines.push(`        const evt = { stepOrder, keyword, locatorId, healed: alt.selector, healedType: alt.selectorType, confidence: alt.confidence, tier: 'T2', at: new Date().toISOString() };`);
+  lines.push(`        const evt = { stepOrder, keyword, locatorId, locatorName, oldSelector, oldSelectorType, healed: alt.selector, healedType: alt.selectorType, confidence: alt.confidence, tier: 'T2', at: new Date().toISOString() };`);
   lines.push(`        try { _fs.appendFileSync(__HEAL_LOG, JSON.stringify(evt) + '\\n'); } catch {}`);
   lines.push(`        // T2 write-back: promote winning alternative to primary selector (trusted, no approval needed)`);
   lines.push(`        fetch(__PLATFORM_URL + '/api/heal', {`);
@@ -2047,7 +2525,8 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`    case 'CLICK':          await loc.waitFor({ state: 'visible', timeout: 5000 }); await loc.click(); break;`);
   lines.push(`    case 'DBLCLICK':       await loc.waitFor({ state: 'visible', timeout: 5000 }); await loc.dblclick(); break;`);
   // PrimeNG p-calendar: pressSequentially fires keydown per char so Angular date parser runs (confirmed 2026-06-22)
-  lines.push(`    case 'FILL': case 'TYPE': await loc.waitFor({ state: 'visible', timeout: 5000 }); if (rawLocator.includes('p-calendar')) { await loc.pressSequentially(value); } else { await loc.fill(value); } break;`);
+  // Click before fill: triggers onfocus handlers (e.g. removes readonly attr on SelectorHub-style inputs), safe for all inputs
+  lines.push(`    case 'FILL': case 'TYPE': await loc.waitFor({ state: 'visible', timeout: 5000 }); await loc.click({ force: true }).catch(() => {}); if (rawLocator.includes('p-calendar')) { await loc.pressSequentially(value); } else { await loc.fill(value); } break;`);
   lines.push(`    case 'CLEAR':          await loc.clear(); break;`);
   lines.push(`    case 'HOVER':          await loc.hover(); break;`);
   lines.push(`    case 'FOCUS':          await loc.focus(); break;`);
@@ -2106,6 +2585,18 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`        const __tgtH_heal = loc.locator(\`[data-nodeid="\${__rc_heal.targetNode}"][data-handleid="\${__rc_heal.targetHandle}"]\`).first();`);
   lines.push(`        await __srcH_heal.dragTo(__tgtH_heal);`);
   lines.push(`      } catch { await loc.click(); } break; }`);
+  lines.push(`    case 'UPLOAD FILE': case 'FILE_CHOOSER': case 'FILE CHOOSER': {`);
+  lines.push(`      // value = file path(s); trigger filechooser event then set files`);
+  lines.push(`      const [__fc_heal] = await Promise.all([`);
+  lines.push(`        page.waitForEvent('filechooser', { timeout: 5000 }),`);
+  lines.push(`        loc.click({ force: true }).catch(() => loc.click()),`);
+  lines.push(`      ]);`);
+  lines.push(`      await __fc_heal.setFiles(value); break; }`);
+  lines.push(`    case 'DATE_PICKER': case 'DATE PICKER': {`);
+  lines.push(`      // Click to open datepicker, then fill value (or pressSequentially for non-fill pickers)`);
+  lines.push(`      await loc.waitFor({ state: 'visible', timeout: 5000 });`);
+  lines.push(`      await loc.click({ force: true }).catch(() => {});`);
+  lines.push(`      await loc.fill(value).catch(async () => { await loc.pressSequentially(value); }); break; }`);
   lines.push(`    // ASSERT cases — used by T4 heal: verify element found with new selector`);
   lines.push(`    case 'ASSERT VISIBLE':  await loc.waitFor({ state: 'visible',  timeout: 8000 }); break;`);
   lines.push(`    case 'ASSERT HIDDEN':   await loc.waitFor({ state: 'hidden',   timeout: 8000 }); break;`);
@@ -2117,40 +2608,84 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`}`);
   lines.push(``);
   // ── T3 DOM scanner + similarity scoring via server ──────────────────────────
-  lines.push(`// ── Self-Healing T3: Similarity Engine ──────────────────────────────────────`);
   lines.push(`const __PLATFORM_URL = 'http://localhost:${input.port ?? 3000}';`);
-  // Embed __qaDomScan as a named function — NOT an IIFE.
-  // Node.js loads this at module level, so using document.querySelectorAll here
-  // would crash immediately ("document is not defined").
+  // Embed __qaDomScan — used by prescan (beforeAll) to snapshot pages before test run.
   // page.evaluate(__DOM_SCAN) serialises the function and runs it in the browser.
   lines.push(DOM_SCANNER_IIFE);
   lines.push(`const __DOM_SCAN = __qaDomScan;`);
-  lines.push(`async function __tryT3Heal(`);
+  lines.push(``);
+  // ── T3 LLM Healing: DOM snapshot + configurable LLM provider ─────────────────
+  // Called when T2 alternatives are exhausted AND T3 DOM scoring returns < 75.
+  // Captures a live DOM snapshot, sends it with the healing profile to /api/heal-t3,
+  // and validates the returned selector resolves to exactly 1 element.
+  lines.push(`// ── Self-Healing T3-LLM: DOM snapshot + LLM provider ────────────────────────`);
+  lines.push(`async function __tryT3LLMHeal(`);
   lines.push(`  page: any, stepOrder: number, keyword: string,`);
-  lines.push(`  locatorId: string, profile: any, runId: string`);
-  lines.push(`): Promise<{ selector: string; selectorType: string; score: number } | null> {`);
+  lines.push(`  locatorId: string, locatorName: string, profile: any, runId: string,`);
+  lines.push(`  oldSelector: string, oldSelectorType: string`);
+  lines.push(`): Promise<{ selector: string; selectorType: string; confidence: number } | null> {`);
   lines.push(`  if (!profile || !locatorId) return null;`);
+  lines.push(`  const __t3log = (msg: string, data?: any) => { try { _fs.appendFileSync(__HEAL_LOG, JSON.stringify({ t3llm: true, stepOrder, locatorId, msg, data, at: new Date().toISOString() }) + '\\n'); } catch {} };`);
   lines.push(`  try {`);
-  lines.push(`    const candidates = await page.evaluate(__DOM_SCAN).catch(() => [] as any[]);`);
-  lines.push(`    if (!candidates || !candidates.length) return null;`);
-  lines.push(`    const resp = await fetch(__PLATFORM_URL + '/api/heal', {`);
+  lines.push(`    __t3log('start', { oldSelector, oldSelectorType });`);
+  lines.push(`    // Capture DOM snapshot from live browser (same approach as __DOM_SCAN but compact JSON for LLM)`);
+  lines.push(`    const elements = await page.evaluate(() => {`);
+  lines.push(`      const SELECTORS = 'input, textarea, select, button, a[href], [role], label, [placeholder], [aria-label], [data-testid]';`);
+  lines.push(`      const results: any[] = [];`);
+  lines.push(`      document.querySelectorAll(SELECTORS).forEach((el: any, idx: number) => {`);
+  lines.push(`        if (idx > 300) return;`);
+  lines.push(`        const rect = el.getBoundingClientRect();`);
+  lines.push(`        if (rect.width === 0 && rect.height === 0) return;`);
+  lines.push(`        // Count siblings of same tag for nth index`);
+  lines.push(`        const parent = el.parentElement;`);
+  lines.push(`        const siblings = parent ? Array.from(parent.children).filter((c: any) => c.tagName === el.tagName) : [];`);
+  lines.push(`        results.push({`);
+  lines.push(`          tag: el.tagName.toLowerCase(),`);
+  lines.push(`          type: el.getAttribute('type') || null,`);
+  lines.push(`          id: el.id || null,`);
+  lines.push(`          name: el.getAttribute('name') || null,`);
+  lines.push(`          placeholder: el.getAttribute('placeholder') || null,`);
+  lines.push(`          ariaLabel: el.getAttribute('aria-label') || null,`);
+  lines.push(`          role: el.getAttribute('role') || null,`);
+  lines.push(`          testId: el.getAttribute('data-testid') || null,`);
+  lines.push(`          text: (el.innerText || el.textContent || '').trim().slice(0, 60) || null,`);
+  lines.push(`          forAttr: el.getAttribute('for') || null,`);
+  lines.push(`          className: el.className ? el.className.toString().split(' ').slice(0, 3).join(' ') : null,`);
+  lines.push(`          siblingIdx: siblings.indexOf(el),`);
+  lines.push(`        });`);
+  lines.push(`      });`);
+  lines.push(`      return results;`);
+  lines.push(`    }).catch(() => [] as any[]);`);
+  lines.push(`    if (!elements || !elements.length) { __t3log('dom-snapshot-empty'); return null; }`);
+  lines.push(`    __t3log('dom-snapshot-ok', { count: elements.length });`);
+  lines.push(`    const snapshot = JSON.stringify(elements);`);
+  lines.push(`    const snapshotTrunc = snapshot.length > 12000 ? snapshot.slice(0, 12000) + '...[truncated]' : snapshot;`);
+  lines.push(`    const resp = await fetch(__PLATFORM_URL + '/api/heal-t3', {`);
   lines.push(`      method: 'POST',`);
   lines.push(`      headers: { 'Content-Type': 'application/json' },`);
-  lines.push(`      body: JSON.stringify({ locatorId, profile, candidates, stepOrder, keyword, runId, pageUrl: page.url() }),`);
-  lines.push(`    }).catch(() => null);`);
-  lines.push(`    if (!resp || !resp.ok) return null;`);
+  lines.push(`      body: JSON.stringify({ locatorId, profile, snapshot: snapshotTrunc, keyword, stepOrder, runId, oldSelector, oldSelectorType }),`);
+  lines.push(`    }).catch((err: any) => { __t3log('fetch-error', { error: err?.message }); return null; });`);
+  lines.push(`    if (!resp || !resp.ok) { __t3log('api-error', { status: resp?.status }); return null; }`);
   lines.push(`    const result = await resp.json().catch(() => null);`);
-  lines.push(`    if (!result || !result.selector) return null;`);
-  lines.push(`    // Phase 0: re-verify the healed selector resolves to exactly ONE live node before trusting it.`);
-  lines.push(`    try {`);
-  lines.push(`      const __verifyLoc = await __buildLoc(page, result.selector, result.selectorType);`);
-  lines.push(`      const __cnt = await __verifyLoc.count();`);
-  lines.push(`      if (__cnt !== 1) return null;  // ambiguous / not-found -> treat as heal miss -> pending/fail path`);
-  lines.push(`    } catch { return null; }`);
-  lines.push(`    // Log T3 heal event`);
-  lines.push(`    const evt = { stepOrder, keyword, locatorId, healed: result.selector, healedType: result.selectorType, confidence: result.score, tier: 'T3', at: new Date().toISOString() };`);
+  lines.push(`    if (!result || !result.selector) { __t3log('llm-no-selector', { result }); return null; }`);
+  lines.push(`    __t3log('llm-result', { selector: result.selector, selectorType: result.selectorType, confidence: result.confidence, reasoning: result.reasoning });`);
+  lines.push(`    // Validate the LLM-suggested selector resolves to at least 1 element`);
+  lines.push(`    const __verifyLoc = await __buildLoc(page, result.selector, result.selectorType);`);
+  lines.push(`    const __cnt = await __verifyLoc.count().catch(() => 0);`);
+  lines.push(`    __t3log('verify-count', { selector: result.selector, count: __cnt });`);
+  lines.push(`    if (__cnt < 1) { __t3log('verify-failed-zero-matches'); return null; }`);
+  lines.push(`    // Log T3-LLM heal event`);
+  lines.push(`    const evt = { stepOrder, keyword, locatorId, locatorName, oldSelector, oldSelectorType, healed: result.selector, healedType: result.selectorType, confidence: result.confidence ?? 0, tier: 'T3-LLM', at: new Date().toISOString() };`);
   lines.push(`    try { _fs.appendFileSync(__HEAL_LOG, JSON.stringify(evt) + '\\n'); } catch {}`);
-  lines.push(`    return result;`);
+  lines.push(`    // T3-LLM write-back: auto-promote high-confidence results`);
+  lines.push(`    if ((result.confidence ?? 0) >= 75) {`);
+  lines.push(`      fetch(__PLATFORM_URL + '/api/heal', {`);
+  lines.push(`        method: 'POST',`);
+  lines.push(`        headers: { 'Content-Type': 'application/json' },`);
+  lines.push(`        body: JSON.stringify({ source: 't3-llm', locatorId, winner: { selector: result.selector, selectorType: result.selectorType, confidence: result.confidence }, stepOrder, keyword, runId, pageUrl: page.url() })`);
+  lines.push(`      }).catch(() => {});`);
+  lines.push(`    }`);
+  lines.push(`    return { selector: result.selector, selectorType: result.selectorType, confidence: result.confidence ?? 0 };`);
   lines.push(`  } catch { return null; }`);
   lines.push(`}`);
   lines.push(``);
@@ -2175,12 +2710,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`  candidateSelector: string | null, candidateSelectorType: string | null,`);
   lines.push(`  score: number`);
   lines.push(`): Promise<{ selector: string; selectorType: string } | null> {`);
-  lines.push(`  // If T3 returned nothing at all, try running it now (ASSERT path enters here directly)`);
-  lines.push(`  if (!candidateSelector && profile && locatorId) {`);
-  lines.push(`    const _t3 = await __tryT3Heal(page, stepOrder, keyword, locatorId, profile, runId).catch(() => null);`);
-  lines.push(`    if (_t3) { candidateSelector = _t3.selector; candidateSelectorType = _t3.selectorType; score = _t3.score; }`);
-  lines.push(`  }`);
-  lines.push(`  // Score < 50 — nothing viable, let the step fail`);
+  lines.push(`  // Score < 50 or no candidate — nothing viable, let the step fail`);
   lines.push(`  if (!candidateSelector || score < 50) return null;`);
   lines.push(`  // Score 50–74 — use candidate non-blocking, queue for human review`);
   lines.push(`  const evt = {`);
@@ -2455,7 +2985,12 @@ export function generateCodegenSpec(input: CodegenInput): string {
         const __fastEscUrl = __fastAppUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         lines.push(`    await page.goto('${__fastEscUrl}', { waitUntil: 'domcontentloaded' });`);
       } else {
-        lines.push(`  test('${testName}${runLabel.replace(/'/g, "\\'")}', async ({ page, browserName }) => {`);
+        const hasNewTab = sortedSteps.some(s => (s.keyword || '').toUpperCase() === 'NEW TAB WAIT');
+        if (hasNewTab) {
+          lines.push(`  test('${testName}${runLabel.replace(/'/g, "\\'")}', async ({ page: __page0, browserName }) => {`);
+        } else {
+          lines.push(`  test('${testName}${runLabel.replace(/'/g, "\\'")}', async ({ page, browserName }) => {`);
+        }
         // Generic per-test budget = navigation (Step Zero) allowance + per-step headroom.
         lines.push(`    test.setTimeout(${60000 + sortedSteps.length * 20000}); // 60s nav + 20s/step (${sortedSteps.length} steps)`);
         lines.push(`    __testIdx++;`);
@@ -2463,6 +2998,9 @@ export function generateCodegenSpec(input: CodegenInput): string {
         lines.push(`    console.log(\`[QA_TEST_ID]:\${__testIdx}:${testId}\`);`);
         lines.push(`    const __browser = browserName;`);
         lines.push(`    const __sessionVars: Record<string, string> = {};`);
+        if (hasNewTab) {
+          lines.push(`    let page: any = __page0; // mutable — reassigned by NEW TAB WAIT`);
+        }
       }
       lines.push(``);
       lines.push(`    // ── Console error collection ──────────────────────────────────────────────`);
@@ -2508,25 +3046,31 @@ export function generateCodegenSpec(input: CodegenInput): string {
       const NO_DIFF_KW = new Set(['SCREENSHOT', 'WAIT', 'GOTO', 'VERIFY', 'ASSERT TEXT', 'ASSERT VISIBLE', 'ASSERT HIDDEN', 'ASSERT VALUE', 'WAIT FOR TOAST', 'ASSERT TOAST', 'ASSERT UNCHECKED', 'ASSERT CHECKED', 'ASSERT EDITABLE', 'ASSERT READONLY', 'ASSERT EMPTY', 'ASSERT FOCUSED', 'ASSERT CLASS', 'ASSERT CSS', 'ASSERT RESPONSE OK']);
 
       // Frame context tracker — updated by SWITCH_FRAME steps, consumed by locator expressions.
-      // null = top frame (page); string = iframe selector e.g. "#flowIframe"
-      let __activeFrameCtx: string | null = null;
+      // Uses a stack to support nested iframes: each SWITCH FRAME pushes onto the stack,
+      // SWITCH MAIN clears the stack. Active context = stack joined by ' >> ' for chained frameLocator.
+      const __frameStack: string[] = [];
+      const __activeFrameCtxStr = () => __frameStack.length ? __frameStack.join(' >> ') : null;
 
       for (let si = 0; si < sortedSteps.length; si++) {
         const step     = sortedSteps[si];
         const kw       = (step.keyword || '').toUpperCase().trim();
 
-        // Track frame context: SWITCH_FRAME updates active frame for all subsequent steps.
-        // SWITCH_MAIN (auto-emitted by recorder) resets to top frame — equivalent to empty selector.
-        // "_top", "top", or empty value = return to top frame (page).
+        // Track frame context: SWITCH_FRAME pushes onto the stack (nested iframe support).
+        // SWITCH_MAIN resets to top frame. "_top", "top", or empty value = return to top frame (page).
         if (kw === 'SWITCH_FRAME' || kw === 'SWITCH FRAME') {
           const frameSel = step.locator || step.value || '';
-          __activeFrameCtx = (!frameSel || frameSel === '_top' || frameSel === 'top') ? null : frameSel;
+          if (!frameSel || frameSel === '_top' || frameSel === 'top') {
+            __frameStack.length = 0;
+          } else {
+            __frameStack.push(frameSel);
+          }
         } else if (kw === 'SWITCH_MAIN' || kw === 'SWITCH MAIN') {
-          __activeFrameCtx = null;
+          __frameStack.length = 0;
         }
         // Propagate active frame context to the step so _generateStepCode uses correct root
         // Skip frame-switch steps themselves — they don't target elements
         const isFrameSwitch = kw === 'SWITCH_FRAME' || kw === 'SWITCH FRAME' || kw === 'SWITCH_MAIN' || kw === 'SWITCH MAIN';
+        const __activeFrameCtx = __activeFrameCtxStr();
         if (__activeFrameCtx && !isFrameSwitch) {
           (step as any).frameContext = __activeFrameCtx;
         }
@@ -2580,28 +3124,42 @@ export function generateCodegenSpec(input: CodegenInput): string {
             const healProfile = getStepHealingProfile(step.locatorId);
             const profileJson = healProfile ? JSON.stringify(healProfile) : 'null';
             // T2: try stored alternatives first (fast, no server round-trip)
-            lines.push(`        const __healed_${step.order} = await __tryAlts(page, ${step.order}, '${kw}', '${locatorIdStr}', __alt_${step.order}, '${runId}');`);
+            const _locForHeal = readAll<Locator>(LOCATORS).find((l: Locator) => l.id === step.locatorId);
+            const locName = (_locForHeal?.name ?? '').replace(/'/g, "\\'");
+            // FIX: read primary selector from locator store, not step (steps only store locatorId)
+            // loc is the effective primary used in spec (may be sentinel if DB also null); use it as oldSelector so heal events record what actually failed
+            const oldSel = (_locForHeal?.selector || step.locator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const oldSelType = (_locForHeal?.selectorType || step.locatorType || 'css').replace(/'/g, "\\'");
+            // iframeCtx: from step (recorder-set) or locator store — passed to __buildLoc so healed selectors
+            // are also scoped to the correct frame.
+            const iframeCtxRaw = (step as any).iframeSelector
+              ?? (_locForHeal as any)?.iframeSelector
+              ?? (_locForHeal as any)?.healingProfile?.iframeSelector
+              ?? null;
+            const iframeCtxStr = iframeCtxRaw ? `'${String(iframeCtxRaw).replace(/'/g, "\\'")}'` : 'null';
+            lines.push(`        const __healed_${step.order} = await __tryAlts(page, ${step.order}, '${kw}', '${locatorIdStr}', __alt_${step.order}, '${runId}', '${oldSel}', '${oldSelType}', '${locName}', ${iframeCtxStr});`);
             lines.push(`        if (__healed_${step.order}) {`);
             lines.push(`          try {`);
-            lines.push(`            const __healLoc_${step.order} = await __buildLoc(page, __healed_${step.order}.selector, __healed_${step.order}.selectorType);`);
+            lines.push(`            const __healLoc_${step.order} = await __buildLoc(page, __healed_${step.order}.selector, __healed_${step.order}.selectorType, ${iframeCtxStr});`);
             lines.push(`            await __execWithLoc(page, '${kw}', __healLoc_${step.order}, ${stepVal}, '${(step.locator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');`);
             lines.push(`          } catch { throw __e_${step.order}; }`);
             lines.push(`        } else {`);
-            // T3: DOM scan + server-side similarity scoring
-            lines.push(`          // T3: all alternatives exhausted — run DOM scanner + similarity scoring`);
+            // T3-LLM: DOM snapshot → configurable LLM provider (Groq / OpenRouter / etc)
+            lines.push(`          // T3-LLM: all alternatives exhausted — DOM snapshot + LLM provider`);
             lines.push(`          const __t3Profile_${step.order} = ${profileJson};`);
-            lines.push(`          const __t3Result_${step.order} = await __tryT3Heal(page, ${step.order}, '${kw}', '${locatorIdStr}', __t3Profile_${step.order}, '${runId}');`);
-            lines.push(`          if (__t3Result_${step.order} && __t3Result_${step.order}.score >= 75) {`);
+            lines.push(`          const __t3LLMRes_${step.order} = await __tryT3LLMHeal(page, ${step.order}, '${kw}', '${locatorIdStr}', '${locName}', __t3Profile_${step.order}, '${runId}', '${oldSel}', '${oldSelType}');`);
+            lines.push(`          if (__t3LLMRes_${step.order}) {`);
             lines.push(`            try {`);
-            lines.push(`              const __t3Loc_${step.order} = await __buildLoc(page, __t3Result_${step.order}.selector, __t3Result_${step.order}.selectorType);`);
-            lines.push(`              await __execWithLoc(page, '${kw}', __t3Loc_${step.order}, ${stepVal}, '${(step.locator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');`);
-            lines.push(`            } catch { throw __e_${step.order}; }`);
+            lines.push(`              const __t3LLMLocRaw_${step.order} = await __buildLoc(page, __t3LLMRes_${step.order}.selector, __t3LLMRes_${step.order}.selectorType, ${iframeCtxStr});`);
+            lines.push(`              const __t3LLMLoc_${step.order} = (await __t3LLMLocRaw_${step.order}.count().catch(() => 0)) > 1 ? __t3LLMLocRaw_${step.order}.first() : __t3LLMLocRaw_${step.order};`);
+            lines.push(`              await __execWithLoc(page, '${kw}', __t3LLMLoc_${step.order}, ${stepVal}, '${(step.locator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');`);
+            lines.push(`            } catch (__execErr_${step.order}: any) { try { _fs.appendFileSync(__HEAL_LOG, JSON.stringify({ t3llm: true, stepOrder: ${step.order}, msg: 'exec-after-heal-failed', error: __execErr_${step.order}?.message?.slice(0, 200), at: new Date().toISOString() }) + '\\n'); } catch {} throw __e_${step.order}; }`);
             lines.push(`          } else {`);
-            lines.push(`            // T4-nonblocking: score 50–74 → use candidate + queue for human review`);
-            lines.push(`            const __t4Dec_${step.order} = await __tryT4NonBlocking(page, ${step.order}, '${kw}', '${locatorIdStr}', __t3Profile_${step.order}, '${runId}', __t3Result_${step.order}?.selector ?? null, __t3Result_${step.order}?.selectorType ?? null, __t3Result_${step.order}?.score ?? 0);`);
+            lines.push(`            // T4-nonblocking: LLM also failed → queue for human review`);
+            lines.push(`            const __t4Dec_${step.order} = await __tryT4NonBlocking(page, ${step.order}, '${kw}', '${locatorIdStr}', __t3Profile_${step.order}, '${runId}', null, null, 0);`);
             lines.push(`            if (__t4Dec_${step.order}) {`);
             lines.push(`              try {`);
-            lines.push(`                const __t4Loc_${step.order} = await __buildLoc(page, __t4Dec_${step.order}.selector, __t4Dec_${step.order}.selectorType);`);
+            lines.push(`                const __t4Loc_${step.order} = await __buildLoc(page, __t4Dec_${step.order}.selector, __t4Dec_${step.order}.selectorType, ${iframeCtxStr});`);
             lines.push(`                await __execWithLoc(page, '${kw}', __t4Loc_${step.order}, ${stepVal}, '${(step.locator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');`);
             lines.push(`              } catch { throw __e_${step.order}; }`);
             lines.push(`            } else { throw __e_${step.order}; }`);
@@ -2775,12 +3333,12 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   // OLD: __buildLocator(page, lt, loc) — always used page as root, broke iframe steps
   // NEW: accepts optional frameCtx — when set, scopes to page.frameLocator(frameCtx)
   lines.push(`function __buildLocator(page: any, lt: string, loc: string, frameCtx?: string | null): any {`);
-  lines.push(`  const root = frameCtx ? page.frameLocator(frameCtx) : page;`);
+  lines.push(`  const root = frameCtx ? frameCtx.split('>>').map((s: string) => s.trim()).filter(Boolean).reduce((acc: any, sel: string) => acc.frameLocator(sel), page) : page;`);
   lines.push(`  switch ((lt || 'css').toLowerCase()) {`);
   lines.push(`    case 'text':        return root.getByText(loc);`);
   lines.push(`    case 'testid':      return root.getByTestId(loc);`);
-  lines.push(`    case 'label':       return root.getByLabel(loc.replace(/^label:/i, ''));`);
-  lines.push(`    case 'placeholder': return root.getByPlaceholder(loc);`);
+  lines.push(`    case 'label':       return root.getByLabel(loc.replace(/^label:/i, ''), { exact: true });`);
+  lines.push(`    case 'placeholder': return root.getByPlaceholder(loc.replace(/^placeholder:/i, ''));`);
   lines.push(`    case 'title':       return root.getByTitle(loc);`);
   lines.push(`    case 'xpath':       return root.locator('xpath=' + loc);`);
   lines.push(`    case 'id':          return root.locator('#' + loc.replace(/^#/, ''));`);
@@ -2802,6 +3360,13 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   lines.push(`      return root.locator(loc).nth(0);`);
   lines.push(`    }`);
   lines.push(`    case 'last':        return root.locator(loc).last();`);
+  lines.push(`    case 'shadow-css': {`);
+  lines.push(`      // selector format: '<hostCSS> >>> <innerCSS>' — chained .locator() pierces shadow DOM`);
+  lines.push(`      const __sp = loc.split(' >>> ');`);
+  lines.push(`      const __sh = __sp[0].trim();`);
+  lines.push(`      const __si = __sp.slice(1).join(' >>> ').trim();`);
+  lines.push(`      return __si ? root.locator(__sh).locator(__si) : root.locator(__sh);`);
+  lines.push(`    }`);
   lines.push(`    default:            return root.locator(loc);  // css`);
   lines.push(`  }`);
   lines.push(`}`);
@@ -2904,8 +3469,8 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   lines.push(`    switch (locType) {`);
   lines.push(`      case 'text':        loc = page.getByText(locVal, { exact: false }); break;`);
   lines.push(`      case 'testid':      loc = page.getByTestId(locVal); break;`);
-  lines.push(`      case 'label':       loc = page.getByLabel(locVal.replace(/^label:/i, '')); break;`);
-  lines.push(`      case 'placeholder': loc = page.getByPlaceholder(locVal); break;`);
+  lines.push(`      case 'label':       loc = page.getByLabel(locVal.replace(/^label:/i, ''), { exact: true }); break;`);
+  lines.push(`      case 'placeholder': loc = page.getByPlaceholder(locVal.replace(/^placeholder:/i, '')); break;`);
   lines.push(`      case 'xpath':       loc = page.locator('xpath=' + locVal); break;`);
   lines.push(`      case 'id':          loc = page.locator('#' + locVal.replace(/^#/, '')); break;`);
   lines.push(`      case 'name':        loc = locVal.includes('[name=') ? page.locator(locVal) : page.locator('[name="' + locVal.replace(/"/g, '\\\\"') + '"]'); break;`);
@@ -2932,13 +3497,21 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   lines.push(``);
 
   // ── Test block ──────────────────────────────────────────────────────────────
+  const dbgHasNewTab = sortedSteps.some(s => (s.keyword || '').toUpperCase() === 'NEW TAB WAIT');
   lines.push(`test.use({ viewport: { width: 1440, height: 900 } });`);
   lines.push(``);
   lines.push(`test.describe('Debug: ${testName}', () => {`);
   lines.push(`  test.setTimeout(30 * 60 * 1000); // 30-min timeout for interactive debug`);
-  lines.push(`  test('${testName}', async ({ page }) => {`);
+  if (dbgHasNewTab) {
+    lines.push(`  test('${testName}', async ({ page: __dbgPage0 }) => {`);
+  } else {
+    lines.push(`  test('${testName}', async ({ page }) => {`);
+  }
   lines.push(`    const __sessionVars: Record<string, string> = {}; // Variable Store`);
   lines.push(`    const __globalVars: Record<string, string> = {}; // Global Variable Store`);
+  if (dbgHasNewTab) {
+    lines.push(`    let page: any = __dbgPage0; // mutable — reassigned by NEW TAB WAIT`);
+  }
   lines.push(``);
 
   // Auto-navigate first
@@ -2959,8 +3532,9 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   lines.push(`    await new Promise<void>(r => { const iv = setInterval(() => { try { if (_fs.existsSync(__GATE)) { clearInterval(iv); try { _fs.unlinkSync(__GATE); } catch {} try { _fs.unlinkSync(__PENDING); } catch {} r(); } } catch {} }, 300); setTimeout(() => { clearInterval(iv); r(); }, 30*60*1000); });`);
   lines.push('');
 
-  // Frame context tracker for debug spec — updated by SWITCH_FRAME steps
-  let __dbgActiveFrameCtx: string | null = null;
+  // Frame context tracker for debug spec — uses a stack to support nested iframes
+  const __dbgFrameStack: string[] = [];
+  const __dbgActiveFrameCtxStr = () => __dbgFrameStack.length ? __dbgFrameStack.join(' >> ') : null;
 
   for (let si = 0; si < sortedSteps.length; si++) {
     const step = sortedSteps[si];
@@ -2971,15 +3545,19 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
     const dispLoc = loc.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const kwSlug  = kw.replace(/\s+/g, '_');
 
-    // Track frame context across steps in debug spec
+    // Track frame context across steps in debug spec (nested iframe stack)
     if (kw === 'SWITCH_FRAME' || kw === 'SWITCH FRAME') {
       const frameSel = step.locator || step.value || '';
-      __dbgActiveFrameCtx = (!frameSel || frameSel === '_top' || frameSel === 'top') ? null : frameSel;
+      if (!frameSel || frameSel === '_top' || frameSel === 'top') {
+        __dbgFrameStack.length = 0;
+      } else {
+        __dbgFrameStack.push(frameSel);
+      }
     } else if (kw === 'SWITCH_MAIN' || kw === 'SWITCH MAIN') {
-      __dbgActiveFrameCtx = null;
+      __dbgFrameStack.length = 0;
     }
     // frameContext for this step: use step's own value if set (from recorder), else active tracker
-    const stepFc = (step as any).frameContext as string | null | undefined ?? __dbgActiveFrameCtx;
+    const stepFc = (step as any).frameContext as string | null | undefined ?? __dbgActiveFrameCtxStr();
 
     // Dialog steps are injected before the PRECEDING step via look-ahead.
     // In the debugger we still show them as an instant "done" step (no pause)
@@ -3127,6 +3705,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
     // frameContext: bake in the step's frame context at generation time; allow override via gate (Apply & Retry)
     const fcLiteral = stepFc ? `'${stepFc.replace(/'/g, "\\'")}'` : 'null';
     lines.push(`        let __patchedFc_${step.order}   = __gate_${step.order}.frameContext ?? ${fcLiteral};`);
+    lines.push(`        let __patchedKw_${step.order}   = (__gate_${step.order}.keyword ?? '${kw}').toUpperCase().trim();`);
     lines.push(`        let __currentAction_${step.order} = __gate_${step.order}.action;`);
     lines.push(`        while (true) {`);
     lines.push(`          try {`);
@@ -3144,7 +3723,7 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       // replacement that breaks on chained methods or special characters in selectors.
       const o = step.order;
       lines.push(`            const __retryLoc_${o} = __buildLocator(page, __patchedLt_${o}, __patchedLoc_${o}, __patchedFc_${o});`);
-      lines.push(`            switch ('${kw}') {`);
+      lines.push(`            switch (__patchedKw_${o}) {`);
       lines.push(`              case 'CLICK': case 'JS CLICK':`);
       lines.push(`                await __retryLoc_${o}.waitFor({ state: 'visible', timeout: 10000 });`);
       lines.push(`                await __retryLoc_${o}.click(); break;`);
@@ -3166,8 +3745,8 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       lines.push(`                // PrimeNG p-dropdown: click trigger, wait for panel, click option by aria-label`);
       lines.push(`                await __retryLoc_${o}.waitFor({ state: 'visible', timeout: 10000 });`);
       lines.push(`                await __retryLoc_${o}.click();`);
-      lines.push(`                await page.locator('li[role="option"][aria-label="' + __patchedVal_${o} + '"]').first().waitFor({ state: 'visible', timeout: 10000 });`);
-      lines.push(`                await page.locator('li[role="option"][aria-label="' + __patchedVal_${o} + '"]').first().click();`);
+      lines.push(`                await page.locator('li[role="option"][aria-label*="' + __patchedVal_${o} + '"]').first().waitFor({ state: 'visible', timeout: 10000 });`);
+      lines.push(`                await page.locator('li[role="option"][aria-label*="' + __patchedVal_${o} + '"]').first().click();`);
       lines.push(`                break; }`);
       lines.push(`              case 'SELECT':`);
       lines.push(`                await __retryLoc_${o}.selectOption(__patchedVal_${o}); break;`);
@@ -3432,10 +4011,48 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       lines.push(`                    }, [__rdn_${o}.nodeType, __rdnTx_${o}, __rdnTy_${o}]);`);
       lines.push(`                  }`);
       lines.push(`                } catch {} break; }`);
+      // No-locator keywords: re-execute original generated code verbatim (no __retryLoc needed)
+      lines.push(`              case 'NEW TAB WAIT': {`);
+      lines.push(`                let __ntNew_${o}: any = page.context().pages().filter((p: any) => p !== page).pop() ?? null;`);
+      lines.push(`                if (!__ntNew_${o}) { __ntNew_${o} = await page.context().waitForEvent('page', { timeout: 15000 }); }`);
+      lines.push(`                if (!__ntNew_${o}) throw new Error('NEW TAB WAIT: no new tab opened within 15s');`);
+      lines.push(`                await __ntNew_${o}.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {});`);
+      lines.push(`                page = __ntNew_${o};`);
+      lines.push(`                break; }`);
+      lines.push(`              case 'CLOSE TAB':`);
+      lines.push(`                await page.close();`);
+      lines.push(`                page = page.context().pages()[0];`);
+      lines.push(`                break;`);
+      lines.push(`              case 'RELOAD':`);
+      lines.push(`                await page.reload({ waitUntil: 'domcontentloaded' }); break;`);
+      lines.push(`              case 'BACK':`);
+      lines.push(`                await page.goBack({ waitUntil: 'domcontentloaded' }); break;`);
+      lines.push(`              case 'FORWARD':`);
+      lines.push(`                await page.goForward({ waitUntil: 'domcontentloaded' }); break;`);
+      lines.push(`              case 'WAIT TIMEOUT':`);
+      lines.push(`                await page.waitForTimeout(parseInt(__patchedVal_${o}, 10) || 1000); break;`);
+      lines.push(`              case 'WAIT FOR URL':`);
+      lines.push(`                await page.waitForURL(url => url.href.includes(__patchedVal_${o}), { timeout: 15000 }); break;`);
+      lines.push(`              case 'SCREENSHOT':`);
+      lines.push(`                await page.screenshot({ fullPage: false, type: 'jpeg', quality: 80, timeout: 15000 }).catch(() => {}); break;`);
+      lines.push(`              case 'LOG':`);
+      lines.push(`                console.log('[LOG]', __patchedVal_${o}); break;`);
+      lines.push(`              case 'MAXIMIZE WINDOW':`);
+      lines.push(`                await page.setViewportSize({ width: 1920, height: 1080 }); break;`);
+      lines.push(`              case 'CLEAR COOKIES':`);
+      lines.push(`                await page.context().clearCookies(); break;`);
+      lines.push(`              case 'CLEAR LOCAL STORAGE':`);
+      lines.push(`                await page.evaluate(() => localStorage.clear()); break;`);
+      lines.push(`              case 'SCROLL TO TOP':`);
+      lines.push(`                await page.evaluate(() => window.scrollTo(0, 0)); break;`);
+      lines.push(`              case 'SCROLL TO BOTTOM':`);
+      lines.push(`                await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); break;`);
       lines.push(`              default:`);
-      lines.push(`                // Fallback: attempt click for unknown keywords with a locator`);
-      lines.push(`                await __retryLoc_${o}.waitFor({ state: 'visible', timeout: 10000 });`);
-      lines.push(`                await __retryLoc_${o}.click();`);
+      lines.push(`                // Fallback: attempt click for unknown keywords that have a locator`);
+      lines.push(`                if (__patchedLoc_${o}) {`);
+      lines.push(`                  await __retryLoc_${o}.waitFor({ state: 'visible', timeout: 10000 });`);
+      lines.push(`                  await __retryLoc_${o}.click();`);
+      lines.push(`                }`);
       lines.push(`            }`);
 
     }

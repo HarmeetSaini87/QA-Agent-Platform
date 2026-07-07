@@ -458,7 +458,14 @@ function attachHealEvents(record: RunRecord): void {
   if (!fs.existsSync(healFile)) return;
   const rawLines = fs.readFileSync(healFile, 'utf-8').trim().split('\n').filter(Boolean);
   const rawEvents: HealEvent[] = [];
-  for (const line of rawLines) { try { rawEvents.push(JSON.parse(line) as HealEvent); } catch { /* malformed line */ } }
+  for (const line of rawLines) {
+    try {
+      const parsed = JSON.parse(line);
+      // Skip diagnostic trace entries (t3llm: true) — only real heal events have a healed selector
+      if (parsed.t3llm === true || !parsed.healed) continue;
+      rawEvents.push(parsed as HealEvent);
+    } catch { /* malformed line */ }
+  }
   if (!rawEvents.length) return;
   const allLocs = readAll(LOCATORS);
   const locById = new Map(allLocs.map((l: any) => [l.id, l]));
@@ -481,13 +488,30 @@ function attachHealEvents(record: RunRecord): void {
   const enriched: HealEvent[] = rawEvents.map(e => {
     const loc = locById.get(e.locatorId);
     const { tcId, scriptTitle } = resolveTcAndTitle(e.locatorId);
-    const full: HealEvent = { ...e, tier: e.tier ?? 'T2', runId: record.runId, projectId: record.projectId ?? '', suiteName: record.suiteName ?? '', scriptTitle, tcId, locatorName: loc?.name ?? e.locatorId, oldSelector: loc?.selector ?? '', oldSelectorType: loc?.selectorType ?? 'css' };
-    if ((full.tier === 'T2') && loc) {
+    const full: HealEvent = { ...e, tier: e.tier ?? 'T2', runId: record.runId, projectId: record.projectId ?? '', suiteName: record.suiteName ?? '', scriptTitle, tcId, locatorName: loc?.name ?? e.locatorId,
+      // Prefer oldSelector from the NDJSON event (captured at heal-time); only fall back to
+      // loc.selector if the event was written without it (pre-fix specs). Using loc.selector
+      // here causes before=after because T2 write-back already updated loc.selector by the
+      // time attachHealEvents runs after the test completes.
+      oldSelector: e.oldSelector || loc?.selector || '', oldSelectorType: e.oldSelectorType || loc?.selectorType || 'css' };
+    if ((full.tier === 'T2' || (full.tier as string) === 'T3-LLM') && loc) {
       const winnerSelector = full.healed;
       const winnerSelectorType = full.healedType ?? 'css';
-      const demoted = { selector: loc.selector, selectorType: loc.selectorType, confidence: 50 };
-      const existingAlts = (loc.alternatives ?? []).filter((a: any) => a.selector !== winnerSelector && a.selector !== loc.selector);
-      const updated = { ...loc, selector: winnerSelector, selectorType: winnerSelectorType, alternatives: [demoted, ...existingAlts].slice(0, 10), healingStats: { healCount: (loc.healingStats?.healCount ?? 0) + 1, lastHealedAt: full.at, lastHealedFrom: loc.selector, lastHealedBy: 'auto' as const }, updatedAt: new Date().toISOString() };
+      // Skip write-back if inline T2 fetch already promoted this selector to primary
+      if (winnerSelector === loc.selector && winnerSelectorType === (loc.selectorType ?? 'css')) return full;
+      const existingAlts = (loc.alternatives ?? []).filter((a: any) =>
+        !(a.selector === winnerSelector && (a.selectorType ?? 'css') === winnerSelectorType) &&
+        !(a.selector === loc.selector && (a.selectorType ?? 'css') === (loc.selectorType ?? 'css'))
+      );
+      // Only demote old primary if it was a real non-empty selector
+      const demotedArr = loc.selector
+        ? [{ selector: loc.selector, selectorType: loc.selectorType, confidence: 50 }]
+        : [];
+      function _dedupeAlts(alts: any[], pSel: string, pType: string): any[] {
+        const seen = new Set([`${pType}::${pSel}`]);
+        return alts.filter((a: any) => { const k = `${a.selectorType ?? 'css'}::${a.selector}`; if (seen.has(k)) return false; seen.add(k); return true; });
+      }
+      const updated = { ...loc, selector: winnerSelector, selectorType: winnerSelectorType, alternatives: _dedupeAlts([...demotedArr, ...existingAlts], winnerSelector, winnerSelectorType).slice(0, 10), healingStats: { healCount: (loc.healingStats?.healCount ?? 0) + 1, lastHealedAt: full.at, lastHealedFrom: loc.selector, lastHealedBy: 'auto' as const }, updatedAt: new Date().toISOString() };
       upsert(LOCATORS, updated);
       backfillScriptsAndFunctions(loc.id, loc.name, winnerSelector, winnerSelectorType);
     }
@@ -800,7 +824,7 @@ export function spawnRunWithSpec(record: RunRecord, specPath: string, headed?: b
       const summary = { runId, suiteName: record.suiteName ?? 'Unknown Suite', projectName: record.projectName ?? 'Unknown Project', status: record.status as 'done' | 'failed', passed: record.passed, failed: record.failed, total: record.total, duration: formatDuration(durationMs), startedAt: record.startedAt, executedBy: record.executedBy ?? 'scheduler', environmentName: record.environmentName ?? 'Default', platformUrl };
       sendRunNotification(notifCfg, summary).then(errs => { if (errs.email) logger.warn(`[notify] Email error: ${errs.email}`); if (errs.slack) logger.warn(`[notify] Slack error: ${errs.slack}`); if (errs.teams) logger.warn(`[notify] Teams error: ${errs.teams}`); }).catch(e => logger.warn(`[notify] Unexpected error: ${e.message}`));
     } catch (e: any) { logger.warn(`[notify] Settings read error: ${e.message}`); }
-    if (record.specPath && fs.existsSync(record.specPath)) { try { fs.unlinkSync(record.specPath); } catch { /* ignore */ } }
+    if (record.specPath && fs.existsSync(record.specPath) && !process.env.KEEP_SPEC) { try { fs.unlinkSync(record.specPath); } catch { /* ignore */ } }
     onRunComplete();
   });
 }

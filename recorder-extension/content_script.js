@@ -284,7 +284,10 @@
   function postStep(payload, sourceDoc) {
     if (!_active || !_token || !_platformOrigin) return;
     const frameCtx = _getFrameContext(sourceDoc || document);
-    if (frameCtx) Object.assign(payload, { frameContext: frameCtx });
+    if (frameCtx) {
+      const _ifSel = _iframeSelector(frameCtx);
+      Object.assign(payload, { frameContext: frameCtx, iframeSelector: _ifSel ? _ifSel.sel : null });
+    }
 
     // G1-AUTO: detect frame boundary crossing and auto-inject SWITCH FRAME / SWITCH MAIN
     // Skip auto-emit for steps that ARE frame-switch steps (avoid recursion).
@@ -465,6 +468,8 @@
     if (SVG_ACTIONABLE_TAGS.has(tag)) return true;
     if (el.hasAttribute('data-testid') || el.hasAttribute('aria-label')) return true;
     if (el.getAttribute('role')) return true;
+    // SVG root with onclick or iconid — treat as an icon button
+    if (el.hasAttribute('onclick') || el.hasAttribute('iconid')) return true;
     try { if (window.getComputedStyle(el).cursor === 'pointer') return true; } catch {}
     // Flow builder connector detection — SVG <path>/<line>/<polyline> that has
     // a stroke (visible line) and is inside a flow/graph/diagram container.
@@ -529,6 +534,15 @@
       if (svgTid) return { sel: `[data-testid="${svgTid}"]`, type: 'testid' };
       const svgAl = svgAncestor.getAttribute('aria-label');
       if (svgAl) return { sel: `//*[@aria-label="${svgAl}"]`, type: 'xpath' };
+      // Custom iconid attribute — used by SelectorHub-style inline SVG icon buttons
+      const iconId = svgAncestor.getAttribute('iconid');
+      if (iconId) return { sel: `svg[iconid="${iconId}"]`, type: 'css' };
+      // onclick handler on SVG — use it as the locator anchor
+      const onclickVal = svgAncestor.getAttribute('onclick');
+      if (onclickVal) {
+        const fnMatch = onclickVal.match(/^(\w+)\s*\(/);
+        if (fnMatch) return { sel: `svg[onclick^="${fnMatch[1]}"]`, type: 'css' };
+      }
     }
 
     // Positional fallback — warn developer
@@ -681,6 +695,58 @@
     return null; // tagName alone is ambiguous — caller treats null as "no stable host" → discard
   }
 
+  // Inner selector builder for shadow root context — mirrors bestSelector strategy 1-6
+  // but uses the shadow root as the query root instead of document.
+  function _bestSelectorInRoot(el, sr) {
+    const tag = el.tagName.toLowerCase();
+    function cnt(sel) { try { return sr.querySelectorAll(sel).length; } catch { return 0; } }
+
+    // 1. data-testid
+    for (const attr of ['data-testid', 'data-cy', 'data-qa', 'data-automation']) {
+      const v = el.getAttribute(attr);
+      if (v && v.trim()) {
+        const css = '[' + attr + '="' + v.trim().replace(/"/g, '\\"') + '"]';
+        if (cnt(css) === 1) return { sel: css, type: 'css' };
+      }
+    }
+    // 2. Stable id
+    if (el.id && !isDynamicId(el.id)) {
+      const css = '#' + el.id;
+      if (cnt(css) === 1) return { sel: css, type: 'css' };
+    }
+    // 3. name attribute
+    const nm = el.getAttribute('name');
+    if (nm) {
+      const css = tag + '[name="' + nm.replace(/"/g, '\\"') + '"]';
+      if (cnt(css) === 1) return { sel: css, type: 'css' };
+    }
+    // 4. aria-label
+    const al = el.getAttribute('aria-label');
+    if (al && al.trim()) {
+      const css = '[aria-label="' + al.trim().replace(/"/g, '\\"') + '"]';
+      if (cnt(css) === 1) return { sel: css, type: 'css' };
+    }
+    // 5. placeholder
+    const ph = el.getAttribute('placeholder');
+    if (ph && ph.trim() && !/^[_\/ ]+$/.test(ph.trim())) {
+      const css = tag + '[placeholder="' + ph.trim().replace(/"/g, '\\"') + '"]';
+      if (cnt(css) === 1) return { sel: css, type: 'css' };
+    }
+    // 6. type attribute (for inputs)
+    const elType = el.getAttribute('type');
+    if (elType && tag === 'input') {
+      const css = 'input[type="' + elType + '"]';
+      if (cnt(css) === 1) return { sel: css, type: 'css' };
+    }
+    // 7. tag alone
+    if (cnt(tag) === 1) return { sel: tag, type: 'css' };
+    // Fallback: tag with nth-child positional
+    const allOfTag = Array.from(sr.querySelectorAll(tag));
+    const idx = allOfTag.indexOf(el);
+    if (idx >= 0) return { sel: tag + ':nth-of-type(' + (idx + 1) + ')', type: 'css' };
+    return { sel: tag, type: 'css' };
+  }
+
   function countMatchesShadow(hostSelector, innerSelector) {
     try {
       var hosts = Array.from(document.querySelectorAll(hostSelector));
@@ -732,6 +798,14 @@
     var tag = elSnap.tag;
     var attrs = elSnap.attrs || {};
     var seen = new Set([primarySel]);
+    // Also block alternatives that are the raw value of a typed primary selector.
+    // e.g. primary = 'placeholder:Enter email' → block alt = 'Enter email' (placeholder type)
+    // e.g. primary = 'text:Submit' → block alt = 'Submit' (text type)
+    // This prevents the alternatives list from containing the same effective locator as primary.
+    var _typedMatch = primarySel && primarySel.match(/^(placeholder|text|label|role):(.+)$/);
+    if (_typedMatch) seen.add(_typedMatch[2]);
+    // Block CSS '#id' when primary is raw id (type='id', no # prefix) to prevent duplicate entries
+    if (primarySel && !primarySel.startsWith('#') && elSnap.id && primarySel === elSnap.id) seen.add('#' + primarySel);
     var candidates = [];
     var discarded = [];
 
@@ -1142,6 +1216,32 @@
     const r   = root || document;
     const tag = el.tagName.toLowerCase();
 
+    // Shadow DOM: element is inside a shadow root — build shadow-css locator.
+    // Standard document.querySelectorAll() cannot pierce shadow roots so all
+    // uniqueness checks below would return 0 and fall to XPath (which also fails).
+    // Instead: resolve the shadow host, get a stable inner selector via the inner
+    // shadow root, then compose "hostCSS >>> innerCSS" as the primary selector.
+    if (isShadowHosted(el)) {
+      // Find the immediate shadow root host
+      let _srNode = el.parentNode;
+      let _shadowRoot = null;
+      while (_srNode) {
+        if (_srNode instanceof ShadowRoot) { _shadowRoot = _srNode; break; }
+        _srNode = _srNode.parentNode;
+      }
+      if (_shadowRoot && _shadowRoot.host) {
+        const hostSel = bestStableHostSelector(_shadowRoot.host);
+        if (hostSel) {
+          // Build inner selector using shadow root as query root
+          const innerResult = _bestSelectorInRoot(el, _shadowRoot);
+          if (innerResult && innerResult.sel) {
+            return { sel: hostSel + ' >>> ' + innerResult.sel, type: 'shadow-css' };
+          }
+        }
+      }
+      // No stable host — fall through to generic path (will likely produce poor selector but won't crash)
+    }
+
     // G11: SVG elements — use dedicated SVG locator strategy before generic CSS
     if (el.namespaceURI === 'http://www.w3.org/2000/svg' || SVG_ACTIONABLE_TAGS.has(tag)) {
       return buildSvgLocator(el);
@@ -1192,6 +1292,23 @@
       // ID not unique — qualify with tag as CSS fallback
       const cssTagId = `${tag}#${el.id}`;
       if (countMatches(cssTagId, r) === 1) return { sel: cssTagId, type: 'css' };
+    }
+
+    // 2.5. Disabled input with placeholder — name attribute is often shared across siblings
+    // when inputs are disabled at record time (e.g. enabled by JS onclick). Use placeholder
+    // as primary locator since it's unique and stable, skipping the ambiguous name check.
+    if (tag === 'input' && el.disabled) {
+      const ph = el.getAttribute('placeholder');
+      if (ph && ph.trim()) {
+        const cssPh = `input[placeholder="${ph.trim().replace(/"/g, '\\"')}"]`;
+        if (countMatches(cssPh, r) === 1) return { sel: cssPh, type: 'css' };
+        // Placeholder not unique — qualify with class
+        const cls = el.getAttribute('class');
+        if (cls) {
+          const cssCls = `.${cls.trim().split(/\s+/)[0]}[placeholder="${ph.trim().replace(/"/g, '\\"')}"]`;
+          if (countMatches(cssCls, r) === 1) return { sel: cssCls, type: 'css' };
+        }
+      }
     }
 
     // 3. name attribute — uniqueness verified
@@ -1281,10 +1398,24 @@
       }
     }
 
-    // 5. Placeholder
+    // 5. Placeholder — uniqueness verified (many pages repeat placeholder text across multiple inputs)
     const ph = el.getAttribute('placeholder');
-    // Skip mask-pattern placeholders like "__/__/____" — they are dynamic initial values
-    if (ph && ph.trim() && !/^[_\/ ]+$/.test(ph.trim())) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
+    if (ph && ph.trim() && !/^[_\/ ]+$/.test(ph.trim())) {
+      const phCss = `${tag}[placeholder="${ph.trim().replace(/"/g, '\\"')}"]`;
+      if (countMatches(phCss, r) === 1) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
+      // Non-unique in full DOM (e.g. Elementor hidden widget clones) — check visible-only count.
+      // Playwright getByPlaceholder() filters to visible elements, so emit placeholder: type when
+      // exactly 1 visible element matches — it will resolve correctly at playback time.
+      try {
+        const visibleCount = Array.from((r || document).querySelectorAll(phCss))
+          .filter(e => e.offsetParent !== null).length;
+        if (visibleCount === 1) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
+      } catch {}
+      // Not unique even visibly — try scoping to nearest stable ancestor
+      const phCtx = addParentContext(phCss, el, 4);
+      if (phCtx) return phCtx;
+      // Fall through to row-anchored XPath (step 10) which handles repeated table rows
+    }
 
     // 6. for attribute on label → label[for="X"]
     if (tag === 'label') {
@@ -1343,7 +1474,25 @@
           const ancClasses = Array.from(ancestor.classList).filter(c =>
             c && !/\d{3,}|active|selected|hover|focus|open|show|hide/.test(c));
           if (ancClasses.length) {
-            const scopedSel = `.${ancClasses[0]} ${tag}.${stableElClasses[0]}:has-text("${navText}")`;
+            const baseSel = `.${ancClasses[0]} ${tag}.${stableElClasses[0]}`;
+            // Check if sibling links share the same text as a prefix (e.g. "Registration & Billing"
+            // and "Registration & Billing - New"). If so, append :not() to exclude longer variants.
+            const siblings = Array.from(document.querySelectorAll(`${baseSel}:has-text("${navText}")`));
+            let scopedSel;
+            if (siblings.length > 1) {
+              // Find sibling texts that START WITH our text but are longer — exclude them
+              const longerTexts = siblings
+                .map(s => (s.innerText || s.textContent || '').trim().replace(/\s+/g, ' '))
+                .filter(t => t !== navText && t.startsWith(navText));
+              if (longerTexts.length > 0) {
+                const notPart = longerTexts.map(t => `:not(:has-text("${t}"))`).join('');
+                scopedSel = `${baseSel}:has-text("${navText}")${notPart}`;
+              } else {
+                scopedSel = `${baseSel}:has-text("${navText}")`;
+              }
+            } else {
+              scopedSel = `${baseSel}:has-text("${navText}")`;
+            }
             return { sel: scopedSel, type: 'css' };
           }
           ancestor = ancestor.parentElement;
@@ -1441,21 +1590,39 @@
     const parentCls = parent && typeof parent.className === 'string'
       ? parent.className.split(/\s+/).filter(c => c && c.length >= 2 && c.length <= 40)[0] || null
       : null;
+    // Resolve shadow host for elements inside shadow roots
+    var _isShadow = isShadowHosted(el);
+    var _shadowHostSel = null;
+    if (_isShadow) {
+      var _shNode = el.parentNode;
+      while (_shNode) {
+        if (_shNode instanceof ShadowRoot) { _shadowHostSel = bestStableHostSelector(_shNode.host); break; }
+        _shNode = _shNode.parentNode;
+      }
+    }
     return {
-      tag:          el.tagName.toLowerCase(),
-      text:         text && text.length <= 100 ? text : null,
-      ariaLabel:    el.getAttribute('aria-label') || null,
-      role:         el.getAttribute('role') || null,
+      tag:                el.tagName.toLowerCase(),
+      text:               text && text.length <= 100 ? text : null,
+      ariaLabel:          el.getAttribute('aria-label') || null,
+      role:               el.getAttribute('role') || null,
       classes,
-      placeholder:  el.getAttribute('placeholder') || null,
-      testId:       el.getAttribute('data-testid') || null,
-      parentTag:    parent ? parent.tagName.toLowerCase() : null,
-      parentId:     (parent && parent.id && !isDynamicId(parent.id)) ? parent.id : null,
-      parentClass:  parentCls,
-      domDepth:     depth,
-      siblingIndex: siblings.indexOf(el),
-      capturedAt:   new Date().toISOString(),
-      capturedFrom: 'recorder',
+      placeholder:        el.getAttribute('placeholder') || null,
+      testId:             el.getAttribute('data-testid') || null,
+      // Extended fingerprint fields (v5+ recorder)
+      name:               el.getAttribute('name') || null,
+      id:                 (el.id && !isDynamicId(el.id)) ? el.id : null,
+      type:               el.getAttribute('type') || null,
+      dataid:             el.getAttribute('data-id') || el.getAttribute('dataid') || null,
+      isShadow:           _isShadow,
+      shadowHostSelector: _shadowHostSel,
+      widgetRule:         resolveWidget(el, frameworkHints) || null,
+      parentTag:          parent ? parent.tagName.toLowerCase() : null,
+      parentId:           (parent && parent.id && !isDynamicId(parent.id)) ? parent.id : null,
+      parentClass:        parentCls,
+      domDepth:           depth,
+      siblingIndex:       siblings.indexOf(el),
+      capturedAt:         new Date().toISOString(),
+      capturedFrom:       'recorder',
     };
   }
 
@@ -1940,11 +2107,16 @@
     if (!isVisibleElement(el)) return;
     if (!isActionableClick(el)) return;
 
-    // CR-CAL: suppress clicks inside PrimeNG p-calendar datepicker popup
-    // (Prev/Next Month nav buttons, year dropdowns, date cells).
+    // CR-CAL: suppress clicks inside datepicker popups — PrimeNG AND jQuery UI.
     // The actual date value is captured by the FILL step on the calendar input — recording
-    // these internal calendar interactions produces noisy, fragile XPath steps (Steps 16-17 BM-11).
-    if (el.closest && el.closest('.p-datepicker, .p-datepicker-panel')) return;
+    // internal calendar navigation (Prev/Next month, day cells, year dropdowns) produces
+    // noisy, fragile XPath steps (Steps 16-17 BM-11).
+    if (el.closest && el.closest(
+      '.p-datepicker, .p-datepicker-panel, ' +       // PrimeNG
+      '#ui-datepicker-div, .ui-datepicker, ' +       // jQuery UI
+      '.flatpickr-calendar, .datepicker, ' +          // Flatpickr / Bootstrap Datepicker
+      '[class*="react-datepicker"], [class*="pikaday"]' // React Datepicker / Pikaday
+    )) return;
 
     // ── PrimeNG COMBOBOX_SELECT: detect option-click inside a body-appended panel ──────────
     // When the user clicks li[role="option"] inside a PrimeNG dropdown panel, emit a single
@@ -2023,6 +2195,11 @@
         const ctrlEl = document.getElementById(ariaCtrl);
         if (ctrlEl && (ctrlEl.getAttribute('role') === 'listbox' || (ctrlEl.classList && ctrlEl.classList.contains('p-dropdown-panel')))) return;
       }
+      // Also suppress PrimeNG trigger buttons that have aria-haspopup="listbox" (aria-controls absent)
+      const hasPopup = (el.getAttribute('aria-haspopup') || '').toLowerCase();
+      if (hasPopup === 'listbox' || hasPopup === 'true') return;
+      // Suppress any button whose aria-label is "dropdown trigger" — it is always a p-dropdown open trigger
+      if ((el.getAttribute('aria-label') || '').toLowerCase() === 'dropdown trigger') return;
     }
 
     const loc       = bestSelector(el);
@@ -2265,7 +2442,14 @@
       el.hasAttribute('data-toggle') ||
       el.hasAttribute('data-bs-toggle') ||
       (el.getAttribute('role') === 'tooltip') ||
-      el.matches && el.matches('[class*="tooltip"],[class*="dropdown-toggle"],[class*="has-submenu"]')
+      el.matches && el.matches('[class*="tooltip"],[class*="dropdown-toggle"],[class*="has-submenu"]') ||
+      // CSS-only hover dropdowns: button/element whose sibling or child has hover-revealed content
+      (el.matches && el.matches('button,a,[role="button"]') && (() => {
+        const parent = el.parentElement;
+        if (!parent) return false;
+        const sibling = parent.querySelector('[class*="dropdown-content"],[class*="dropdown-menu"],[class*="submenu"]');
+        return !!sibling;
+      })())
     );
     if (!hasHoverSignal) return;
     clearTimeout(_hoverTimer);
