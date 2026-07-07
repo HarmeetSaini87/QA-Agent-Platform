@@ -2195,9 +2195,11 @@
         const ctrlEl = document.getElementById(ariaCtrl);
         if (ctrlEl && (ctrlEl.getAttribute('role') === 'listbox' || (ctrlEl.classList && ctrlEl.classList.contains('p-dropdown-panel')))) return;
       }
-      // Also suppress PrimeNG trigger buttons that have aria-haspopup="listbox" (aria-controls absent)
+      // Suppress PrimeNG trigger buttons with aria-haspopup="listbox" ONLY.
+      // Do NOT suppress aria-haspopup="true" — that is used by nav menus, sidebars,
+      // and accordion triggers which ARE real navigation steps that must be recorded.
       const hasPopup = (el.getAttribute('aria-haspopup') || '').toLowerCase();
-      if (hasPopup === 'listbox' || hasPopup === 'true') return;
+      if (hasPopup === 'listbox') return;
       // Suppress any button whose aria-label is "dropdown trigger" — it is always a p-dropdown open trigger
       if ((el.getAttribute('aria-label') || '').toLowerCase() === 'dropdown trigger') return;
     }
