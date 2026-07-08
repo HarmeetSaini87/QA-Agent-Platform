@@ -86,14 +86,15 @@ function buildCandidateContext(ctx: CoordinatorContext): CandidateContext {
   };
 }
 
-// ── RetryStrategy ──────────────────────────────────────────────────────────────
-// Waits a short period for the DOM to stabilise (animations, lazy-loaded
-// content, Angular digest cycles), then re-runs the full 3-phase pipeline.
-// Useful for AMBIGUOUS outcomes caused by two candidates competing during
-// a transition — after the transition, one disappears.
+// ── PipelineRetryStrategy ─────────────────────────────────────────────────────
+// NOT a simple retry. Waits for DOM to stabilise (animations, lazy-loaded
+// content, Angular digest cycles), then rebuilds the candidate set, re-scores
+// evidence, and re-applies the Decision Policy. This is a full re-evaluation,
+// not a repeat of the same inputs — the DOM state may have changed.
+// Useful for AMBIGUOUS outcomes where two candidates compete during a transition.
 
-const RetryStrategy: RecoveryStrategy = {
-  name:     'RetryStrategy',
+const PipelineRetryStrategy: RecoveryStrategy = {
+  name:     'PipelineRetryStrategy',
   priority: 100,
   canHandle(decision) {
     // Retry is meaningful when candidates existed but didn't produce a clear winner
@@ -113,8 +114,9 @@ const RetryStrategy: RecoveryStrategy = {
       return {
         recovered:   true,
         locator:     ctx.page.locator(retryDecision.winner.selector),
-        strategy:    RetryStrategy.name,
-        explanation: `Retry after ${RETRY_WAIT_MS}ms resolved to "${retryDecision.winner.selector}" ` +
+        strategy:    PipelineRetryStrategy.name,
+        explanation: `Re-evaluation after ${RETRY_WAIT_MS}ms DOM wait resolved to ` +
+                     `"${retryDecision.winner.selector}" ` +
                      `(score ${retryDecision.winner.score}, was ${decision.status} before wait). ` +
                      retryDecision.explanation,
       };
@@ -122,8 +124,8 @@ const RetryStrategy: RecoveryStrategy = {
 
     return {
       recovered:   false,
-      strategy:    RetryStrategy.name,
-      explanation: `Retry after ${RETRY_WAIT_MS}ms did not improve outcome. ` +
+      strategy:    PipelineRetryStrategy.name,
+      explanation: `Re-evaluation after ${RETRY_WAIT_MS}ms DOM wait did not improve outcome. ` +
                    `Still ${retryDecision.status} — ${retryDecision.explanation}`,
     };
   },
@@ -258,8 +260,8 @@ const HealingStrategy: RecoveryStrategy = {
 // Add new strategies here; never modify the coordinator to add special cases.
 
 export const RECOVERY_STRATEGIES: RecoveryStrategy[] = [
-  RetryStrategy,    // 100 — try re-resolution first (cheap, no DOM scan)
-  HealingStrategy,  // 80  — T3 DOM similarity (expensive, but thorough)
+  PipelineRetryStrategy, // 100 — re-evaluate after DOM stabilises (cheap, no DOM scan)
+  HealingStrategy,       // 80  — T3 DOM similarity (expensive, but thorough)
 ];
 
-export { RetryStrategy, HealingStrategy };
+export { PipelineRetryStrategy, HealingStrategy };
