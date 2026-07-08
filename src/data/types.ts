@@ -118,21 +118,64 @@ export interface ResolutionPolicy {
 }
 
 /**
- * ResolutionTelemetry — emitted on every resolveElement() call.
- * pipelineStage tracks exactly where time was spent (CandidateGeneration,
- * EvidenceEvaluation, Decision, Retry, Healing).
+ * ResolutionTelemetry — runtime object emitted on every resolveElement() call.
+ * Operational context only — not persisted directly.
+ * PersistingTelemetryEmitter transforms this into a ResolutionEvent for storage.
  */
 export interface ResolutionTelemetry {
-  stepId:         string;          // ScriptStep.id
-  locatorId:      string | null;   // Locator.id from locators.json
-  status:         string;          // DecisionOutcome + recovery suffix e.g. 'RESOLVED_VIA_HEALING'
-  winnerSelector: string | null;   // the selector that was actually used
-  winnerSource:   string | null;   // which provider produced it: 'CSS'|'ARIA'|'Text'|'Image'|null
-  score:          number | null;   // final score of the winning candidate
-  candidateCount: number;
-  recoveryUsed:   string | null;   // name of RecoveryStrategy that fired, or null
-  pipelineStage:  string;          // last stage reached: 'Decision'|'RetryStrategy'|'HealingStrategy'
-  durationMs:     number;          // total time from resolveElement() call to return
+  stepId:                string;          // ScriptStep.id
+  locatorId:             string | null;   // Locator.id from locators.json
+  pageKey:               string | null;   // normalised URL at recording time
+  status:                string;          // DecisionOutcome + recovery suffix
+  winnerSelector:        string | null;   // the selector that was actually used
+  winnerSource:          string | null;   // provider name: 'CSS'|'ARIA'|'Text'|'Image'|null
+  score:                 number | null;   // final score of the winning candidate
+  ambiguityGap:          number | null;   // score gap between top-2 candidates (null if <2 candidates)
+  candidateCount:        number;
+  recoveryUsed:          string | null;   // name of RecoveryStrategy that fired, or null
+  pipelineStage:         string;          // last stage: 'Decision'|'PipelineRetryStrategy'|'HealingStrategy'
+  durationMs:            number;
+  providerContributions: import('../utils/candidateCollector').ScoreContribution[] | null;
+}
+
+/**
+ * ResolutionEvent — analytical schema for persistence and aggregation.
+ * Bounded context is DIFFERENT from ResolutionTelemetry:
+ *   ResolutionTelemetry = operational, runtime, ephemeral
+ *   ResolutionEvent     = analytical, persisted, designed for time-series queries
+ *
+ * Every event is versioned so telemetry from before and after a policy change
+ * can be distinguished without guessing which policy produced which result.
+ */
+export interface ResolutionEvent {
+  // Identity
+  timestamp:             number;          // epoch ms — primary sort key for aggregation
+  sessionId:             string;          // groups all events from one test run
+  executionId:           string | null;   // suite run ID (e.g. test runner run UUID)
+
+  // Version — critical for comparing policy revisions
+  resolverVersion:       string;          // e.g. '1.0.0'
+  decisionPolicyVersion: string;          // e.g. 'DefaultDecisionPolicy@1'
+  scorePolicyVersion:    string;          // e.g. 'DefaultScorePolicy@1'
+
+  // Step context
+  stepId:                string;
+  locatorId:             string | null;
+  pageKey:               string | null;
+
+  // Decision outcome
+  decision:              string;          // DecisionOutcome: RESOLVED|AMBIGUOUS|NOT_FOUND|NEEDS_HEALING
+  winnerSource:          string | null;
+  candidateCount:        number;
+  topScore:              number | null;
+  ambiguityGap:          number | null;
+  recoveryStrategy:      string | null;
+
+  // Performance
+  durationMs:            number;
+
+  // Evidence detail — enables Phase 5B provider effectiveness analysis
+  providerContributions: import('../utils/candidateCollector').ScoreContribution[] | null;
 }
 
 // ── Phase 2: Signal Collection types ─────────────────────────────────────────

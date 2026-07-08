@@ -314,17 +314,104 @@ Never modify the coordinator, decision engine, or existing providers to add fram
 
 ---
 
+## Two Subsystems
+
+The platform has two independent subsystems with a clean boundary between them:
+
+```
+╔══════════════════════════════════════╗   ╔══════════════════════════════════════╗
+║       EXECUTION PLATFORM             ║   ║       TELEMETRY PLATFORM             ║
+║                                      ║   ║                                      ║
+║  Signal Providers (recording)        ║   ║  TelemetryEmitter                    ║
+║  Candidate Providers                 ║   ║         ↓                            ║
+║  Scoring Providers                   ║   ║  PersistingTelemetryEmitter           ║
+║  Decision Engine                     ║   ║  (transform: Telemetry → Event)      ║
+║  Recovery Strategies                 ║   ║         ↓                            ║
+║         ↓                            ║   ║  TelemetrySink                       ║
+║  ResolutionCoordinator               ║   ║  (NDJSONSink | MemorySink | future)  ║
+║         ↓                            ║   ║         ↓                            ║
+║  ResolutionResult                    ║   ║  ResolutionEvent (NDJSON)            ║
+║  ResolutionTelemetry (runtime) ──────╬───╣         ↓                            ║
+║                                      ║   ║  ResolutionAggregator (Phase 5B)     ║
+╚══════════════════════════════════════╝   ║         ↓                            ║
+                                           ║  AggregateStats                      ║
+                                           ║         ↓                            ║
+                                           ║  ObservationEngine (Phase 5C)        ║
+                                           ║  RecommendationEngine (Phase 5C)     ║
+                                           ╚══════════════════════════════════════╝
+```
+
+**Boundary rule**: `ResolutionTelemetry` (runtime, operational, ephemeral) crosses the
+boundary via `PersistingTelemetryEmitter`, which transforms it into `ResolutionEvent`
+(analytical, persisted, versioned). Nothing else crosses this boundary.
+
+### Telemetry Platform — Type Distinction
+
+| Type | Context | Lifetime | Purpose |
+|------|---------|----------|---------|
+| `ResolutionTelemetry` | Runtime | Ephemeral | Pass result metadata to caller |
+| `ResolutionEvent` | Analytical | Persisted | Aggregation, insights, policy comparison |
+
+Every `ResolutionEvent` carries `resolverVersion`, `decisionPolicyVersion`, `scorePolicyVersion`
+so events from before and after a policy change can be distinguished and compared.
+
+### Telemetry Storage Layout
+
+```
+data/telemetry/
+  resolution/
+    2026/07/2026-07-08.ndjson    ← one line per event, append-only
+    2026/07/2026-07-09.ndjson
+  healing/          ← future
+  recorder/         ← future
+  execution/        ← future
+```
+
+### TelemetrySink Contract
+
+```typescript
+interface TelemetrySink {
+  persist(event: ResolutionEvent): Promise<void>;
+}
+```
+
+| Sink | Phase | Purpose |
+|------|-------|---------|
+| `NDJSONSink` | 5A | Production — append-only NDJSON files |
+| `MemorySink` | 5A | Tests — in-memory accumulation |
+| `SQLiteSink` | Future | If aggregation patterns justify indexed queries |
+| `CloudSink` | Future | Remote telemetry ingestion |
+
+### Phase 5C — Observations vs Recommendations
+
+These are different. Do not mix them.
+
+```
+AggregateStats
+    ↓
+ObservationEngine     → Observations (facts: "ARIA contributed in 1.2% of runs")
+    ↓
+RecommendationEngine  → Recommendations (opinions: "Consider lowering ariaExact weight")
+```
+
+Recommendations are never applied automatically. A human (or future Phase 6 engine)
+decides what to do with them.
+
+---
+
 ## File Index
 
 | File | Phase | Role |
 |------|-------|------|
 | `recorder-extension/content_script.js` | 0–2 | Signal collection in browser during recording |
-| `src/data/types.ts` | 2, 4 | Shared data model: `Locator`, `SignalMap`, `ResolutionPolicy`, `ResolutionTelemetry` |
+| `src/data/types.ts` | 2, 4, 5A | Shared data model: `Locator`, `SignalMap`, `ResolutionPolicy`, `ResolutionTelemetry`, `ResolutionEvent` |
 | `src/utils/recorderParser.ts` | 2 | Parses recorder events, persists signals to locators.json |
 | `src/utils/candidateCollector.ts` | 3A | Candidate generation from stored signals |
-| `src/utils/evidenceEvaluator.ts` | 3B | Evidence scoring with ScorePolicy |
+| `src/utils/evidenceEvaluator.ts` | 3B | Evidence scoring with ScorePolicy (non-mutating) |
 | `src/utils/decisionEngine.ts` | 3C | Policy-driven outcome: RESOLVED / AMBIGUOUS / NOT_FOUND / NEEDS_HEALING |
 | `src/utils/recoveryStrategies.ts` | 4 | PipelineRetryStrategy + HealingStrategy registry |
 | `src/utils/resolutionCoordinator.ts` | 4 | Single public API: `resolveElement()` |
+| `src/utils/telemetrySink.ts` | 5A | `TelemetrySink` interface + `NDJSONSink` + `MemorySink` |
+| `src/utils/persistingTelemetryEmitter.ts` | 5A | Transforms `ResolutionTelemetry` → `ResolutionEvent`, delegates to sink |
 | `src/utils/healingEngine.ts` | T3 | DOM similarity scoring (unchanged, wrapped by HealingStrategy) |
 | `src/utils/t4HealEngine.ts` | T4 | LLM healing (unchanged, future LLMStrategy wrapper) |

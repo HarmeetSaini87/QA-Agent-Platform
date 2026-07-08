@@ -122,16 +122,19 @@ export class ResolutionCoordinator {
     if (!featureFlags.resolverEnabled) {
       const locator = ctx.page.locator(locatorRecord.selector);
       const telemetry = this._telemetry({
-        stepId:         step.id,
-        locatorId:      locatorRecord.id,
-        status:         'RESOLVED_LEGACY',
-        winnerSelector: locatorRecord.selector,
-        winnerSource:   'CSS',
-        score:          null,
-        candidateCount: 0,
-        recoveryUsed:   null,
-        pipelineStage:  'LegacyPath',
-        durationMs:     Date.now() - t0,
+        stepId:                step.id,
+        locatorId:             locatorRecord.id,
+        pageKey:               locatorRecord.pageKey ?? null,
+        status:                'RESOLVED_LEGACY',
+        winnerSelector:        locatorRecord.selector,
+        winnerSource:          'CSS',
+        score:                 null,
+        ambiguityGap:          null,
+        candidateCount:        0,
+        recoveryUsed:          null,
+        pipelineStage:         'LegacyPath',
+        durationMs:            Date.now() - t0,
+        providerContributions: null,
       }, featureFlags.telemetryEnabled);
 
       return {
@@ -163,16 +166,19 @@ export class ResolutionCoordinator {
       const winner  = decision.winner;
       const locator = ctx.page.locator(winner.selector);
       const telemetry = this._telemetry({
-        stepId:         step.id,
-        locatorId:      locatorRecord.id,
-        status:         'RESOLVED',
-        winnerSelector: winner.selector,
-        winnerSource:   winner.source,
-        score:          winner.score ?? null,
-        candidateCount: scored.length,
-        recoveryUsed:   null,
-        pipelineStage:  'Decision',
-        durationMs:     Date.now() - t0,
+        stepId:                step.id,
+        locatorId:             locatorRecord.id,
+        pageKey:               locatorRecord.pageKey ?? null,
+        status:                'RESOLVED',
+        winnerSelector:        winner.selector,
+        winnerSource:          winner.source,
+        score:                 winner.score ?? null,
+        ambiguityGap:          decision.meta.scoreSeparation,
+        candidateCount:        scored.length,
+        recoveryUsed:          null,
+        pipelineStage:         'Decision',
+        durationMs:            Date.now() - t0,
+        providerContributions: winner.evidence ?? null,
       }, featureFlags.telemetryEnabled);
 
       return {
@@ -204,16 +210,19 @@ export class ResolutionCoordinator {
 
         if (recovered.recovered && recovered.locator) {
           const telemetry = this._telemetry({
-            stepId:         step.id,
-            locatorId:      locatorRecord.id,
-            status:         `RESOLVED_VIA_${strategy.name.toUpperCase()}`,
-            winnerSelector: null, // strategy doesn't expose the winning selector
-            winnerSource:   strategy.name,
-            score:          null,
-            candidateCount: scored.length,
-            recoveryUsed:   strategy.name,
-            pipelineStage:  strategy.name,
-            durationMs:     Date.now() - t0,
+            stepId:                step.id,
+            locatorId:             locatorRecord.id,
+            pageKey:               locatorRecord.pageKey ?? null,
+            status:                `RESOLVED_VIA_${strategy.name.toUpperCase()}`,
+            winnerSelector:        null,
+            winnerSource:          strategy.name,
+            score:                 null,
+            ambiguityGap:          decision.meta.scoreSeparation,
+            candidateCount:        scored.length,
+            recoveryUsed:          strategy.name,
+            pipelineStage:         strategy.name,
+            durationMs:            Date.now() - t0,
+            providerContributions: null,
           }, featureFlags.telemetryEnabled);
 
           return {
@@ -230,16 +239,19 @@ export class ResolutionCoordinator {
     // ── All strategies exhausted — report failure ────────────────────────────
     const finalStatus = `FAILED_${decision.status}`;
     const telemetry = this._telemetry({
-      stepId:         step.id,
-      locatorId:      locatorRecord.id,
-      status:         finalStatus,
-      winnerSelector: null,
-      winnerSource:   null,
-      score:          null,
-      candidateCount: scored.length,
-      recoveryUsed:   null,
-      pipelineStage:  'Exhausted',
-      durationMs:     Date.now() - t0,
+      stepId:                step.id,
+      locatorId:             locatorRecord.id,
+      pageKey:               locatorRecord.pageKey ?? null,
+      status:                finalStatus,
+      winnerSelector:        null,
+      winnerSource:          null,
+      score:                 null,
+      ambiguityGap:          decision.meta.scoreSeparation,
+      candidateCount:        scored.length,
+      recoveryUsed:          null,
+      pipelineStage:         'Exhausted',
+      durationMs:            Date.now() - t0,
+      providerContributions: null,
     }, featureFlags.telemetryEnabled);
 
     return {
