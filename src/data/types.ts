@@ -87,6 +87,27 @@ export interface VrtStepOptions extends Partial<VrtConfig> {
   clip?:            { x: number; y: number; width: number; height: number };  // viewport region (full-page mode only)
 }
 
+// ── Phase 2: Signal Collection types ─────────────────────────────────────────
+// Typed signal entry — matches the shape emitted by content_script collectSignals().
+// All fields optional for backward compatibility with pre-Phase-1 recordings.
+
+export interface SignalEntry {
+  value:      unknown;   // string | string[] — provider decides
+  provider:   string;    // e.g. "ARIA", "Image", "Text"
+  confidence: number;    // 0–100
+}
+
+export type SignalMap = Record<string, SignalEntry>;
+
+// Provider execution diagnostics — captured by collectSignals() for telemetry.
+// Helps answer: which provider crashed? which is slowest? why are signals missing?
+export interface SignalCollectionMeta {
+  providersExecuted:  number;
+  providersSucceeded: number;
+  providersFailed:    number;
+  durationMs:         number;
+}
+
 // ── Self-Healing Locator types ────────────────────────────────────────────────
 
 export interface LocatorAlternative {
@@ -236,6 +257,12 @@ export interface Locator {
   // ── Phase 2: Widget Pattern Engine ────────────────────────────────────────
   widgetRule?:     string | null;
   frameworkHints?: FrameworkHints | null;
+  // ── Phase 2: Signal Persistence ───────────────────────────────────────────
+  // Populated by recorder Phase 1+ only. Undefined on all pre-Phase-1 recordings.
+  // No execution code reads these until Phase 3 (Confidence Resolver).
+  signals?:             SignalMap             | null;
+  signalSchemaVersion?: number               | null;
+  signalCollection?:    SignalCollectionMeta | null;
 }
 
 export interface CommonFunction {

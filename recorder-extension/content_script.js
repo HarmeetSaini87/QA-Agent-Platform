@@ -1210,6 +1210,187 @@
   //  10. Row-anchored XPath               — table cells
   //  11. Relative XPath                   — last resort, never /html/body/...
   //
+  // ── Signal Collection Layer ───────────────────────────────────────────────────
+  // Phase 1: Passive semantic observation. Purely read-only. Framework-agnostic.
+  //
+  // Architecture:
+  //   • collectSignals(el) iterates SIGNAL_PROVIDERS in priority order, merges
+  //     results, and returns a typed signal map — never modifies the DOM.
+  //   • Each provider is a self-describing object { name, priority, collect(ctx) }.
+  //   • Adding a new signal type = push a new provider. collectSignals() never changes.
+  //   • Provider failures are fully isolated — a crash in any provider cannot
+  //     stop recording.
+  //   • Signals are stored in postStep payloads (Phase 1) and persisted to
+  //     locators.json (Phase 2) for use by the confidence-based resolver (Phase 3).
+  //
+  // Does NOT affect: locator generation, execution, healing, suppression, dedup.
+  // Compatible with: Angular, React, Vue, Svelte, Web Components, Shadow DOM,
+  //                  iframes, PrimeNG, Material UI, Ant Design, Fluent UI, plain HTML.
+
+  const SIGNAL_SCHEMA_VERSION = 1;
+
+  // Provider context — passed to every provider instead of raw element.
+  // Phase 5 (Context Collector) will extend this with: shadowChain, iframeChain,
+  // viewport rect, scrollContainer — without changing any provider signatures.
+  function _buildSignalCtx(el) {
+    return {
+      element:  el,
+      tagName:  el.tagName.toLowerCase(),
+      document: el.ownerDocument || document,
+      window:   (el.ownerDocument || document).defaultView || window,
+      isShadow: !!(el.getRootNode && el.getRootNode() instanceof ShadowRoot),
+      parent:   el.parentElement,
+    };
+  }
+
+  // Signal providers — self-describing, sorted by priority at collection time.
+  // Higher priority = more semantically authoritative. Deferred: React/Angular/
+  // Vue/AG Grid/React Flow/Monaco providers belong in future phases.
+  const SIGNAL_PROVIDERS = [
+    {
+      name: 'ARIA',
+      priority: 100,
+      collect(ctx) {
+        const el = ctx.element;
+        const results = [];
+        const al = el.getAttribute('aria-label');
+        if (al && al.trim()) results.push({ name: 'ariaLabel', value: al.trim(), confidence: 100 });
+        const labelledBy = el.getAttribute('aria-labelledby');
+        if (labelledBy) {
+          const refEl = ctx.document.getElementById(labelledBy.trim());
+          const refText = refEl ? (refEl.innerText || refEl.textContent || '').trim().replace(/\s+/g, ' ') : '';
+          if (refText && refText.length >= 2) results.push({ name: 'ariaLabelledbyText', value: refText, confidence: 98 });
+        }
+        const role = el.getAttribute('role');
+        if (role && role.trim()) results.push({ name: 'role', value: role.trim(), confidence: 90 });
+        return results;
+      },
+    },
+    {
+      name: 'Image',
+      priority: 80,
+      collect(ctx) {
+        const img = ctx.element.querySelector('img[alt]');
+        if (!img) return [];
+        const alt = img.getAttribute('alt');
+        return (alt && alt.trim()) ? [{ name: 'imgAlt', value: alt.trim(), confidence: 95 }] : [];
+      },
+    },
+    {
+      name: 'SVG',
+      priority: 75,
+      collect(ctx) {
+        const el = ctx.element;
+        const results = [];
+        // Element itself is an SVG
+        if (ctx.tagName === 'svg') {
+          const selfAl = el.getAttribute('aria-label');
+          if (selfAl && selfAl.trim()) {
+            results.push({ name: 'svgAriaLabel', value: selfAl.trim(), confidence: 92 });
+            return results;
+          }
+        }
+        // Descendant SVG (light DOM)
+        const svg = el.querySelector('svg[aria-label]');
+        if (svg) {
+          const svgAl = svg.getAttribute('aria-label');
+          if (svgAl && svgAl.trim()) results.push({ name: 'svgAriaLabel', value: svgAl.trim(), confidence: 92 });
+        }
+        // Shadow root SVG (one level — deep traversal deferred to Phase 5)
+        if (el.shadowRoot) {
+          const shadowSvg = el.shadowRoot.querySelector('svg[aria-label]');
+          if (shadowSvg) {
+            const shadowAl = shadowSvg.getAttribute('aria-label');
+            if (shadowAl && shadowAl.trim()) results.push({ name: 'svgAriaLabel', value: shadowAl.trim(), confidence: 88 });
+          }
+        }
+        return results;
+      },
+    },
+    {
+      name: 'Form',
+      priority: 70,
+      collect(ctx) {
+        const el = ctx.element;
+        const results = [];
+        const ph = el.getAttribute('placeholder');
+        if (ph && ph.trim()) results.push({ name: 'placeholder', value: ph.trim(), confidence: 85 });
+        const title = el.getAttribute('title');
+        if (title && title.trim()) results.push({ name: 'title', value: title.trim(), confidence: 75 });
+        if (el.id) {
+          const lbl = ctx.document.querySelector(`label[for="${el.id}"]`);
+          if (lbl) {
+            const lblText = (lbl.innerText || lbl.textContent || '').trim().replace(/\s+/g, ' ');
+            if (lblText && lblText.length >= 2) results.push({ name: 'labelText', value: lblText, confidence: 90 });
+          }
+        }
+        return results;
+      },
+    },
+    {
+      name: 'Text',
+      priority: 50,
+      collect(ctx) {
+        const el = ctx.element;
+        const results = [];
+        const innerText = (el.innerText || '').trim().replace(/\s+/g, ' ');
+        const textContent = (el.textContent || '').trim().replace(/\s+/g, ' ');
+        if (innerText) results.push({ name: 'innerText', value: innerText, confidence: 80 });
+        if (textContent && textContent !== innerText) results.push({ name: 'textContent', value: textContent, confidence: 70 });
+        return results;
+      },
+    },
+    {
+      name: 'Class',
+      priority: 30,
+      collect(ctx) {
+        const el = ctx.element;
+        const results = [];
+        const stableClasses = Array.from(el.classList).filter(c =>
+          c && !/\d{3,}|ng-tns|ng-star|active|selected|hover|focus|open|show|hide/.test(c));
+        if (stableClasses.length) results.push({ name: 'classTokens', value: stableClasses, confidence: 40 });
+        const parent = ctx.parent;
+        if (parent) {
+          results.push({ name: 'parentTag', value: parent.tagName.toLowerCase(), confidence: 30 });
+          const parentStable = Array.from(parent.classList).filter(c =>
+            c && !/\d{3,}|ng-tns|ng-star|active|selected|hover|focus|open|show|hide/.test(c));
+          if (parentStable.length) results.push({ name: 'parentClassTokens', value: parentStable, confidence: 30 });
+        }
+        return results;
+      },
+    },
+  ];
+
+  // collectSignals(el) — single pass over providers, returns typed signal map + diagnostics.
+  // Returns: { signals: SignalMap, signalCollection: SignalCollectionMeta }
+  // Never throws — provider failures are fully isolated.
+  function collectSignals(el) {
+    if (!el || el.nodeType !== 1) return { signals: {}, signalCollection: { providersExecuted: 0, providersSucceeded: 0, providersFailed: 0, durationMs: 0 } };
+    const ctx = _buildSignalCtx(el);
+    const sorted = SIGNAL_PROVIDERS.slice().sort((a, b) => b.priority - a.priority);
+    const signals = {};
+    let succeeded = 0, failed = 0;
+    const t0 = performance.now();
+    for (const provider of sorted) {
+      try {
+        for (const hit of provider.collect(ctx)) {
+          if (hit.value !== undefined && hit.value !== null && hit.value !== '') {
+            signals[hit.name] = { value: hit.value, provider: provider.name, confidence: hit.confidence };
+          }
+        }
+        succeeded++;
+      } catch (_) {
+        failed++;
+        /* provider failure is isolated — never crashes the recorder */
+      }
+    }
+    const durationMs = Math.round((performance.now() - t0) * 10) / 10;
+    return {
+      signals,
+      signalCollection: { providersExecuted: sorted.length, providersSucceeded: succeeded, providersFailed: failed, durationMs },
+    };
+  }
+
   // Rule: CSS with a direct stable attribute always beats semantic/text selectors.
   function bestSelector(el, root) {
     if (!el || el.nodeType !== 1) return { sel: '', type: 'css' };
@@ -1312,12 +1493,25 @@
     }
 
     // 3. name attribute — uniqueness verified
+    // SKIP name if a visible associated label disagrees (e.g. SelectorHub nameField() reuses
+    // input[name="email"] but shows it as "First Name" — prefer the label locator instead).
     const nm = el.getAttribute('name');
     if (nm) {
-      const cssName = `${tag}[name="${nm}"]`;
-      if (countMatches(cssName, r) === 1) return { sel: cssName, type: 'name' };
-      const parentCtx = addParentContext(cssName, el, 3);
-      if (parentCtx) return parentCtx;
+      // Check for a contradicting visible label before committing to name
+      let labelDisagrees = false;
+      if (el.id && !isDynamicId(el.id)) {
+        const lbl = document.querySelector(`label[for="${el.id}"]`);
+        const lblText = lbl ? (lbl.textContent || '').trim().toLowerCase() : '';
+        if (lblText && lblText.length >= 2 && !lblText.includes(nm.toLowerCase())) {
+          labelDisagrees = true;
+        }
+      }
+      if (!labelDisagrees) {
+        const cssName = `${tag}[name="${nm}"]`;
+        if (countMatches(cssName, r) === 1) return { sel: cssName, type: 'name' };
+        const parentCtx = addParentContext(cssName, el, 3);
+        if (parentCtx) return parentCtx;
+      }
     }
 
     // 3.5. Combobox role: PrimeNG p-dropdown trigger has role="combobox".
@@ -1475,22 +1669,25 @@
             c && !/\d{3,}|active|selected|hover|focus|open|show|hide/.test(c));
           if (ancClasses.length) {
             const baseSel = `.${ancClasses[0]} ${tag}.${stableElClasses[0]}`;
-            // Check if sibling links share the same text as a prefix (e.g. "Registration & Billing"
-            // and "Registration & Billing - New"). If so, append :not() to exclude longer variants.
-            const siblings = Array.from(document.querySelectorAll(`${baseSel}:has-text("${navText}")`));
+            // :has-text() is a Playwright-only pseudo — querySelectorAll throws on it in the
+            // browser. Use innerText matching on pre-queried siblings as the disambiguation
+            // mechanism instead of a :has-text() querySelectorAll call.
             let scopedSel;
-            if (siblings.length > 1) {
-              // Find sibling texts that START WITH our text but are longer — exclude them
-              const longerTexts = siblings
-                .map(s => (s.innerText || s.textContent || '').trim().replace(/\s+/g, ' '))
-                .filter(t => t !== navText && t.startsWith(navText));
+            try {
+              // Collect all same-class sibling links via standard CSS (no :has-text here — invalid in browser).
+              // Then check if navText is a prefix of any sibling's text.
+              // Playwright's :has-text() does SUBSTRING matching, so "Registration & Billing" would
+              // also match "Registration & Billing - New". Add :not(:has-text("longer")) to exclude those.
+              const candidateSiblings = Array.from(document.querySelectorAll(baseSel));
+              const allTexts = candidateSiblings.map(s => (s.innerText || s.textContent || '').trim().replace(/\s+/g, ' '));
+              const longerTexts = allTexts.filter(t => t !== navText && t.startsWith(navText));
               if (longerTexts.length > 0) {
                 const notPart = longerTexts.map(t => `:not(:has-text("${t}"))`).join('');
                 scopedSel = `${baseSel}:has-text("${navText}")${notPart}`;
               } else {
                 scopedSel = `${baseSel}:has-text("${navText}")`;
               }
-            } else {
+            } catch (_e) {
               scopedSel = `${baseSel}:has-text("${navText}")`;
             }
             return { sel: scopedSel, type: 'css' };
@@ -2005,6 +2202,8 @@
       smartName:    smartName(f.el),
       tagName:      f.el.tagName.toLowerCase(),
       url:          location.href,
+      ...collectSignals(f.el),
+      signalSchemaVersion: SIGNAL_SCHEMA_VERSION,
       ...buildStepMeta(f.el, f.loc.sel),
     }, f.srcDoc || document);
   }
@@ -2059,11 +2258,26 @@
     return el; // no stable ancestor found — fall through to original
   }
 
+  // ── QA Recorder debug logger — set window.__qaRecorderDebug=true in DevTools to enable ──
+  function _dbg(reason, el) {
+    if (!window.__qaRecorderDebug) return;
+    const tag  = (el?.tagName || '').toLowerCase();
+    const id   = el?.id || '';
+    const cls  = (typeof el?.className === 'string' ? el.className : '').substring(0, 60);
+    const role = el?.getAttribute?.('role') || '';
+    const txt  = (el?.innerText || el?.textContent || '').trim().substring(0, 40);
+    console.log(`%c[QA-REC] ${reason}`, 'color:#f59e0b;font-weight:bold',
+      `| <${tag}${id ? '#'+id : ''}${cls ? '.'+cls.split(' ')[0] : ''}${role ? ' role='+role : ''}> "${txt}"`);
+  }
+
   function handleClick(e) {
     if (!_active) return;
+    const raw = e.target;
+    _dbg(`RAW CLICK on <${(raw?.tagName||'').toLowerCase()}> role="${raw?.getAttribute?.('role')||''}" class="${(typeof raw?.className==='string'?raw.className:'').substring(0,50)}"`, raw);
     // OLD: const el = e.target;
-    const el = resolveClickTarget(e.target);
+    const el = resolveClickTarget(raw);
     if (!el || el.nodeType !== 1) return;
+    if (el !== raw) _dbg(`resolveClickTarget redirected <${(raw.tagName||'').toLowerCase()}> → <${(el.tagName||'').toLowerCase()}>`, el);
     if (el.type === 'file') return; // handled by change
     // G1-AUTO: derive sourceDoc from element so iframe clicks carry frame context
     const _srcDoc = el.ownerDocument || document;
@@ -2108,8 +2322,8 @@
     }
 
     // CR1: reject invisible elements and non-actionable containers
-    if (!isVisibleElement(el)) return;
-    if (!isActionableClick(el)) return;
+    if (!isVisibleElement(el)) { _dbg('DROPPED: not visible', el); return; }
+    if (!isActionableClick(el)) { _dbg('DROPPED: not actionable (isActionableClick=false)', el); return; }
 
     // CR-CAL: suppress clicks inside datepicker popups — PrimeNG AND jQuery UI.
     // The actual date value is captured by the FILL step on the calendar input — recording
@@ -2120,7 +2334,7 @@
       '#ui-datepicker-div, .ui-datepicker, ' +       // jQuery UI
       '.flatpickr-calendar, .datepicker, ' +          // Flatpickr / Bootstrap Datepicker
       '[class*="react-datepicker"], [class*="pikaday"]' // React Datepicker / Pikaday
-    )) return;
+    )) { _dbg('DROPPED: inside datepicker popup', el); return; }
 
     // ── PrimeNG COMBOBOX_SELECT: detect option-click inside a body-appended panel ──────────
     // When the user clicks li[role="option"] inside a PrimeNG dropdown panel, emit a single
@@ -2174,6 +2388,8 @@
               smartName:    cbName,
               tagName:      (openCb.tagName || 'div').toLowerCase(),
               url:          location.href,
+              ...collectSignals(openCb),
+              signalSchemaVersion: SIGNAL_SCHEMA_VERSION,
               ...buildStepMeta(openCb, cbLoc),
             }, _srcDoc);
             return;
@@ -2200,19 +2416,19 @@
       const ariaCtrl = el.getAttribute('aria-controls');
 
       // Path a: role=combobox but ONLY when inside a real PrimeNG .p-dropdown component
-      if (role === 'combobox' && el.closest && el.closest('.p-dropdown, p-dropdown, .p-select, p-select')) return;
+      if (role === 'combobox' && el.closest && el.closest('.p-dropdown, p-dropdown, .p-select, p-select')) { _dbg('DROPPED: path-a combobox inside .p-dropdown', el); return; }
 
       // Path b: aria-controls → listbox or dropdown panel
       if (ariaCtrl) {
         const ctrlEl = document.getElementById(ariaCtrl);
-        if (ctrlEl && (ctrlEl.getAttribute('role') === 'listbox' || (ctrlEl.classList && ctrlEl.classList.contains('p-dropdown-panel')))) return;
+        if (ctrlEl && (ctrlEl.getAttribute('role') === 'listbox' || (ctrlEl.classList && ctrlEl.classList.contains('p-dropdown-panel')))) { _dbg('DROPPED: path-b aria-controls→listbox/panel', el); return; }
       }
 
       // Path c: aria-haspopup="listbox" ONLY (not "true" — that's used by nav accordions)
-      if (hasPopup === 'listbox') return;
+      if (hasPopup === 'listbox') { _dbg('DROPPED: path-c aria-haspopup=listbox', el); return; }
 
       // Path d: explicit "dropdown trigger" label
-      if ((el.getAttribute('aria-label') || '').toLowerCase() === 'dropdown trigger') return;
+      if ((el.getAttribute('aria-label') || '').toLowerCase() === 'dropdown trigger') { _dbg('DROPPED: path-d aria-label=dropdown trigger', el); return; }
     }
 
     const loc       = bestSelector(el);
@@ -2250,7 +2466,8 @@
     }
 
     // CR2: cross-event dedup — suppress click if fill was just emitted on same element
-    if (!shouldEmit('CLICK', loc.sel, '')) return;
+    if (!shouldEmit('CLICK', loc.sel, '')) { _dbg('DROPPED: shouldEmit dedup (CLICK)', el); return; }
+    _dbg(`EMITTING CLICK → ${loc.type}:"${loc.sel}"`, el);
     recordEmit('CLICK', loc.sel, '');
     const _widgetRule = frameworkHints ? resolveWidget(el, frameworkHints) : null;
     postStep({
@@ -2263,6 +2480,8 @@
       url:          location.href,
       widgetRule:   _widgetRule,
       frameworkHints: frameworkHints,
+      ...collectSignals(el),
+      signalSchemaVersion: SIGNAL_SCHEMA_VERSION,
       ...buildStepMeta(el, loc.sel),
     }, _srcDoc);
 
@@ -2346,6 +2565,8 @@
         smartName:    smartName(el),
         tagName:      'select',
         url:          location.href,
+        ...collectSignals(el),
+        signalSchemaVersion: SIGNAL_SCHEMA_VERSION,
         ...buildStepMeta(el, loc.sel),
       }, _srcDoc);
     }
@@ -2377,6 +2598,7 @@
     if (/^[_\/\s]+$/.test(value)) return;
 
     const loc = bestSelector(el);
+    _dbg(`BLUR/FILL el → sel:"${loc.sel}" type:"${loc.type}" value:"${value.substring(0,30)}"`, el);
 
     if (_pendingFill && _pendingFill.loc.sel === loc.sel) {
       // Same field blurred again — update value and reset merge timer

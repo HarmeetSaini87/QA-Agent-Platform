@@ -10,7 +10,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { readAll, upsert, LOCATORS } from '../data/store';
-import type { Locator, ScriptStep, LocatorAlternative, HealingProfile, FrameworkHints } from '../data/types';
+import type { Locator, ScriptStep, LocatorAlternative, HealingProfile, FrameworkHints, SignalMap, SignalCollectionMeta } from '../data/types';
 
 // ── Raw event shape posted by recorder.js ─────────────────────────────────────
 export interface RecorderEvent {
@@ -44,6 +44,12 @@ export interface RecorderEvent {
   // ── Phase 2: Widget Pattern Engine ──────────────────────────────────────────
   widgetRule?:     string | null;
   frameworkHints?: FrameworkHints | null;
+  // ── Phase 2: Signal Persistence ─────────────────────────────────────────────
+  // Populated by content_script.js collectSignals() — undefined on pre-Phase-1 recordings.
+  // Transport layer only — no field is read or interpreted until Phase 3.
+  signals?:             SignalMap             | null;
+  signalSchemaVersion?: number               | null;
+  signalCollection?:    SignalCollectionMeta | null;
 }
 
 // ── Keyword mapping ───────────────────────────────────────────────────────────
@@ -262,6 +268,9 @@ function createLocator(
   widgetRule?:     string | null,
   frameworkHints?: FrameworkHints | null,
   iframeSelector?: string | null,
+  signals?:        SignalMap             | null,
+  signalSchemaVersion?: number          | null,
+  signalCollection?:   SignalCollectionMeta | null,
 ): { loc: Locator; created: boolean } {
   const name = buildLocatorName(smartName, selector, eventType, stepNum);
 
@@ -293,6 +302,10 @@ function createLocator(
     // Phase 2: Widget Pattern Engine metadata
     widgetRule:     widgetRule     ?? undefined,
     frameworkHints: frameworkHints ?? undefined,
+    // Phase 2: Signal Persistence — transport only, not read until Phase 3
+    signals:             signals             ?? undefined,
+    signalSchemaVersion: signalSchemaVersion ?? undefined,
+    signalCollection:    signalCollection    ?? undefined,
   };
   upsert(LOCATORS, loc);
   return { loc, created: true };
@@ -389,21 +402,28 @@ export function parseRecorderEvent(
       locatorName = existing.name;
       locator     = existing.selector;
       locatorType = existing.selectorType;
-      // Refresh healing data from recorder v4+ if not yet captured
-      if (event.healingProfile && !existing.healingProfile) {
-        const hp = event.iframeSelector
+      // Refresh healing data from recorder v4+ if not yet captured.
+      // Also refresh signal data from Phase 1+ if not yet stored.
+      const needsHealingRefresh  = event.healingProfile && !existing.healingProfile;
+      const needsSignalRefresh   = event.signals && !existing.signals;
+      if (needsHealingRefresh || needsSignalRefresh) {
+        const hp = event.iframeSelector && event.healingProfile
           ? { ...event.healingProfile, iframeSelector: event.iframeSelector }
           : event.healingProfile;
         upsert(LOCATORS, {
           ...existing,
-          healingProfile:  hp,
+          healingProfile:  hp                  ?? existing.healingProfile,
           alternatives:    event.alternatives?.length ? event.alternatives : existing.alternatives,
           importanceScore: event.importanceScore ?? existing.importanceScore,
-          pageKey:         event.pageKey ?? existing.pageKey ?? null,
-          iframeSelector:  event.iframeSelector ?? existing.iframeSelector ?? null,
+          pageKey:         event.pageKey         ?? existing.pageKey         ?? null,
+          iframeSelector:  event.iframeSelector  ?? existing.iframeSelector  ?? null,
           healingStats:    existing.healingStats ?? { healCount: 0, lastHealedAt: null, lastHealedFrom: null, lastHealedBy: null },
-          widgetRule:      event.widgetRule     ?? existing.widgetRule     ?? null,
-          frameworkHints:  event.frameworkHints ?? existing.frameworkHints ?? null,
+          widgetRule:      event.widgetRule      ?? existing.widgetRule      ?? null,
+          frameworkHints:  event.frameworkHints  ?? existing.frameworkHints  ?? null,
+          // Phase 2: persist signals on first encounter — never overwrite with undefined
+          signals:             event.signals             ?? existing.signals             ?? null,
+          signalSchemaVersion: event.signalSchemaVersion ?? existing.signalSchemaVersion ?? null,
+          signalCollection:    event.signalCollection    ?? existing.signalCollection    ?? null,
           updatedAt:       new Date().toISOString(),
         });
       }
@@ -427,6 +447,9 @@ export function parseRecorderEvent(
         event.widgetRule,
         event.frameworkHints,
         event.iframeSelector,
+        event.signals,
+        event.signalSchemaVersion,
+        event.signalCollection,
       );
       locatorId      = newLoc.id;
       locatorName    = newLoc.name;
