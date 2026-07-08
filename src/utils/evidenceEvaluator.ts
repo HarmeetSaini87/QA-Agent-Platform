@@ -251,8 +251,8 @@ export interface EvidenceEvaluationMeta {
 
 // ── evaluateEvidence() ─────────────────────────────────────────────────────────
 // Runs all scoring providers over every candidate.
-// Mutates candidates IN PLACE — adds `score` and `evidence[]`.
-// Returns the same array (sorted descending by score) plus diagnostics.
+// Returns a NEW array of scored candidates — input is never mutated.
+// Architecture invariant: each stage returns new data; no stage mutates its input.
 // NO WINNER IS CHOSEN HERE. That is Phase 3C (Decision Engine).
 
 export function evaluateEvidence(
@@ -263,19 +263,20 @@ export function evaluateEvidence(
   candidates: Candidate[];
   meta:       EvidenceEvaluationMeta;
 } {
-  const sorted = SCORING_PROVIDERS.slice().sort((a, b) => b.priority - a.priority);
+  const providersSorted = SCORING_PROVIDERS.slice().sort((a, b) => b.priority - a.priority);
   let succeeded = 0, failed = 0;
   const t0 = Date.now();
 
-  for (const candidate of candidates) {
-    candidate.evidence = [];
-    candidate.score    = 0;
+  // Clone each candidate so callers' arrays are never mutated.
+  // score and evidence are initialised on the clone, not on the original.
+  const scored: Candidate[] = candidates.map(c => ({ ...c, score: 0, evidence: [] as ScoreContribution[] }));
 
-    for (const provider of sorted) {
+  for (const candidate of scored) {
+    for (const provider of providersSorted) {
       try {
         const contributions = provider.evaluate(candidate, ctx, policy);
-        candidate.evidence.push(...contributions);
-        for (const c of contributions) candidate.score += c.contribution;
+        candidate.evidence!.push(...contributions);
+        for (const c of contributions) candidate.score = (candidate.score ?? 0) + c.contribution;
         succeeded++;
       } catch (_) {
         failed++;
@@ -284,20 +285,20 @@ export function evaluateEvidence(
     }
 
     // Cap at 100 — scores are additive evidence contributions, not raw percentages
-    candidate.score = Math.min(100, candidate.score);
+    candidate.score = Math.min(100, candidate.score ?? 0);
   }
 
   // Sort descending by score — highest confidence first.
-  // Sorting is NOT winner selection; it's presentation order for the Decision Engine.
-  candidates.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  // Returns a new sorted array; never mutates the caller's candidate list.
+  const result = scored.slice().sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
 
   return {
-    candidates,
+    candidates: result,
     meta: {
-      providersExecuted:  sorted.length,
+      providersExecuted:  providersSorted.length,
       providersSucceeded: succeeded,
       providersFailed:    failed,
-      candidatesScored:   candidates.length,
+      candidatesScored:   result.length,
       durationMs:         Date.now() - t0,
     },
   };

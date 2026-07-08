@@ -36,7 +36,7 @@ import type { Locator as LocatorRecord }            from '../data/types';
 // Contains the Playwright Page (only this layer touches it), the step being
 // executed, the stored locator record, and the composed ResolutionPolicy.
 
-import type { ResolutionPolicy, ResolutionTelemetry } from '../data/types';
+import type { ResolutionPolicy } from '../data/types';
 import type { ScriptStep }                            from '../data/types';
 
 export interface CoordinatorContext {
@@ -173,8 +173,8 @@ const DOM_SCAN_SCRIPT = `
         var sib = e.parentNode ? e.parentNode.children : [];
         var idx = 1;
         for (var m = 0; m < sib.length; m++) {
-          if (sib[m] === e) { idx = m + 1; break; }
-          if (sib[m].tagName === e.tagName) idx++;
+          if (sib[m] === e) { break; }               // keep accumulated same-tag count
+          if (sib[m].tagName === e.tagName) idx++;   // only count same-tag predecessors
         }
         sel += ':nth-of-type(' + idx + ')';
         path.unshift(sel);
