@@ -21,6 +21,17 @@ import type { SignalMap } from '../data/types';
 // This keeps the collector pure (no Playwright Page dependency) and testable in
 // isolation. The scoring phase (3B) queries the actual page using these selectors.
 
+// One piece of evidence contributed by a single Scoring Provider.
+// Populated in Phase 3B (Evidence Evaluation). Undefined in Phase 3A output.
+export interface ScoreContribution {
+  /** Which scoring provider produced this contribution */
+  provider:     string;
+  /** Points contributed — additive, not a final score */
+  contribution: number;
+  /** Human-readable reason — explains why these points were awarded */
+  reason:       string;
+}
+
 export interface Candidate {
   /** Selector string that can be passed to Playwright page.locator() */
   selector:     string;
@@ -32,6 +43,11 @@ export interface Candidate {
   reason:       string;
   /** Optional structured metadata — available to Scoring Providers without re-querying */
   metadata?:    Record<string, unknown>;
+  // ── Phase 3B fields (Evidence Evaluation) — undefined until scored ──────────
+  /** Aggregated confidence score (0–100). Undefined until evaluateEvidence() runs. */
+  score?:       number;
+  /** All evidence contributions that built the score. Undefined until Phase 3B. */
+  evidence?:    ScoreContribution[];
 }
 
 // ── Provider contract ──────────────────────────────────────────────────────────
