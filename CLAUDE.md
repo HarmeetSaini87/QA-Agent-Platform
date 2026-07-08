@@ -277,6 +277,66 @@ Refer to `src/data/types.ts` for up-to-date TypeScript interfaces.
     - **Root cause history**: `test.describe.serial` was added in commit `a20d169`, then mistakenly removed in commit `4ab5815` (Phase E refactor) with comment "caused subsequent tests to be skipped on first failure". The skip behaviour is intentional and correct for dependent suites. Removing it broke all global variable flows. Fixed in commit `8e2579b`.
 
 
+## ⚖️ RECORDER ARCHITECTURE LAWS (Recorder v1.0 — frozen 2026-07-08, commit d139cb2)
+
+These are inviolable architectural invariants. Any contributor (human or AI) who violates them
+introduces technical debt that cannot be safely unwound without re-testing the entire pipeline.
+
+**Law 1 — Locator Generator generates executable locators only.**
+`bestSelector()` must never collect semantic signals. Signal collection belongs to `collectSignals()`.
+
+**Law 2 — Signal Providers only observe the DOM.**
+They must never mutate the DOM, influence locator generation, or make execution decisions.
+A provider that crashes must never interrupt recording (enforce via try/catch isolation).
+
+**Law 3 — Candidate Providers only discover candidates.**
+They must never rank, score, or reject candidates. That belongs to Scoring Providers.
+
+**Law 4 — Scoring Providers only score candidates.**
+They must never choose a winner. That belongs to the Decision Engine.
+
+**Law 5 — Decision Engine is the sole component that selects the winning candidate.**
+No provider, no helper, no utility may select a winner. One component, one responsibility.
+
+**Law 6 — Healing is the last resort.**
+The Resolver must exhaust all deterministic strategies (CSS, ARIA, text, image signals)
+before invoking T3 DOM-similarity or T4 LLM healing.
+
+**Law 7 — All providers are isolated.**
+Provider failures must never interrupt recording or execution. Every provider runs inside
+an isolated try/catch. Diagnostics capture failures; the pipeline continues regardless.
+
+**Law 8 — New framework support must be implemented as providers.**
+Never add `if (Angular)`, `if (PrimeNG)`, `if (React)` branches to recorder core, the
+candidate collector, or the scoring pipeline. All framework-specific behaviour lives in a
+dedicated provider pushed into the appropriate registry.
+
+**Pipeline summary (read-only reference):**
+```
+Recording Pipeline                    Execution Pipeline
+──────────────────                    ──────────────────
+DOM                                   Locator + Signals (from locators.json)
+ └─ Signal Providers                   └─ Candidate Providers  (Phase 3A)
+     └─ Signal Store (locators.json)       └─ Candidate Set
+                                               └─ Scoring Providers  (Phase 3B)
+                                                   └─ Decision Engine  (Phase 3C)
+                                                       └─ Execution
+                                                           └─ Healing (last resort)
+```
+
+**Phase naming (canonical):**
+- Phase 1 — Signal Collection ✅
+- Phase 2 — Signal Persistence ✅
+- Phase 3A — Candidate Generation (next)
+- Phase 3B — Candidate Scoring
+- Phase 3C — Decision Engine
+- Phase 4 — Confidence Resolution (resolver as primary execution path)
+- Phase 5 — Context Collector (viewport, scroll container, shadow chain)
+- Phase 6 — Intelligent Healing (resolver-backed T3/T4)
+- Phase 7 — Universal Element Fingerprint
+
+---
+
 ## MCP Tools: code-review-graph
 
 Graph at `.code-review-graph/graph.db` — 11 communities, auto-updates on file changes via hooks.
