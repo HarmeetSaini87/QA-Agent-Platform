@@ -64,15 +64,19 @@ export const DefaultDecisionPolicy: DecisionPolicy = {
 
 // ── Resolution Result ──────────────────────────────────────────────────────────
 
-export interface ResolutionResult {
-  /** Outcome of the decision — drives Execution Coordinator routing */
+/**
+ * DecisionResult — pure output of the Decision Engine.
+ * Named to distinguish from the coordinator's ResolutionResult (Phase 4),
+ * which wraps this with a Playwright Locator, telemetry, and recovery metadata.
+ */
+export interface DecisionResult {
+  /** Outcome of the decision — drives Resolution Coordinator routing */
   status:        DecisionOutcome;
   /** The winning candidate — only present when status === 'RESOLVED' */
   winner?:       Candidate;
-  /** Remaining scored candidates — available to Execution Coordinator for healing input */
+  /** Remaining scored candidates — available to Recovery Strategies */
   alternatives?: Candidate[];
-  /** Human-readable explanation — why this outcome was reached.
-   *  Includes key evidence contributions and scores for debugging / telemetry. */
+  /** Human-readable explanation — why this outcome was reached */
   explanation:   string;
   /** Execution metadata */
   meta:          DecisionMeta;
@@ -141,7 +145,7 @@ export function decide(
   candidates: Candidate[],
   policy:     DecisionPolicy = DefaultDecisionPolicy,
   policyName  = 'DefaultDecisionPolicy',
-): ResolutionResult {
+): DecisionResult {
   const t0 = Date.now();
 
   // ── NOT_FOUND ──────────────────────────────────────────────────────────────

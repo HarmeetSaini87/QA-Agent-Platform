@@ -1,0 +1,265 @@
+/**
+ * recoveryStrategies.ts — Phase 4: Recovery Strategy Registry
+ *
+ * Recovery Strategies are pluggable handlers invoked by the ResolutionCoordinator
+ * when the Decision Engine returns a non-RESOLVED outcome (AMBIGUOUS, NOT_FOUND,
+ * NEEDS_HEALING). Each strategy implements the same interface so new recovery
+ * mechanisms can be added without touching the coordinator.
+ *
+ * Architecture Laws:
+ *   Law 6 — Healing is the last resort (one plugin here, not the only fallback).
+ *   Law 7 — Each strategy is isolated (try/catch; failure never stops the chain).
+ *
+ * Strategies in Phase 4:
+ *   RetryStrategy  — wait for DOM to stabilise, re-run the full 3-phase pipeline
+ *   HealingStrategy — run existing T3 DOM-similarity scoring against live page
+ *
+ * Deferred (future phases):
+ *   VisibilityStrategy, ScrollStrategy, FrameStrategy — execution-environment concerns
+ *   LLMStrategy — Phase 7 T4-LLM healing
+ *
+ * Coordinator picks strategies via canHandle(), ordered by applicability.
+ * Priority is only a tie-breaker when two strategies both canHandle().
+ */
+
+import type { Page, Locator as PlaywrightLocator } from 'playwright';
+import type { DecisionResult }                      from './decisionEngine';
+import type { ResolverContext as CandidateContext } from './candidateCollector';
+import       { collectCandidates }                  from './candidateCollector';
+import       { evaluateEvidence }                   from './evidenceEvaluator';
+import       { decide }                             from './decisionEngine';
+import       { scoreCandidates, T3_AUTO_THRESHOLD, ELEMENT_CLASSIFY_FN } from './healingEngine';
+import type { Locator as LocatorRecord }            from '../data/types';
+
+// ── CoordinatorContext ─────────────────────────────────────────────────────────
+// The full context bag passed to the ResolutionCoordinator and all strategies.
+// Contains the Playwright Page (only this layer touches it), the step being
+// executed, the stored locator record, and the composed ResolutionPolicy.
+
+import type { ResolutionPolicy, ResolutionTelemetry } from '../data/types';
+import type { ScriptStep }                            from '../data/types';
+
+export interface CoordinatorContext {
+  page:          Page;
+  step:          ScriptStep;
+  locatorRecord: LocatorRecord;
+  policy:        ResolutionPolicy;
+}
+
+// ── RecoveryResult ─────────────────────────────────────────────────────────────
+// Returned by every recovery strategy. `recovered: false` means "I couldn't
+// help" — the coordinator moves to the next strategy in the registry.
+
+export interface RecoveryResult {
+  /** Whether this strategy successfully produced a usable locator */
+  recovered:   boolean;
+  /** Present when recovered === true */
+  locator?:    PlaywrightLocator;
+  /** Name of the strategy that produced this result */
+  strategy:    string;
+  /** Human-readable explanation — feeds telemetry and healing proposals */
+  explanation: string;
+}
+
+// ── RecoveryStrategy contract ──────────────────────────────────────────────────
+// canHandle() is called first — strategies self-report applicability.
+// recover()   is called only when canHandle() returns true.
+// priority    breaks ties when multiple strategies canHandle() the same outcome.
+
+export interface RecoveryStrategy {
+  name:     string;
+  priority: number;
+  canHandle(decision: DecisionResult, ctx: CoordinatorContext): boolean;
+  recover(decision: DecisionResult, ctx: CoordinatorContext): Promise<RecoveryResult>;
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
+
+function buildCandidateContext(ctx: CoordinatorContext): CandidateContext {
+  const loc = ctx.locatorRecord;
+  return {
+    primarySelector: loc.selector,
+    selectorType:    loc.selectorType,
+    signals:         loc.signals ?? null,
+    pageKey:         loc.pageKey ?? null,
+    eventType:       ctx.step.keyword,
+  };
+}
+
+// ── RetryStrategy ──────────────────────────────────────────────────────────────
+// Waits a short period for the DOM to stabilise (animations, lazy-loaded
+// content, Angular digest cycles), then re-runs the full 3-phase pipeline.
+// Useful for AMBIGUOUS outcomes caused by two candidates competing during
+// a transition — after the transition, one disappears.
+
+const RetryStrategy: RecoveryStrategy = {
+  name:     'RetryStrategy',
+  priority: 100,
+  canHandle(decision) {
+    // Retry is meaningful when candidates existed but didn't produce a clear winner
+    return decision.status === 'AMBIGUOUS' || decision.status === 'NEEDS_HEALING';
+  },
+  async recover(decision, ctx) {
+    const RETRY_WAIT_MS = 600;
+
+    await ctx.page.waitForTimeout(RETRY_WAIT_MS);
+
+    const candidateCtx = buildCandidateContext(ctx);
+    const { candidates } = collectCandidates(candidateCtx);
+    const { candidates: scored } = evaluateEvidence(candidates, candidateCtx, ctx.policy.score);
+    const retryDecision = decide(scored, ctx.policy.decision, 'DefaultDecisionPolicy[Retry]');
+
+    if (retryDecision.status === 'RESOLVED' && retryDecision.winner) {
+      return {
+        recovered:   true,
+        locator:     ctx.page.locator(retryDecision.winner.selector),
+        strategy:    RetryStrategy.name,
+        explanation: `Retry after ${RETRY_WAIT_MS}ms resolved to "${retryDecision.winner.selector}" ` +
+                     `(score ${retryDecision.winner.score}, was ${decision.status} before wait). ` +
+                     retryDecision.explanation,
+      };
+    }
+
+    return {
+      recovered:   false,
+      strategy:    RetryStrategy.name,
+      explanation: `Retry after ${RETRY_WAIT_MS}ms did not improve outcome. ` +
+                   `Still ${retryDecision.status} — ${retryDecision.explanation}`,
+    };
+  },
+};
+
+// ── HealingStrategy ────────────────────────────────────────────────────────────
+// Wraps the existing T3 DOM-similarity healing engine (healingEngine.ts).
+// Collects all visible DOM candidates via page.evaluate(), scores each
+// against the stored HealingProfile, and returns the best match if it
+// meets the T3_AUTO_THRESHOLD (75 normalised).
+
+const DOM_SCAN_SCRIPT = `
+(function() {
+  ${ELEMENT_CLASSIFY_FN}
+
+  var candidates = [];
+  var all = document.querySelectorAll('*');
+  for (var i = 0; i < all.length; i++) {
+    var el = all[i];
+    var style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    var rect = el.getBoundingClientRect();
+    if (!rect.width && !rect.height) continue;
+
+    var classes = [];
+    if (el.classList) {
+      for (var j = 0; j < el.classList.length; j++) classes.push(el.classList[j]);
+    }
+
+    var depth = 0;
+    var p = el;
+    while (p.parentElement) { depth++; p = p.parentElement; }
+
+    var siblings = el.parentElement ? el.parentElement.children : [];
+    var sibIdx = 0;
+    for (var k = 0; k < siblings.length; k++) {
+      if (siblings[k] === el) { sibIdx = k; break; }
+    }
+
+    var cssPath = (function(e) {
+      var path = [];
+      while (e && e.nodeType === 1) {
+        var sel = e.tagName.toLowerCase();
+        if (e.id) { sel += '#' + e.id; path.unshift(sel); break; }
+        var sib = e.parentNode ? e.parentNode.children : [];
+        var idx = 1;
+        for (var m = 0; m < sib.length; m++) {
+          if (sib[m] === e) { idx = m + 1; break; }
+          if (sib[m].tagName === e.tagName) idx++;
+        }
+        sel += ':nth-of-type(' + idx + ')';
+        path.unshift(sel);
+        e = e.parentNode;
+      }
+      return path.join(' > ');
+    })(el);
+
+    var ic = clsOf(el);
+    if (!ic.length) continue; // skip non-interactive
+
+    candidates.push({
+      tag:          el.tagName.toLowerCase(),
+      id:           el.id || null,
+      testId:       el.getAttribute('data-testid') || el.getAttribute('data-test-id') || null,
+      ariaLabel:    el.getAttribute('aria-label') || null,
+      role:         el.getAttribute('role') || null,
+      text:         (el.innerText || el.textContent || '').trim().slice(0, 200) || null,
+      classes:      classes,
+      placeholder:  el.getAttribute('placeholder') || null,
+      name:         el.getAttribute('name') || null,
+      parentTag:    el.parentElement ? el.parentElement.tagName.toLowerCase() : null,
+      parentId:     el.parentElement ? (el.parentElement.id || null) : null,
+      parentClass:  el.parentElement && el.parentElement.classList.length
+                    ? el.parentElement.classList[0] : null,
+      domDepth:     depth,
+      siblingIndex: sibIdx,
+      cssSelector:  cssPath,
+      interactionClasses: ic,
+    });
+  }
+  return candidates;
+})()
+`;
+
+const HealingStrategy: RecoveryStrategy = {
+  name:     'HealingStrategy',
+  priority: 80,
+  canHandle(_decision, ctx) {
+    // Can heal only when a HealingProfile was recorded
+    return !!ctx.locatorRecord.healingProfile;
+  },
+  async recover(_decision, ctx) {
+    const profile = ctx.locatorRecord.healingProfile!;
+
+    let domCandidates: import('./healingEngine').DomCandidate[];
+    try {
+      domCandidates = await ctx.page.evaluate(DOM_SCAN_SCRIPT) as import('./healingEngine').DomCandidate[];
+    } catch (e) {
+      return {
+        recovered:   false,
+        strategy:    HealingStrategy.name,
+        explanation: `DOM scan failed: ${(e as Error).message}`,
+      };
+    }
+
+    const scored = scoreCandidates(profile, domCandidates, ctx.step.keyword);
+    const best   = scored[0];
+
+    if (!best || best.score < T3_AUTO_THRESHOLD) {
+      const topScore = best?.score ?? 0;
+      return {
+        recovered:   false,
+        strategy:    HealingStrategy.name,
+        explanation: `T3 best candidate scored ${topScore} (below threshold ${T3_AUTO_THRESHOLD}). ` +
+                     `${scored.length} DOM candidates evaluated.`,
+      };
+    }
+
+    return {
+      recovered:   true,
+      locator:     ctx.page.locator(best.bestSelector),
+      strategy:    HealingStrategy.name,
+      explanation: `T3 healed to "${best.bestSelector}" (type ${best.bestType}, score ${best.score}). ` +
+                   `Evaluated ${scored.length} DOM candidates.`,
+    };
+  },
+};
+
+// ── Recovery Strategy Registry ─────────────────────────────────────────────────
+// Ordered by priority desc — coordinator iterates in this order,
+// but canHandle() gates which strategies actually run.
+// Add new strategies here; never modify the coordinator to add special cases.
+
+export const RECOVERY_STRATEGIES: RecoveryStrategy[] = [
+  RetryStrategy,    // 100 — try re-resolution first (cheap, no DOM scan)
+  HealingStrategy,  // 80  — T3 DOM similarity (expensive, but thorough)
+];
+
+export { RetryStrategy, HealingStrategy };

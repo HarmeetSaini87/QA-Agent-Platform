@@ -87,6 +87,54 @@ export interface VrtStepOptions extends Partial<VrtConfig> {
   clip?:            { x: number; y: number; width: number; height: number };  // viewport region (full-page mode only)
 }
 
+// ── Phase 4: Resolution Platform policy + telemetry types ────────────────────
+
+export interface FeatureFlags {
+  /** Gate: use ResolutionCoordinator instead of raw page.locator() */
+  resolverEnabled:  boolean;
+  /** Gate: emit ResolutionTelemetry on every resolveElement() call */
+  telemetryEnabled: boolean;
+  /** Gate: run RecoveryStrategies when Decision Engine returns non-RESOLVED */
+  recoveryEnabled:  boolean;
+}
+
+export const DefaultFeatureFlags: FeatureFlags = {
+  resolverEnabled:  false,  // opt-in — legacy execution is the default
+  telemetryEnabled: true,
+  recoveryEnabled:  true,
+};
+
+/**
+ * ResolutionPolicy — composed, not flat.
+ * Each sub-policy evolves independently.
+ *   decision     → "when do we trust a candidate?"
+ *   score        → "how much evidence is each signal worth?"
+ *   featureFlags → "which capabilities are enabled?"
+ */
+export interface ResolutionPolicy {
+  decision:     import('../utils/decisionEngine').DecisionPolicy;
+  score:        import('../utils/evidenceEvaluator').ScorePolicy;
+  featureFlags: FeatureFlags;
+}
+
+/**
+ * ResolutionTelemetry — emitted on every resolveElement() call.
+ * pipelineStage tracks exactly where time was spent (CandidateGeneration,
+ * EvidenceEvaluation, Decision, Retry, Healing).
+ */
+export interface ResolutionTelemetry {
+  stepId:         string;          // ScriptStep.id
+  locatorId:      string | null;   // Locator.id from locators.json
+  status:         string;          // DecisionOutcome + recovery suffix e.g. 'RESOLVED_VIA_HEALING'
+  winnerSelector: string | null;   // the selector that was actually used
+  winnerSource:   string | null;   // which provider produced it: 'CSS'|'ARIA'|'Text'|'Image'|null
+  score:          number | null;   // final score of the winning candidate
+  candidateCount: number;
+  recoveryUsed:   string | null;   // name of RecoveryStrategy that fired, or null
+  pipelineStage:  string;          // last stage reached: 'Decision'|'RetryStrategy'|'HealingStrategy'
+  durationMs:     number;          // total time from resolveElement() call to return
+}
+
 // ── Phase 2: Signal Collection types ─────────────────────────────────────────
 // Typed signal entry — matches the shape emitted by content_script collectSignals().
 // All fields optional for backward compatibility with pre-Phase-1 recordings.
