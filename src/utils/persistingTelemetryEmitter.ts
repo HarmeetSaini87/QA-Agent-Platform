@@ -21,6 +21,7 @@
  */
 
 import type { ResolutionTelemetry, ResolutionEvent } from '../data/types';
+import       { EVENT_SCHEMA_VERSION }                from '../data/types';
 import type { TelemetryEmitter }                     from './resolutionCoordinator';
 import type { TelemetrySink }                        from './telemetrySink';
 import       { defaultNDJSONSink }                   from './telemetrySink';
@@ -81,6 +82,7 @@ export class PersistingTelemetryEmitter implements TelemetryEmitter {
       executionId:           this.executionId,
 
       // Version — enables comparison across policy revisions
+      eventSchemaVersion:    EVENT_SCHEMA_VERSION,
       resolverVersion:       RESOLVER_VERSION,
       decisionPolicyVersion: this.decisionPolicyVersion,
       scorePolicyVersion:    this.scorePolicyVersion,

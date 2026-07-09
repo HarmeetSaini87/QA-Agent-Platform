@@ -1,8 +1,8 @@
 # Element Resolution Platform — Architecture Document
 
-> **Status**: ASR-Stable (Architecture Stabilization Review passed, Phase 4)  
-> **Last updated**: Phase 4 — Resolution Coordinator  
-> **Roadmap freeze**: Phases 0–4 are frozen. No changes to these interfaces without an ASR.
+> **Status**: ASR-Stable (Architecture Stabilization Review passed, Phase 4) + Phase 5A Frozen  
+> **Last updated**: Phase 5B — Intelligence Platform (Aggregation & Metrics)  
+> **Roadmap freeze**: Phases 0–4 are frozen. Phase 5A interfaces are frozen. No changes without an ASR.
 
 ---
 
@@ -39,21 +39,23 @@ Both pipelines follow the same provider pattern:
 
 ---
 
-## Phase Map (Frozen: 0–4)
+## Phase Map (Frozen: 0–5A)
 
-| Phase | Name                    | File(s)                                        | Status  |
-|-------|-------------------------|------------------------------------------------|---------|
-| 0     | Recorder Stability      | `content_script.js` (Step 7b fix)              | ✅ Done |
-| 1     | Signal Collection       | `content_script.js` — `SIGNAL_PROVIDERS`       | ✅ Done |
-| 2     | Signal Persistence      | `recorderParser.ts`, `types.ts`                | ✅ Done |
-| 3A    | Candidate Generation    | `candidateCollector.ts`                        | ✅ Done |
-| 3B    | Evidence Evaluation     | `evidenceEvaluator.ts`                         | ✅ Done |
-| 3C    | Decision Engine         | `decisionEngine.ts`                            | ✅ Done |
-| 4     | Resolution Coordinator  | `resolutionCoordinator.ts`, `recoveryStrategies.ts` | ✅ Done |
+| Phase | Name                    | File(s)                                                      | Status  |
+|-------|-------------------------|--------------------------------------------------------------|---------|
+| 0     | Recorder Stability      | `content_script.js` (Step 7b fix)                            | ✅ Done |
+| 1     | Signal Collection       | `content_script.js` — `SIGNAL_PROVIDERS`                     | ✅ Done |
+| 2     | Signal Persistence      | `recorderParser.ts`, `types.ts`                              | ✅ Done |
+| 3A    | Candidate Generation    | `candidateCollector.ts`                                      | ✅ Done |
+| 3B    | Evidence Evaluation     | `evidenceEvaluator.ts`                                       | ✅ Done |
+| 3C    | Decision Engine         | `decisionEngine.ts`                                          | ✅ Done |
+| 4     | Resolution Coordinator  | `resolutionCoordinator.ts`, `recoveryStrategies.ts`          | ✅ Done |
+| 5A    | Telemetry Platform      | `telemetrySink.ts`, `persistingTelemetryEmitter.ts`          | ✅ Done |
+| 5B    | Intelligence Platform   | `resolutionAggregator.ts`, `metricsEngine.ts`                | ✅ Done |
 
 | Phase | Name                    | Status  |
 |-------|-------------------------|---------|
-| 5     | Resolution Analytics    | Planned |
+| 5C    | Observations & Recommendations | Planned |
 | 6     | Adaptive Policies       | Planned |
 | 7     | Context Collection      | Deferred — telemetry will determine necessity |
 | 8     | Universal Fingerprint   | Deferred |
@@ -173,16 +175,19 @@ interface ResolutionResult {
 ### `ResolutionTelemetry`
 ```typescript
 interface ResolutionTelemetry {
-  stepId:         string;
-  locatorId:      string | null;
-  status:         string;
-  winnerSelector: string | null;
-  winnerSource:   string | null;  // 'CSS' | 'ARIA' | 'Text' | 'Image' | strategy name
-  score:          number | null;
-  candidateCount: number;
-  recoveryUsed:   string | null;
-  pipelineStage:  string;         // 'Decision' | 'PipelineRetryStrategy' | 'HealingStrategy'
-  durationMs:     number;
+  stepId:                string;
+  locatorId:             string | null;
+  pageKey:               string | null;
+  status:                string;
+  winnerSelector:        string | null;
+  winnerSource:          string | null;   // 'CSS' | 'ARIA' | 'Text' | 'Image' | strategy name
+  score:                 number | null;
+  ambiguityGap:          number | null;
+  candidateCount:        number;
+  recoveryUsed:          string | null;
+  pipelineStage:         string;          // 'Decision' | 'PipelineRetryStrategy' | 'HealingStrategy'
+  durationMs:            number;
+  providerContributions: ScoreContribution[] | null;
 }
 ```
 
@@ -299,6 +304,10 @@ These rules may never be violated without an Architecture Stabilization Review:
 6. **No framework conditionals in core**: `if (Angular) { … }` belongs in a provider, never in core pipeline code.
 7. **Signals are read-only at execution time**: The execution pipeline reads `locatorRecord.signals`; it never mutates them.
 8. **Legacy path is always available**: `featureFlags.resolverEnabled = false` must always return raw `page.locator()` behaviour.
+9. **Telemetry must never influence execution**: The pipeline is one-way. No component in the Execution Platform may read telemetry, metrics, or observations to alter runtime behaviour. Feedback loops belong exclusively in Phase 6 (Adaptive Policies) and require a human-approved policy version change.
+10. **Telemetry loss is acceptable; execution failure is not**: Sink errors, filesystem errors, and partial writes are swallowed. The test always continues.
+11. **Aggregator is the sole I/O boundary of the Intelligence Platform**: `resolutionAggregator.ts` is the only file in the Intelligence Platform that may import `fs`. `metricsEngine.ts`, `observationEngine.ts`, and `recommendationEngine.ts` must be pure functions with no filesystem access.
+12. **Metrics expose counts alongside rates**: Every derived rate (`successRate`, `ambiguityRate`, etc.) must be accompanied by the raw counts (`successCount`, `totalCount`) so consumers can assess statistical confidence.
 
 ---
 
@@ -314,38 +323,85 @@ Never modify the coordinator, decision engine, or existing providers to add fram
 
 ---
 
-## Two Subsystems
+## Four Independent Subsystems
 
-The platform has two independent subsystems with a clean boundary between them:
+The platform is composed of four subsystems. Each has a single responsibility
+and a clean boundary. No subsystem reaches into the internals of another.
 
 ```
-╔══════════════════════════════════════╗   ╔══════════════════════════════════════╗
-║       EXECUTION PLATFORM             ║   ║       TELEMETRY PLATFORM             ║
-║                                      ║   ║                                      ║
-║  Signal Providers (recording)        ║   ║  TelemetryEmitter                    ║
-║  Candidate Providers                 ║   ║         ↓                            ║
-║  Scoring Providers                   ║   ║  PersistingTelemetryEmitter           ║
-║  Decision Engine                     ║   ║  (transform: Telemetry → Event)      ║
-║  Recovery Strategies                 ║   ║         ↓                            ║
-║         ↓                            ║   ║  TelemetrySink                       ║
-║  ResolutionCoordinator               ║   ║  (NDJSONSink | MemorySink | future)  ║
-║         ↓                            ║   ║         ↓                            ║
-║  ResolutionResult                    ║   ║  ResolutionEvent (NDJSON)            ║
-║  ResolutionTelemetry (runtime) ──────╬───╣         ↓                            ║
-║                                      ║   ║  ResolutionAggregator (Phase 5B)     ║
-╚══════════════════════════════════════╝   ║         ↓                            ║
-                                           ║  AggregateStats                      ║
-                                           ║         ↓                            ║
-                                           ║  ObservationEngine (Phase 5C)        ║
-                                           ║  RecommendationEngine (Phase 5C)     ║
-                                           ╚══════════════════════════════════════╝
+╔══════════════════════════╗
+║   RECORDING PLATFORM     ║
+║                          ║
+║  Signal Providers        ║
+║  content_script.js       ║
+║  recorderParser.ts       ║
+╚══════════════════════════╝
+
+╔══════════════════════════╗
+║   EXECUTION PLATFORM     ║
+║                          ║
+║  Candidate Providers     ║
+║  Scoring Providers       ║
+║  Decision Engine         ║
+║  Recovery Strategies     ║
+║  ResolutionCoordinator   ║
+╚══════════════════════════╝
+         │
+         │  ResolutionTelemetry (runtime, ephemeral)
+         ▼
+╔══════════════════════════╗
+║   OBSERVABILITY PLATFORM ║
+║                          ║
+║  TelemetryEmitter        ║
+║  PersistingTelemetryEmitter
+║  (Telemetry → Event)     ║
+║  TelemetrySink           ║
+║  ResolutionEvent (NDJSON)║
+╚══════════════════════════╝
+         │
+         │  ═══ FILESYSTEM BOUNDARY ═══
+         │  (only ResolutionAggregator crosses)
+         ▼
+╔══════════════════════════╗
+║  INTELLIGENCE PLATFORM   ║
+║                          ║
+║  ResolutionAggregator    ║  ← I/O: reads NDJSON → AggregateStats
+║         ↓                ║  ─────────── memory boundary ──────────
+║  MetricsEngine           ║  ← pure: AggregateStats → ResolutionMetrics
+║         ↓                ║
+║  ObservationEngine (5C)  ║  ← pure: Metrics → Observation[]
+║         ↓                ║
+║  RecommendationEngine(5C)║  ← pure: Observations → Recommendation[]
+╚══════════════════════════╝
 ```
 
-**Boundary rule**: `ResolutionTelemetry` (runtime, operational, ephemeral) crosses the
-boundary via `PersistingTelemetryEmitter`, which transforms it into `ResolutionEvent`
-(analytical, persisted, versioned). Nothing else crosses this boundary.
+**Boundary rules**:
+- `ResolutionTelemetry` (runtime) → `ResolutionEvent` (analytical): only `PersistingTelemetryEmitter` crosses.
+- `ResolutionEvent` (NDJSON files) → `AggregateStats` (memory): only `ResolutionAggregator` crosses.
+- Everything below the memory boundary is pure computation — no filesystem imports permitted.
 
-### Telemetry Platform — Type Distinction
+**Critical invariant — Telemetry must never influence execution**:
+```
+Execution Platform
+       ↓
+ResolutionTelemetry
+       ↓
+Observability Platform
+       ↓
+Intelligence Platform
+       ↓
+Recommendations
+```
+There is **no arrow back**. The platform is one-way. A future Adaptive Policy
+phase (Phase 6) may introduce a controlled feedback loop, but only through
+an explicit human-approved policy version change — never through a runtime
+telemetry read inside the Execution Platform.
+
+**Corollary**: Telemetry loss is acceptable; execution failure is not. If the
+NDJSON sink is unavailable, the test continues. If telemetry is partially written,
+the test continues. Execution is always the primary responsibility.
+
+### Observability Platform — Type Distinction
 
 | Type | Context | Lifetime | Purpose |
 |------|---------|----------|---------|
@@ -413,5 +469,7 @@ decides what to do with them.
 | `src/utils/resolutionCoordinator.ts` | 4 | Single public API: `resolveElement()` |
 | `src/utils/telemetrySink.ts` | 5A | `TelemetrySink` interface + `NDJSONSink` + `MemorySink` |
 | `src/utils/persistingTelemetryEmitter.ts` | 5A | Transforms `ResolutionTelemetry` → `ResolutionEvent`, delegates to sink |
+| `src/utils/resolutionAggregator.ts` | 5B | I/O layer: reads NDJSON files → `AggregateStats` (filesystem boundary) |
+| `src/utils/metricsEngine.ts` | 5B | Pure: `AggregateStats` → `ResolutionMetrics` (no filesystem access) |
 | `src/utils/healingEngine.ts` | T3 | DOM similarity scoring (unchanged, wrapped by HealingStrategy) |
 | `src/utils/t4HealEngine.ts` | T4 | LLM healing (unchanged, future LLMStrategy wrapper) |

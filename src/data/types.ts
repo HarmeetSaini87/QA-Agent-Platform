@@ -154,6 +154,7 @@ export interface ResolutionEvent {
   executionId:           string | null;   // suite run ID (e.g. test runner run UUID)
 
   // Version — critical for comparing policy revisions
+  eventSchemaVersion:    number;          // incremented when ResolutionEvent shape changes
   resolverVersion:       string;          // e.g. '1.0.0'
   decisionPolicyVersion: string;          // e.g. 'DefaultDecisionPolicy@1'
   scorePolicyVersion:    string;          // e.g. 'DefaultScorePolicy@1'
@@ -176,6 +177,119 @@ export interface ResolutionEvent {
 
   // Evidence detail — enables Phase 5B provider effectiveness analysis
   providerContributions: import('../utils/candidateCollector').ScoreContribution[] | null;
+}
+
+// ── Phase 5B: Intelligence Platform types ─────────────────────────────────────
+
+export const EVENT_SCHEMA_VERSION   = 1;
+export const METRICS_SCHEMA_VERSION = 1;
+
+/**
+ * AggregateStats — raw event summaries produced by ResolutionAggregator.
+ *
+ * Design: OLAP cube, not a report. All dimensions are preserved as counts or
+ * raw value arrays so the MetricsEngine can derive ANY metric without a second
+ * aggregation pass. Nothing is pre-computed or interpreted here.
+ */
+export interface AggregateStats {
+  metricsSchemaVersion:            number;
+
+  // Time window this aggregate covers
+  windowStart:                     number;   // epoch ms (earliest event timestamp)
+  windowEnd:                       number;   // epoch ms (latest event timestamp)
+  totalEvents:                     number;
+
+  // Dimension counts
+  decisionCounts:                  Record<string, number>;   // 'RESOLVED' → 42
+  sourceCounts:                    Record<string, number>;   // 'ARIA' → 18
+  recoveryCounts:                  Record<string, number>;   // strategy name → count
+  pageKeyCounts:                   Record<string, number>;   // pageKey → count
+  candidateCountSum:               number;
+
+  // Provider evidence (lossless — arrays let MetricsEngine pick percentiles/averages)
+  providerContributionTotals:      Record<string, number>;   // provider → sum of contributions
+  providerContributionFrequencies: Record<string, number>;   // provider → appearance count
+
+  // Raw duration samples per pipeline stage — MetricsEngine computes percentiles
+  stageDurationSamples:            Record<string, number[]>; // stage → [ms, ms, …]
+}
+
+/**
+ * AggregateOptions — filter/scope for ResolutionAggregator.
+ *
+ * Nested to allow future filter dimensions without breaking the signature.
+ */
+export interface AggregateOptions {
+  /** Override the NDJSON base directory (defaults to data/telemetry). */
+  baseDir?: string;
+  /** Restrict to events within this time range. */
+  timeWindow?: {
+    start: number;   // epoch ms
+    end:   number;
+  };
+  /** Narrow to a specific execution context or policy version. */
+  filters?: {
+    sessionId?:             string;
+    executionId?:           string;
+    pageKey?:               string;
+    resolverVersion?:       string;
+    decisionPolicyVersion?: string;
+    scorePolicyVersion?:    string;
+  };
+}
+
+/**
+ * ResolutionMetrics — derived by MetricsEngine from AggregateStats.
+ *
+ * Pure computation — no filesystem access. Includes both counts and rates so
+ * consumers can assess statistical confidence (rate of 100% means nothing at
+ * totalEvents = 2). Performance metrics carry sampleSize for the same reason.
+ */
+export interface ResolutionMetrics {
+  metricsSchemaVersion:         number;
+  derivedFromEventSchemaVersion: number;
+  computedAt:                   number;   // epoch ms
+
+  health:      ResolutionHealthMetrics;
+  providers:   ProviderMetrics[];
+  performance: PerformanceMetrics;
+  ambiguity:   AmbiguityMetrics;
+}
+
+export interface ResolutionHealthMetrics {
+  totalCount:       number;
+  successCount:     number;
+  successRate:      number;   // successCount / totalCount
+  recoveryCount:    number;
+  recoveryRate:     number;
+  healingCount:     number;
+  healingRate:      number;
+  legacyCount:      number;
+  legacyRate:       number;
+  failureCount:     number;
+  failureRate:      number;
+}
+
+export interface ProviderMetrics {
+  name:                    string;
+  appearanceCount:         number;
+  contributionFrequency:   number;   // appearanceCount / totalEvents
+  avgContribution:         number;   // totalContribution / appearanceCount (0 if never appeared)
+}
+
+export interface PerformanceMetrics {
+  sampleSize: number;
+  avgMs:      number;
+  p50Ms:      number;
+  p90Ms:      number;
+  p99Ms:      number;
+}
+
+export interface AmbiguityMetrics {
+  totalCount:     number;
+  ambiguityCount: number;
+  ambiguityRate:  number;   // ambiguityCount / totalCount
+  avgGap:         number;   // avg ambiguityGap across AMBIGUOUS events (0 if none)
 }
 
 // ── Phase 2: Signal Collection types ─────────────────────────────────────────
