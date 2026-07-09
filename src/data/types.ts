@@ -181,8 +181,10 @@ export interface ResolutionEvent {
 
 // ── Phase 5B: Intelligence Platform types ─────────────────────────────────────
 
-export const EVENT_SCHEMA_VERSION   = 1;
-export const METRICS_SCHEMA_VERSION = 1;
+export const EVENT_SCHEMA_VERSION        = 1;
+export const METRICS_SCHEMA_VERSION      = 1;
+export const OBSERVATION_SCHEMA_VERSION  = 1;
+export const RECOMMENDATION_SCHEMA_VERSION = 1;
 
 /**
  * AggregateStats — raw event summaries produced by ResolutionAggregator.
@@ -239,21 +241,94 @@ export interface AggregateOptions {
 }
 
 /**
+ * MetricsMetadata — provenance record for every ResolutionMetrics snapshot.
+ *
+ * Every snapshot is fully reproducible: given the same ResolutionEvents, the
+ * same filters, and the same MetricsEngine version, the output is deterministic.
+ * Metadata makes that reproducibility explicit and auditable.
+ */
+export interface MetricsMetadata {
+  computedAt:        number;                        // epoch ms
+  sourceEvents:      number;                        // totalEvents from AggregateStats
+  aggregationWindow: { start: number; end: number };
+  filters:           import('./types').AggregateOptions['filters'];
+}
+
+/**
  * ResolutionMetrics — derived by MetricsEngine from AggregateStats.
  *
  * Pure computation — no filesystem access. Includes both counts and rates so
  * consumers can assess statistical confidence (rate of 100% means nothing at
  * totalEvents = 2). Performance metrics carry sampleSize for the same reason.
+ *
+ * metadata makes every snapshot reproducible and auditable.
  */
 export interface ResolutionMetrics {
-  metricsSchemaVersion:         number;
+  metricsSchemaVersion:          number;
   derivedFromEventSchemaVersion: number;
-  computedAt:                   number;   // epoch ms
+  metadata:                      MetricsMetadata;
 
   health:      ResolutionHealthMetrics;
   providers:   ProviderMetrics[];
   performance: PerformanceMetrics;
   ambiguity:   AmbiguityMetrics;
+}
+
+// ── Phase 5C: Observation & Recommendation types ──────────────────────────────
+
+/**
+ * ObservationCategory — which metric dimension this observation describes.
+ * Typed so ObservationProviders can be registered per-category.
+ */
+export type ObservationCategory = 'health' | 'provider' | 'performance' | 'ambiguity';
+
+/**
+ * ObservationSeverity — how significant is this observation?
+ * info    = normal operating range
+ * warning = outside expected range, worth monitoring
+ * critical = significantly outside expected range, action recommended
+ */
+export type ObservationSeverity = 'info' | 'warning' | 'critical';
+
+/**
+ * Observation — a fact derived from ResolutionMetrics.
+ *
+ * An observation STATES WHAT IS TRUE. It never says what to do.
+ * Example: "ARIA provider contributed in 62.3% of resolved steps"
+ * Not:     "Consider increasing ARIA weight"  ← that is a Recommendation
+ */
+export interface Observation {
+  schemaVersion: number;
+  id:            string;              // '<provider>:<metric-key>' — stable identifier
+  provider:      string;              // which ObservationProvider emitted this
+  category:      ObservationCategory;
+  severity:      ObservationSeverity;
+  fact:          string;              // human-readable statement of what was observed
+  metricKey:     string;              // which ResolutionMetrics field this describes
+  numericValue:  number;              // the raw numeric value that triggered this observation
+  sampleSize:    number;              // statistical basis — how many events
+}
+
+/**
+ * Recommendation — an opinion derived from Observation[].
+ *
+ * A recommendation SUGGESTS AN ACTION. It never states facts.
+ * Example: "Consider lowering ambiguityMargin from 10 to 8"
+ * Not:     "Ambiguity rate is 38%"  ← that is an Observation
+ *
+ * Recommendations are NEVER applied automatically.
+ * A human (or future Phase 6 engine) decides whether to act.
+ */
+export interface Recommendation {
+  schemaVersion:   number;
+  id:              string;              // '<provider>:<action-key>' — stable identifier
+  provider:        string;
+  observationIds:  string[];            // which Observations led to this recommendation
+  suggestion:      string;              // human-readable action to consider
+  rationale:       string;             // why this suggestion follows from the observations
+  impact:          'low' | 'medium' | 'high';
+  targetPolicy?:   string;             // e.g. 'DecisionPolicy.ambiguityMargin'
+  targetValue?:    number | string;    // suggested new value, if applicable
 }
 
 export interface ResolutionHealthMetrics {

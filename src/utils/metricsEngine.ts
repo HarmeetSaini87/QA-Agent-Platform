@@ -24,7 +24,9 @@
 
 import type {
   AggregateStats,
+  AggregateOptions,
   ResolutionMetrics,
+  MetricsMetadata,
   ResolutionHealthMetrics,
   ProviderMetrics,
   PerformanceMetrics,
@@ -33,13 +35,23 @@ import type {
 import { METRICS_SCHEMA_VERSION, EVENT_SCHEMA_VERSION } from '../data/types';
 
 // ── computeMetrics() ───────────────────────────────────────────────────────────
-// Public API — pure function. Takes AggregateStats, returns ResolutionMetrics.
+// Public API — pure function. Takes AggregateStats and the options used to
+// produce it, returns a fully-provenanced ResolutionMetrics snapshot.
+//
+// opts is used only to populate metadata.filters — it does not change computation.
 
-export function computeMetrics(stats: AggregateStats): ResolutionMetrics {
+export function computeMetrics(stats: AggregateStats, opts?: AggregateOptions): ResolutionMetrics {
+  const metadata: MetricsMetadata = {
+    computedAt:        Date.now(),
+    sourceEvents:      stats.totalEvents,
+    aggregationWindow: { start: stats.windowStart, end: stats.windowEnd },
+    filters:           opts?.filters,
+  };
+
   return {
     metricsSchemaVersion:          METRICS_SCHEMA_VERSION,
     derivedFromEventSchemaVersion: EVENT_SCHEMA_VERSION,
-    computedAt:                    Date.now(),
+    metadata,
     health:      _computeHealth(stats),
     providers:   _computeProviders(stats),
     performance: _computePerformance(stats),

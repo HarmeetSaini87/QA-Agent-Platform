@@ -51,11 +51,11 @@ Both pipelines follow the same provider pattern:
 | 3C    | Decision Engine         | `decisionEngine.ts`                                          | ✅ Done |
 | 4     | Resolution Coordinator  | `resolutionCoordinator.ts`, `recoveryStrategies.ts`          | ✅ Done |
 | 5A    | Telemetry Platform      | `telemetrySink.ts`, `persistingTelemetryEmitter.ts`          | ✅ Done |
-| 5B    | Intelligence Platform   | `resolutionAggregator.ts`, `metricsEngine.ts`                | ✅ Done |
+| 5B    | Aggregation & Metrics   | `resolutionAggregator.ts`, `metricsEngine.ts`                | ✅ Done |
+| 5C    | Observations & Recommendations | `observationEngine.ts`, `recommendationEngine.ts`   | ✅ Done |
 
 | Phase | Name                    | Status  |
 |-------|-------------------------|---------|
-| 5C    | Observations & Recommendations | Planned |
 | 6     | Adaptive Policies       | Planned |
 | 7     | Context Collection      | Deferred — telemetry will determine necessity |
 | 8     | Universal Fingerprint   | Deferred |
@@ -308,6 +308,8 @@ These rules may never be violated without an Architecture Stabilization Review:
 10. **Telemetry loss is acceptable; execution failure is not**: Sink errors, filesystem errors, and partial writes are swallowed. The test always continues.
 11. **Aggregator is the sole I/O boundary of the Intelligence Platform**: `resolutionAggregator.ts` is the only file in the Intelligence Platform that may import `fs`. `metricsEngine.ts`, `observationEngine.ts`, and `recommendationEngine.ts` must be pure functions with no filesystem access.
 12. **Metrics expose counts alongside rates**: Every derived rate (`successRate`, `ambiguityRate`, etc.) must be accompanied by the raw counts (`successCount`, `totalCount`) so consumers can assess statistical confidence.
+13. **Observations are facts. Recommendations are opinions. Metrics are measurements. Never mix them.** A component that emits both an observation and a recommendation from the same logic is violating bounded context. `MetricsEngine` → `ObservationEngine` → `RecommendationEngine` is a one-way chain; no stage may skip or reverse it.
+14. **Every recommendation must reference at least one observation.** Recommendations with empty `observationIds` are dropped by `RecommendationEngine` at runtime. This enforces explainability — "why was this recommended?" always has a traceable answer through the observation chain back to the metric that produced it.
 
 ---
 
@@ -369,9 +371,16 @@ and a clean boundary. No subsystem reaches into the internals of another.
 ║         ↓                ║  ─────────── memory boundary ──────────
 ║  MetricsEngine           ║  ← pure: AggregateStats → ResolutionMetrics
 ║         ↓                ║
-║  ObservationEngine (5C)  ║  ← pure: Metrics → Observation[]
+║  ObservationEngine       ║  ← pure: ResolutionMetrics → Observation[]
+║  OBSERVATION_PROVIDERS[] ║    HealthObservationProvider (100)
+║                          ║    ProviderObservationProvider (80)
+║                          ║    PerformanceObservationProvider (60)
+║                          ║    AmbiguityObservationProvider (40)
 ║         ↓                ║
-║  RecommendationEngine(5C)║  ← pure: Observations → Recommendation[]
+║  RecommendationEngine    ║  ← pure: Observation[] → Recommendation[]
+║  RECOMMENDATION_PROVIDERS║    PolicyRecommendationProvider (100)
+║                          ║    ProviderRecommendationProvider (80)
+║                          ║    PerformanceRecommendationProvider (60)
 ╚══════════════════════════╝
 ```
 
@@ -471,5 +480,7 @@ decides what to do with them.
 | `src/utils/persistingTelemetryEmitter.ts` | 5A | Transforms `ResolutionTelemetry` → `ResolutionEvent`, delegates to sink |
 | `src/utils/resolutionAggregator.ts` | 5B | I/O layer: reads NDJSON files → `AggregateStats` (filesystem boundary) |
 | `src/utils/metricsEngine.ts` | 5B | Pure: `AggregateStats` → `ResolutionMetrics` (no filesystem access) |
+| `src/utils/observationEngine.ts` | 5C | Pure: `ResolutionMetrics` → `Observation[]` via `OBSERVATION_PROVIDERS` registry |
+| `src/utils/recommendationEngine.ts` | 5C | Pure: `Observation[]` → `Recommendation[]` via `RECOMMENDATION_PROVIDERS` registry |
 | `src/utils/healingEngine.ts` | T3 | DOM similarity scoring (unchanged, wrapped by HealingStrategy) |
 | `src/utils/t4HealEngine.ts` | T4 | LLM healing (unchanged, future LLMStrategy wrapper) |
