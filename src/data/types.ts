@@ -331,6 +331,41 @@ export interface Recommendation {
   targetValue?:    number | string;    // suggested new value, if applicable
 }
 
+// ── Phase 6 pre-requisite: PolicyChange ───────────────────────────────────────
+
+/**
+ * PolicyChange — the governance artifact for every policy evolution.
+ *
+ * Created MANUALLY by a human after reviewing Recommendation[].
+ * Never created automatically by any engine or provider.
+ *
+ * Enables before/after metric comparison: filter ResolutionEvents by
+ * oldDecisionPolicyVersion vs newDecisionPolicyVersion to measure impact.
+ *
+ * See ADR-005 for the full governance chain.
+ */
+export interface PolicyChange {
+  id:                        string;   // UUID
+  createdAt:                 number;   // epoch ms
+  approvedBy:                string;   // human identifier
+  approvedAt:                number;   // epoch ms
+  rationale:                 string;   // human-written justification
+
+  // Traceability chain: PolicyChange → Recommendations → Observations → Metrics → Events
+  basedOnRecommendationIds:  string[];
+  basedOnObservationIds:     string[];
+
+  // Version strings must match what is stamped on ResolutionEvent records
+  oldDecisionPolicyVersion:  string;
+  newDecisionPolicyVersion:  string;
+  oldScorePolicyVersion:     string;
+  newScorePolicyVersion:     string;
+
+  // Full policy snapshots for audit — what exactly changed
+  oldPolicySnapshot:         Partial<ResolutionPolicy>;
+  newPolicySnapshot:         Partial<ResolutionPolicy>;
+}
+
 export interface ResolutionHealthMetrics {
   totalCount:       number;
   successCount:     number;
