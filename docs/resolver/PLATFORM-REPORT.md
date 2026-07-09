@@ -88,6 +88,31 @@ Operational Qualification (M4). It must be generated and committed before advanc
 
 ---
 
+## Shadow Mode — Prediction Agreement
+
+| Metric | Value |
+|---|---|
+| Total shadow events | [count] |
+| Selector agreement (IDENTICAL_SELECTOR) | XX.XX% |
+| Prediction agreement overall | XX.XX% |
+
+### Resolver Disagreement — Top 10
+
+Decisions where the resolver chose a different selector than the legacy path.  
+High-frequency rows are the best engineering inputs for provider tuning.
+
+| Legacy Source | Resolver Predicted Source | Count | % of Disagreements |
+|---|---|---|---|
+| CSS | ARIA | [count] | XX% |
+| CSS | Text | [count] | XX% |
+| Text | Image | [count] | XX% |
+| … | … | … | … |
+
+*Note: disagreement ≠ error. The resolver may be choosing a more stable selector.*  
+*Use element-level comparison (v1.1) to distinguish SAME_ELEMENT from DIFFERENT_ELEMENT.*
+
+---
+
 ## Intelligence Platform Summary
 
 | Layer | Observations | Recommendations |

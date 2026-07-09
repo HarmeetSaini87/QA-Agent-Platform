@@ -179,6 +179,37 @@ G11 is an ongoing KPI for the Intelligence Platform, not a deployment gate.
 | Phase 6 Policy Evolution (full implementation) | Follows M5; data must exist before governance |
 | Track 4 DOM capability matrix | Deferred until real telemetry reveals actual gap areas |
 | Golden Tests (framework fixtures) | Valuable post-M4 when production patterns are known |
+| `ShadowComparison` element-level agreement | v1.1; gate: ≥30 days shadow telemetry showing disagreement worth investigating |
+
+### v1.1 Backlog — ShadowComparison Agreement Model
+
+Current `shadowComparison.selectorMatch` is a boolean (`legacySelector === predictedSelector`).  
+This undercounts agreement: CSS `button.save` and `getByRole('button', {name:'Save'})` resolve  
+to the same DOM node but `selectorMatch` reports `false`.
+
+Target schema for v1.1 (requires live DOM access during Shadow execution):
+
+```ts
+interface ShadowComparison {
+  legacySelector:    string;
+  predictedSelector: string | null;
+  agreement:
+    | 'IDENTICAL_SELECTOR'   // same string — strongest
+    | 'SAME_ELEMENT'         // different selectors, same resolved DOM node
+    | 'DIFFERENT_ELEMENT'    // different selectors, different DOM nodes
+    | 'UNRESOLVED';          // resolver failed to predict
+}
+```
+
+Enables two separate KPIs:
+
+| KPI | Formula | Meaning |
+|---|---|---|
+| Selector Agreement | `IDENTICAL_SELECTOR / total` | Resolver picks identical locator |
+| Element Agreement | `(IDENTICAL_SELECTOR + SAME_ELEMENT) / total` | Operationally meaningful accuracy |
+
+**Implementation gate:** Defer until Shadow Mode has ≥30 days of telemetry and  
+`selectorMatch` data shows meaningful disagreement worth investigating at element level.
 
 ---
 
