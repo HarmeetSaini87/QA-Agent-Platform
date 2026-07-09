@@ -3,6 +3,65 @@
 **Status:** FROZEN  
 **Effective:** Commit `b52dead`  
 **Platform version:** 1.0  
+**Agent role:** Validation Engineer (not Architect / Developer)
+
+---
+
+## Phase Status
+
+| Phase | Activity | Status |
+|---|---|---|
+| Phase 1 | Design the platform | ✅ Complete |
+| Phase 2 | Implement the platform | ✅ Complete |
+| Phase 3 | Prove the platform | 🚧 Current |
+
+Core platform development is complete. There is no missing subsystem.  
+What remains is **validation**, not development.
+
+---
+
+## Agent Role After b52dead
+
+The agent's role has shifted from architect/developer to **validation engineer**.
+
+**Before b52dead:** "What subsystem should we build next?"  
+**After b52dead:** "What does the telemetry actually tell us?"
+
+### What the agent does now
+
+| Task | Trigger |
+|---|---|
+| Analyze Qualification Report | After Shadow Mode window closes |
+| Compare telemetry between frameworks | After ≥7 days of shadow events |
+| Identify Top-10 disagreement patterns | Ongoing during M4 Stage 2 |
+| Explain why a provider contributes poorly | When `ProviderMetrics` shows < 5% frequency |
+| Recommend whether a new provider is justified | When telemetry identifies a real gap |
+| Review a proposed PolicyChange | P1 change request |
+| Validate Success Gate G1–G11 | At end of each evaluation window |
+
+### What the agent does NOT do unprompted
+
+- Invent new pipeline stages
+- Propose new subsystems
+- Add new `ResolverMode` values
+- Design Phase 6 or beyond
+
+Phase 6 does not begin until Shadow Mode, Qualification Report, Baseline Dataset,  
+and Replay Dataset are complete. Otherwise it optimizes assumptions, not evidence.
+
+### When development resumes
+
+Only when telemetry produces evidence. Examples:
+
+| Telemetry signal | Development response |
+|---|---|
+| Prediction Agreement ≥ 99% | No action needed |
+| PrimeNG Combobox Agreement 62% | Design a Combobox provider (P0) |
+| Shadow DOM Recovery Rate 31% | Investigate Shadow DOM signal capture |
+| Provider X contributes < 2% | Evaluate and retune or deprecate |
+
+New providers are P0 Operational work. The registry was designed for exactly this.  
+Adding a provider does not touch the architecture.
 
 ---
 
