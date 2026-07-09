@@ -64,7 +64,8 @@ export function computeMetrics(stats: AggregateStats, opts?: AggregateOptions): 
 function _computeHealth(stats: AggregateStats): ResolutionHealthMetrics {
   const total = stats.totalEvents;
 
-  const successCount  = _sumByPrefix(stats.decisionCounts, 'RESOLVED', ['RESOLVED_LEGACY', 'RESOLVED_VIA_']);
+  // All RESOLVED* outcomes are successes (RESOLVED, RESOLVED_VIA_*, RESOLVED_LEGACY)
+  const successCount  = _sumByPrefix(stats.decisionCounts, 'RESOLVED', []);
   const recoveryCount = _sumByPrefix(stats.decisionCounts, 'RESOLVED_VIA_', []);
   const healingCount  = stats.decisionCounts['RESOLVED_VIA_HEALINGSTRATEGY'] ?? 0;
   const legacyCount   = stats.decisionCounts['RESOLVED_LEGACY'] ?? 0;
