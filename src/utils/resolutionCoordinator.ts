@@ -1,34 +1,26 @@
 /**
  * resolutionCoordinator.ts — Phase 4: Resolution Coordinator
  *
- * The ResolutionCoordinator owns the complete element resolution lifecycle and
- * exposes a single public API: resolveElement(). Consumers never see whether an
- * element came from the primary CSS selector, a candidate provider, or healing.
+ * The ResolutionCoordinator owns the complete element resolution lifecycle.
+ * It exposes two public methods:
+ *
+ *   resolveElement() — returns a Playwright Locator for execution.
+ *   evaluateElement() — runs the full resolver pipeline but returns no Locator.
+ *                       Used in Shadow Mode to produce telemetry without execution risk.
+ *
+ * Both methods share identical internal pipeline (3A → 3B → 3C → Recovery).
+ * The mode controls what happens with the result, not how the result is computed.
  *
  * Architecture invariant (CLAUDE.md Law 5 extension):
  *   ResolutionCoordinator ORCHESTRATES ONLY. It never performs resolution logic.
  *   It does not generate candidates, score evidence, make decisions, or heal.
  *   It only routes between those components and assembles the final result.
  *
- * Pipeline:
- *   resolveElement(ctx)
- *     ↓
- *   [feature flag check]
- *     ↓ resolverEnabled=false → legacy page.locator() path
- *     ↓ resolverEnabled=true  → resolution pipeline
- *     ↓
- *   collectCandidates()        ← Phase 3A (pure)
- *     ↓
- *   evaluateEvidence()         ← Phase 3B (pure)
- *     ↓
- *   decide()                   ← Phase 3C (pure)
- *     ↓
- *   if RESOLVED  → build ResolutionResult with winner.selector
- *   else         → RECOVERY_STRATEGIES (canHandle → recover)
- *     ↓
- *   emit telemetry (if enabled)
- *     ↓
- *   return ResolutionResult
+ * Pipeline per mode:
+ *   Legacy   → raw page.locator(); resolver never runs.
+ *   Shadow   → legacy locator executes; resolver runs evaluateElement() in parallel;
+ *              shadowComparison telemetry emitted. No execution risk.
+ *   Resolver → resolver controls execution; legacy locator not used.
  *
  * Playwright is only referenced here and in RecoveryStrategies.
  * All pure pipeline stages (Phase 3A/B/C) remain browser-free and testable.
@@ -102,13 +94,17 @@ export class ResolutionCoordinator {
   }
 
   /**
-   * resolveElement() — the single public API of the Resolution Platform.
+   * resolveElement() — controls execution.
    *
-   * Returns a ResolutionResult. On success, result.locator is a Playwright
-   * Locator ready for interaction. On failure, result.locator is undefined and
-   * result.status explains why resolution failed.
+   * Behaviour depends on featureFlags.mode:
+   *   Legacy   → return raw page.locator() immediately; resolver never runs.
+   *   Shadow   → legacy locator executes; resolver runs evaluateElement() in
+   *              parallel; telemetry carries shadowComparison for qualification.
+   *   Resolver → resolver controls execution; legacy locator not used.
    *
-   * Callers:
+   * On success, result.locator is a Playwright Locator ready for interaction.
+   * On failure, result.locator is undefined and result.status explains why.
+   *
    *   const result = await coordinator.resolveElement(ctx);
    *   if (!result.locator) throw new Error(`Cannot resolve: ${result.explanation}`);
    *   await result.locator.click();
@@ -118,8 +114,8 @@ export class ResolutionCoordinator {
     const { step, locatorRecord, policy } = ctx;
     const { featureFlags } = policy;
 
-    // ── Legacy path — feature flag off ──────────────────────────────────────
-    if (!featureFlags.resolverEnabled) {
+    // ── Legacy mode ──────────────────────────────────────────────────────────
+    if (featureFlags.mode === 'Legacy') {
       const locator = ctx.page.locator(locatorRecord.selector);
       const telemetry = this._telemetry({
         stepId:                step.id,
@@ -135,17 +131,78 @@ export class ResolutionCoordinator {
         pipelineStage:         'LegacyPath',
         durationMs:            Date.now() - t0,
         providerContributions: null,
+        shadowComparison:      null,
       }, featureFlags.telemetryEnabled);
 
-      return {
-        status:      'RESOLVED_LEGACY',
-        locator,
-        telemetry,
-        explanation: `Legacy path: returned raw page.locator("${locatorRecord.selector}")`,
-      };
+      return { status: 'RESOLVED_LEGACY', locator, telemetry,
+               explanation: `Legacy path: returned raw page.locator("${locatorRecord.selector}")` };
     }
 
-    // ── Phase 3A: Candidate Generation ──────────────────────────────────────
+    // ── Shadow mode ──────────────────────────────────────────────────────────
+    // Legacy locator is authoritative (controls execution).
+    // Resolver runs evaluateElement() in parallel — telemetry only, no risk.
+    if (featureFlags.mode === 'Shadow') {
+      const legacyLocator = ctx.page.locator(locatorRecord.selector);
+
+      // Run full resolver pipeline — fire-and-forget errors so they never
+      // affect execution. evaluateElement() is the same internal pipeline as
+      // Resolver mode; only the output differs.
+      const resolverResult = await this.evaluateElement(ctx).catch(() => null);
+      const predictedSelector = resolverResult?.telemetry?.winnerSelector ?? null;
+
+      const telemetry = this._telemetry({
+        stepId:                step.id,
+        locatorId:             locatorRecord.id,
+        pageKey:               locatorRecord.pageKey ?? null,
+        status:                'RESOLVED_LEGACY',
+        winnerSelector:        locatorRecord.selector,
+        winnerSource:          'CSS',
+        score:                 null,
+        ambiguityGap:          null,
+        candidateCount:        resolverResult?.telemetry.candidateCount ?? 0,
+        recoveryUsed:          null,
+        pipelineStage:         'ShadowMode',
+        durationMs:            Date.now() - t0,
+        providerContributions: null,
+        shadowComparison: {
+          legacySelector:    locatorRecord.selector,
+          predictedSelector,
+          selectorMatch:     predictedSelector === locatorRecord.selector,
+        },
+      }, featureFlags.telemetryEnabled);
+
+      return { status: 'RESOLVED_LEGACY', locator: legacyLocator, telemetry,
+               explanation: `Shadow mode: legacy locator executed; resolver predicted "${predictedSelector ?? 'none'}"` };
+    }
+
+    // ── Resolver mode ─────────────────────────────────────────────────────────
+    return this._runResolverPipeline(ctx, t0);
+  }
+
+  /**
+   * evaluateElement() — runs the full resolver pipeline without returning a Locator.
+   *
+   * Used internally by Shadow Mode, and externally for dry-run analysis.
+   * Identical pipeline to Resolver mode — same candidates, same scoring, same
+   * decision engine. The only difference is that no Playwright Locator is created.
+   *
+   * Result.locator is always undefined. Result.telemetry carries the full decision
+   * record, including winnerSelector (the selector the resolver would have chosen).
+   */
+  async evaluateElement(ctx: CoordinatorContext): Promise<ResolutionResult> {
+    return this._runResolverPipeline(ctx, Date.now(), /* noLocator= */ true);
+  }
+
+  // ── Shared resolution pipeline (3A → 3B → 3C → Recovery) ─────────────────
+
+  private async _runResolverPipeline(
+    ctx: CoordinatorContext,
+    t0: number,
+    noLocator = false,
+  ): Promise<ResolutionResult> {
+    const { step, locatorRecord, policy } = ctx;
+    const { featureFlags } = policy;
+
     const candidateCtx = {
       primarySelector: locatorRecord.selector,
       selectorType:    locatorRecord.selectorType,
@@ -154,17 +211,16 @@ export class ResolutionCoordinator {
       eventType:       step.keyword,
     };
 
+    // Phase 3A
     const { candidates } = collectCandidates(candidateCtx);
-
-    // ── Phase 3B: Evidence Evaluation ───────────────────────────────────────
+    // Phase 3B
     const { candidates: scored } = evaluateEvidence(candidates, candidateCtx, policy.score);
-
-    // ── Phase 3C: Decision ───────────────────────────────────────────────────
+    // Phase 3C
     const decision = decide(scored, policy.decision);
 
     if (decision.status === 'RESOLVED' && decision.winner) {
       const winner  = decision.winner;
-      const locator = ctx.page.locator(winner.selector);
+      const locator = noLocator ? undefined : ctx.page.locator(winner.selector);
       const telemetry = this._telemetry({
         stepId:                step.id,
         locatorId:             locatorRecord.id,
@@ -179,18 +235,14 @@ export class ResolutionCoordinator {
         pipelineStage:         'Decision',
         durationMs:            Date.now() - t0,
         providerContributions: winner.evidence ?? null,
+        shadowComparison:      null,
       }, featureFlags.telemetryEnabled);
 
-      return {
-        status:      'RESOLVED',
-        locator,
-        telemetry,
-        explanation: decision.explanation,
-      };
+      return { status: 'RESOLVED', locator, telemetry, explanation: decision.explanation };
     }
 
-    // ── Recovery Strategies ──────────────────────────────────────────────────
-    if (featureFlags.recoveryEnabled) {
+    // Recovery Strategies
+    if (featureFlags.recoveryEnabled && !noLocator) {
       const applicable = RECOVERY_STRATEGIES
         .filter(s => s.canHandle(decision, ctx))
         .sort((a, b) => b.priority - a.priority);
@@ -200,12 +252,8 @@ export class ResolutionCoordinator {
         try {
           recovered = await strategy.recover(decision, ctx);
         } catch (e) {
-          // Strategy failure is isolated — try next strategy
-          recovered = {
-            recovered:   false,
-            strategy:    strategy.name,
-            explanation: `${strategy.name} threw: ${(e as Error).message}`,
-          };
+          recovered = { recovered: false, strategy: strategy.name,
+                        explanation: `${strategy.name} threw: ${(e as Error).message}` };
         }
 
         if (recovered.recovered && recovered.locator) {
@@ -223,20 +271,17 @@ export class ResolutionCoordinator {
             pipelineStage:         strategy.name,
             durationMs:            Date.now() - t0,
             providerContributions: null,
+            shadowComparison:      null,
           }, featureFlags.telemetryEnabled);
 
-          return {
-            status:             `RESOLVED_VIA_${strategy.name.toUpperCase()}`,
-            locator:            recovered.locator,
-            telemetry,
-            recoveryStrategy:   strategy.name,
-            explanation:        recovered.explanation,
-          };
+          return { status: `RESOLVED_VIA_${strategy.name.toUpperCase()}`,
+                   locator: recovered.locator, telemetry,
+                   recoveryStrategy: strategy.name, explanation: recovered.explanation };
         }
       }
     }
 
-    // ── All strategies exhausted — report failure ────────────────────────────
+    // All strategies exhausted
     const finalStatus = `FAILED_${decision.status}`;
     const telemetry = this._telemetry({
       stepId:                step.id,
@@ -252,13 +297,10 @@ export class ResolutionCoordinator {
       pipelineStage:         'Exhausted',
       durationMs:            Date.now() - t0,
       providerContributions: null,
+      shadowComparison:      null,
     }, featureFlags.telemetryEnabled);
 
-    return {
-      status:      finalStatus,
-      telemetry,
-      explanation: decision.explanation,
-    };
+    return { status: finalStatus, telemetry, explanation: decision.explanation };
   }
 
   private _telemetry(t: ResolutionTelemetry, emit: boolean): ResolutionTelemetry {

@@ -89,9 +89,21 @@ export interface VrtStepOptions extends Partial<VrtConfig> {
 
 // ── Phase 4: Resolution Platform policy + telemetry types ────────────────────
 
+/**
+ * ResolverMode — explicit intent enum, replaces resolverEnabled: boolean.
+ *
+ * Legacy  → raw page.locator(); resolver never runs.
+ * Shadow  → legacy locator is authoritative (executes); resolver runs in
+ *           parallel, emitting telemetry only. No execution risk.
+ * Resolver → resolver controls execution; legacy locator is not used.
+ *
+ * Rollout sequence: Legacy → Shadow → Resolver.
+ */
+export type ResolverMode = 'Legacy' | 'Shadow' | 'Resolver';
+
 export interface FeatureFlags {
-  /** Gate: use ResolutionCoordinator instead of raw page.locator() */
-  resolverEnabled:  boolean;
+  /** Execution mode — determines which path controls the actual click. */
+  mode:             ResolverMode;
   /** Gate: emit ResolutionTelemetry on every resolveElement() call */
   telemetryEnabled: boolean;
   /** Gate: run RecoveryStrategies when Decision Engine returns non-RESOLVED */
@@ -99,7 +111,7 @@ export interface FeatureFlags {
 }
 
 export const DefaultFeatureFlags: FeatureFlags = {
-  resolverEnabled:  false,  // opt-in — legacy execution is the default
+  mode:             'Legacy',   // opt-in — legacy execution is the default
   telemetryEnabled: true,
   recoveryEnabled:  true,
 };
@@ -177,6 +189,14 @@ export interface ResolutionEvent {
 
   // Evidence detail — enables Phase 5B provider effectiveness analysis
   providerContributions: import('../utils/candidateCollector').ScoreContribution[] | null;
+
+  // Shadow Mode only — present when mode === 'Shadow', null otherwise.
+  // Captures side-by-side comparison for Prediction Agreement metric (M4 G10A).
+  shadowComparison?: {
+    legacySelector:    string;   // the selector the legacy path used
+    predictedSelector: string | null;  // the selector the resolver would have chosen
+    selectorMatch:     boolean;  // legacySelector === predictedSelector
+  } | null;
 }
 
 // ── Phase 5B: Intelligence Platform types ─────────────────────────────────────
@@ -214,6 +234,15 @@ export interface AggregateStats {
 
   // Raw duration samples per pipeline stage — MetricsEngine computes percentiles
   stageDurationSamples:            Record<string, number[]>; // stage → [ms, ms, …]
+
+  // Shadow Mode — populated only when events carry shadowComparison.
+  // Enables Prediction Agreement metric (M4 G10A qualification).
+  shadowStats?: {
+    totalShadowEvents:    number;   // events that carried shadowComparison
+    agreementCount:       number;   // selectorMatch === true
+    disagreementCount:    number;   // selectorMatch === false
+    // agreementRate = agreementCount / totalShadowEvents (computed by MetricsEngine)
+  };
 }
 
 /**

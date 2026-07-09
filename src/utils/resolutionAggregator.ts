@@ -153,6 +153,9 @@ function _buildStats(events: ResolutionEvent[]): AggregateStats {
     stageDurationSamples:            {},
   };
 
+  let shadowTotal = 0;
+  let shadowAgree = 0;
+
   for (const ev of events) {
     stats.totalEvents++;
 
@@ -166,8 +169,6 @@ function _buildStats(events: ResolutionEvent[]): AggregateStats {
 
     stats.candidateCountSum += ev.candidateCount;
 
-    // Duration sample per stage (derived from pipelineStage in telemetry → stored in decision field)
-    // We use decision as the stage label since ResolutionEvent does not carry pipelineStage.
     // durationMs is always from the coordinator perspective (full pipeline).
     _push(stats.stageDurationSamples, 'total', ev.durationMs);
 
@@ -178,12 +179,27 @@ function _buildStats(events: ResolutionEvent[]): AggregateStats {
         _inc  (stats.providerContributionFrequencies, contrib.provider);
       }
     }
+
+    // Shadow Mode — accumulate Prediction Agreement counters
+    if (ev.shadowComparison) {
+      shadowTotal++;
+      if (ev.shadowComparison.selectorMatch) shadowAgree++;
+    }
   }
 
   // Guard: if no events, set window to 0
   if (stats.totalEvents === 0) {
     stats.windowStart = 0;
     stats.windowEnd   = 0;
+  }
+
+  // Populate shadowStats only when shadow events were present
+  if (shadowTotal > 0) {
+    stats.shadowStats = {
+      totalShadowEvents: shadowTotal,
+      agreementCount:    shadowAgree,
+      disagreementCount: shadowTotal - shadowAgree,
+    };
   }
 
   return stats;

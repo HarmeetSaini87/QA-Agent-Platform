@@ -105,6 +105,9 @@ export class PersistingTelemetryEmitter implements TelemetryEmitter {
 
       // Evidence detail
       providerContributions: t.providerContributions,
+
+      // Shadow Mode — present only when mode === 'Shadow'; null otherwise
+      shadowComparison: t.shadowComparison ?? null,
     };
   }
 }
