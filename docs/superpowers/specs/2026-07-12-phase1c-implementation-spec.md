@@ -1,0 +1,138 @@
+# Phase 1c — Implementation Specification
+**Phase title:** Phase 1c — Frame-Aware Healing & Advanced Shadow Reliability
+**Date:** 2026-07-12
+**Status:** ✅ APPROVED & FROZEN 2026-07-12 (incl. S-10). Amendments require explicit approver sign-off.
+**Type:** Implementation specification (NOT an architecture proposal — architecture is frozen; ADR-001/ADR-002 and Recorder Laws 1–8 unchanged)
+**Input:** `2026-07-12-phase1c-gap-analysis.md` (verified current state, G-1…G-8)
+**Supersedes:** the Phase 1c scope table in `docs/reliability/HANDOVER-2026-07-11.md` §2 (written before code review)
+
+---
+
+## 1. Objective
+
+Complete **iframe-aware healing and qualification**, and extend shadow DOM reliability, so that locator capture AND healing work across:
+
+- iframe (same-origin)
+- nested iframe
+- shadow → iframe
+- iframe → shadow
+- nested shadow + nested iframe combinations
+
+while maintaining deterministic traversal, stable locator generation, and execution reliability. Capture and execution for frames already ship (G1/G2, chained `frameLocator`); this phase closes the **heal-time** paths and locks everything with tests.
+
+## 2. Scope
+
+| WP | Gap | Deliverable |
+|---|---|---|
+| WP-1 ✅ 2026-07-12 | G-6 | DONE — `src/utils/__tests__/frameContextBaseline.test.ts`, 37/37 green; full suite 62 pre-existing failures unchanged (with/without WP-1: 2640/2603 passed, 62/62 failed). 4 findings triaged separately: `2026-07-12-phase1c-wp1-findings.md` (F-1 N9 anonymous-frame collapse, F-2 NF1 over-swap, F-3 object-frameContext codegen crash, F-4 N9 locatorId-less collapse). Zero production changes. |
+| WP-2 ✅ 2026-07-13 | G-7 | DONE — `src/utils/__tests__/buildLocatorExprMatrix.test.ts`, 45/45 green: full selectorType matrix (LM-1xx), single frame (LM-2xx), nested chain (LM-3xx), frameCtx edges (LM-4xx), shadow×frame incl. multi-hop first-split PIN for WP-7 (LM-5xx), parser passthrough (LM-6xx). **Resolves OQ-2:** parser passes multi-hop `>>>` untouched; codegen split is the only WP-7 gap. Zero production changes. |
+| WP-3 | G-1 | Frame-aware candidate scanning: caller-orchestrated per-frame `__DOM_SCAN`, additive `DomCandidate.frameChain`, frame-scoped `pickBestSelector` output, per-frame budget |
+| WP-4 | G-2 | Frame-aware + shadow-aware T3-LLM snapshot in generated spec |
+| WP-5 | G-3 | Integration validation: shadow+frame candidate → score → write-back → executable locator round-trip |
+| WP-6 | G-5 | Recorder nested-shadow host-chain capture (`hostA >>> hostB >>> inner`), per-hop stability + uniqueness verification |
+| WP-7 | G-4 | Healer N-level shadow traversal (budgeted loop replacing L1/L2 blocks); multi-hop `buildLocatorExpr` shadow-css |
+| WP-8 | G-8 | Resolver `FrameStrategy` via existing strategy registry |
+
+Execution order (amended 2026-07-12, approver-sanctioned): WP-1 ✅ → WP-2 → **MF-01 (F-3 guard, outside WP numbering)** → WP-3 → WP-4 → WP-5 → WP-6 → WP-7 → WP-8. One WP at a time; each lands complete (code + tests + green suite) before the next starts.
+
+**Known-failure baseline correction:** 62 (measured 2026-07-12, replaces the handover's 65 everywhere).
+
+## 3. Non-Scope (frozen)
+
+- **Cross-origin iframes** — impossible by browser security model. Permanent exclusion.
+- **Widget Intelligence Platform** — Operational Hold. Zero changes under `src/widget/`.
+- **Resolver Platform redesign** — WP-8 uses the sanctioned strategy-registry extension point only; no coordinator/pipeline changes.
+- **WS-4 (keyword intelligence), WS-5 (T4-LLM/T5-Vision upgrades)** — Phase 2/3.
+- **`DOM_SCANNER_IIFE` extraction to compiled module** — stays tech-debt (WS-6).
+- **`bestSelector()` hard-branch overhaul** — WS-1 remainder, Phase 2.
+- **Ambiguous shadow host relaxation** — hosts without stable `data-testid`/`#id` REMAIN skipped (1b-ii decision stands). WP-7 generalizes depth for stable-host chains only. Any relaxation requires a new decision, out of this phase.
+- **New telemetry schemas** — ADR-002 invariant untouched; existing heal-log/proposal flows carry the new fields additively.
+
+## 4. Design constraints (binding on all WPs)
+
+1. **Additive contracts only.** `DomCandidate.frameChain?: string | null` mirrors the `shadowHostSelector?` precedent. Existing candidates (no frame) behave byte-identically.
+2. **IIFE stays document-scoped.** Frame orchestration lives in callers (generated spec / resolver strategy) using Playwright frame APIs; `__qaDomScan` never reaches across frame boundaries.
+3. **Frame chain format is the existing `'#a >> #b'` convention** (already parsed by `buildLocatorExpr:69-74` and `__buildLoc`). No new format.
+4. **Storage format for nested shadow:** `hostA >>> hostB >>> inner` (extends the existing ` >>> ` convention). `buildLocatorExpr` splits on ALL ` >>> ` separators → chained `.locator()` calls. Raw `>>>` never reaches Playwright.
+5. **Frame context resolution order** stays the existing fallback chain: `step.iframeSelector ?? locator.iframeSelector ?? locator.healingProfile.iframeSelector ?? null` (`codegenGenerator.ts:3143-3146`). No new field.
+6. **Budgets:** per-frame scan budget so total candidates stay bounded — main frame keeps 500+200/300; each child frame capped (default: 200 regular + 100 shadow, max 3 frames deep, max 10 frames scanned, visible frames only). Exact numbers confirmed at WP-3 design review.
+7. **Recorder Laws 1–8 and interaction-type gate unchanged.** Phase 0 gate applies to frame candidates identically.
+8. **Comment-out rule** (project CLAUDE.md §6) applies to all edits.
+
+## 5. Success criteria
+
+| # | Criterion |
+|---|---|
+| S-1 | All existing tests green (except the 65 known pre-existing failures — list unchanged) |
+| S-2 | Baseline suite (WP-1/WP-2) passes before any production change lands |
+| S-3 | A candidate inside a same-origin iframe is discovered by the heal scan, scored, and produces a frame-scoped selector that resolves to exactly 1 element |
+| S-4 | Same for nested iframe (`'#a >> #b'` chain) |
+| S-5 | Same for shadow-hosted element inside an iframe (frameChain + shadowHostSelector compose) |
+| S-6 | T3-LLM snapshot for a frame-context step contains that frame's elements (not the main frame's) |
+| S-7 | Recorder captures a stable 2-level shadow chain (`a >>> b >>> inner`) that verifies unique at capture time |
+| S-8 | Healer discovers candidates ≥3 shadow levels deep under stable-host chains, within budget |
+| S-9 | FrameStrategy recovers a frame-context step end-to-end through the coordinator without touching non-frame behavior |
+| S-10 | Zero changes under `src/widget/`; zero resolver files changed except `recoveryStrategies.ts` (+ its tests) |
+
+## 6. Qualification requirements
+
+- **Q1c series** (new): scripted qualification against a purpose-built local test page (`tests/fixtures/phase1c-frames.html` + child frame docs) providing: plain iframe, nested iframe, shadow-in-iframe, iframe-in-shadow, 3-level shadow. Run at WP-5 and again at WP-8 (full).
+- **Regression:** full `npm test` after every WP; SC-2…SC-9 (1b-ii) and SC-4 (1b-i) must stay green.
+- **No live-AUT dependency:** qualification uses local fixtures only (W0 Track 3 remains separately blocked; not a 1c prerequisite).
+
+## 7. Test matrix (minimum)
+
+| Area | Cases |
+|---|---|
+| NF rules | NF1 swap, NF2 dedupe, NF4 redundant-frame drop — happy + edge (SWITCH MAIN interleave) |
+| buildLocatorExpr | {css, testid, role, xpath, id, name, label, placeholder, nth, last, shadow-css} × {no frame, single frame, `>>` chain}; multi-hop shadow-css (WP-7) |
+| DOM scanner | frameChain tagging, per-frame budget, visible-frame filter, shadow×frame compose, N-level depth cap |
+| pickBestSelector | frame-scoped wrapping per branch; testid/role/placeholder NOT frame-wrapped inside their own frame's scan (Playwright pierces shadow, NOT frames — verify each branch explicitly) |
+| scoreCandidates | frameChain passthrough, no score impact from frame tag alone |
+| T3-LLM snapshot | spec-string assertions: frame-scoped evaluate emitted when frameContext set |
+| FrameStrategy | canHandle gating, recovery success/failure isolation (Law 7) |
+| Recorder chain | parser passthrough of multi-hop shadow-css; uniqueness verification logic (via extracted testable helpers where feasible) |
+
+## 8. Definition of Done (Phase 1c)
+
+- ✅ All approved capabilities (WP-1…WP-8) implemented
+- ✅ Unit tests added for every new capability (matrix §7)
+- ✅ Existing tests remain green (baseline: 65 known failures, unchanged)
+- ✅ Q1c qualification suite passes
+- ✅ No architectural violations (ADRs, Recorder Laws, Resolver freeze)
+- ✅ Public contracts backward compatible (additive fields only)
+- ✅ HANDOVER doc + memory updated with Phase 1c completion status
+
+## 8b. Phase Completion Rule (governance — approved 2026-07-12)
+
+A work package is complete **only** after ALL of:
+1. Code merged
+2. Tests merged
+3. Qualification green
+4. Documentation updated
+5. Project status updated
+
+No WP may start while the previous WP has an open item on this list. Baseline-test WPs (WP-1/WP-2) make **no production code changes**; any genuine defect a baseline test exposes is triaged as a separate finding (fix-or-log per Q0 classification), never silently folded into Phase 1c scope.
+
+## 8c. Defect Isolation Rule (governance — approved 2026-07-12)
+
+During implementation:
+1. Work Packages deliver planned functionality only.
+2. Baseline-discovered defects are implemented as independent **Maintenance Fixes** (MF-nn), outside the WP numbering.
+3. Maintenance Fixes never expand the scope of a Work Package.
+4. Each Maintenance Fix has its own regression test and changelog entry.
+5. Crash-class defects discovered by baseline tests may be fixed independently without being considered scope creep (approver sign-off still required per fix).
+
+Registered: **MF-01** = F-3 object-frameContext codegen crash guard (approved; sequence: after WP-2, before WP-3). F-1/F-2 deferred to dedicated design discussions. F-4 observation only.
+
+### Maintenance Fix changelog
+
+| MF | Date | Change | Tests | Gate |
+|---|---|---|---|---|
+| MF-01 ✅ | 2026-07-13 | `typeof === 'string'` guard on `step.frameContext` at the **three** unguarded consumption sites in `codegenGenerator.ts`: needsDiff storeAs pin (~3125), no-diff storeAs pin (~3199), and `generateDebugSpec` fcLiteral bake-in (~3579 — discovered during MF-01 implementation, same crash class `stepFc.replace is not a function`, disclosed & folded in as same-defect). Old lines preserved commented per CLAUDE.md §6. No behavior change for string/null frameContext. | FC-507 flipped (was FIND-103 crash pin) + 2 new MF-01 regressions (NO_DIFF pin path, generateDebugSpec path) | Full suite 62 failed / 2687 passed — pre-existing failure set unchanged |
+
+## 9. Open questions (resolve at WP design reviews, not blockers to freeze)
+
+1. WP-3 exact frame budgets (§4.6 defaults proposed).
+2. WP-7: does multi-hop `>>>` require `recorderParser` normalization updates, or does passthrough already cover it? (verify at WP-2 with a failing-test probe)
+3. WP-8: FrameStrategy priority slot in the registry relative to `PipelineRetryStrategy` (100) and `HealingStrategy`.

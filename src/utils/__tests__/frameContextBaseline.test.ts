@@ -393,18 +393,47 @@ describe('FC-5xx generateCodegenSpec — SWITCH FRAME/MAIN emission + frame stac
     expect(spec).toContain(`page.frameLocator("iframe[name=\\"pay\\"]").locator("#btn")`);
   });
 
-  it('FIND-103 / FC-507 (finding F-3, pinned current behavior): object-shaped frameContext with NO preceding SWITCH FRAME crashes spec generation', () => {
-    // parseRecorderEvent copies the recorder's OBJECT frameContext onto steps
-    // verbatim (FC-401). generateStepCode guards it (typeof === 'string',
-    // codegenGenerator.ts:589) but the storeAs pin path calls
-    // buildLocatorExpr(..., (step as any).frameContext) UNGUARDED
-    // (codegenGenerator.ts:3125) → `frameCtx.split is not a function`.
-    // Masked in real recordings because the frame stack OVERWRITES step.frameContext
-    // with a string when a SWITCH FRAME precedes the step (see FC-507b).
-    // Genuine defect, triaged separately; flip this test when the guard is added.
-    expect(() => genSpec([
+  it('FC-507 (FLIPPED by MF-01): object-shaped frameContext with NO preceding SWITCH FRAME generates cleanly, scoped to page root', () => {
+    // Was FIND-103 (finding F-3): the storeAs pin path passed the recorder's
+    // OBJECT frameContext unguarded into buildLocatorExpr → generation crash
+    // ("frameCtx.split is not a function"). MF-01 added the same
+    // typeof === 'string' guard used at codegenGenerator.ts:589 to all three
+    // unguarded sites (needsDiff pin, no-diff pin, debugger fcLiteral).
+    // Object frameContext now behaves as "no string frame ctx" → page root.
+    const spec = genSpec([
       step('CLICK', '#btn', null, { frameContext: { frameId: 'f1', frameName: null, frameSrc: null } } as any),
-    ])).toThrow(/split is not a function/);
+    ]);
+    expect(spec).toContain(`page.locator("#btn")`);
+    expect(spec).not.toContain('[object Object]');
+  });
+
+  it('MF-01 regression: object frameContext does not crash generateDebugSpec (fcLiteral bake-in path)', async () => {
+    // Covers the third guarded site (codegenGenerator.ts:~3579): stepFc flowed
+    // into `stepFc.replace(...)` when object-shaped → generation crash.
+    const { generateDebugSpec } = await import('../codegenGenerator');
+    (fs.writeFileSync as unknown as ReturnType<typeof vi.fn>).mockClear();
+    expect(() => generateDebugSpec({
+      sessionId: 'wp1-mf01-session',
+      script: makeScript([
+        step('CLICK', '#btn', null, { frameContext: { frameId: 'f1', frameName: null, frameSrc: null } } as any),
+      ]),
+      project: makeProject(),
+      environment: null,
+      allFunctions: [],
+      port: 3003,
+    } as any)).not.toThrow();
+    const calls = (fs.writeFileSync as unknown as ReturnType<typeof vi.fn>).mock.calls;
+    const dbgSpec = String(calls.find(c => String(c[0]).includes('debug-'))?.[1] ?? '');
+    expect(dbgSpec).not.toContain('[object Object]');
+  });
+
+  it('MF-01 regression: object frameContext on a NO_DIFF-path step (ASSERT TEXT) also generates cleanly', () => {
+    // Covers the second guarded pin site (no-diff branch, codegenGenerator.ts:~3199).
+    const spec = genSpec([
+      step('ASSERT TEXT', '#msg', 'Saved', { frameContext: { frameId: 'f9', frameName: null, frameSrc: null } } as any),
+    ]);
+    expect(spec).toContain('#msg');
+    expect(spec).not.toContain('[object Object]');
   });
 
   it('FC-507b: object-shaped frameContext is overwritten by the frame stack when a SWITCH FRAME precedes the step (crash masked)', () => {

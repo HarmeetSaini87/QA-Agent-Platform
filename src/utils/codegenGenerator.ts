@@ -3114,7 +3114,12 @@ export function generateCodegenSpec(input: CodegenInput): string {
           if (innerCode) lines.push(innerCode);
           // OLD: storeAsLine(step, ...) — did not pass val, FILL/TYPE stored raw template
           // const pinLine = storeAsLine(step, step.locator ? buildLocatorExpr(step.locatorType || 'css', step.locator) : null, '        ');
-          const pinLine = storeAsLine(step, step.locator ? buildLocatorExpr(step.locatorType || 'css', step.locator, (step as any).frameContext) : null, '        ', valueExpr(step, dataMap, runIdx));
+          // OLD (MF-01/F-3): passed (step as any).frameContext UNGUARDED — recorder's object-shaped
+          // frameContext crashed buildLocatorExpr ("frameCtx.split is not a function") when no
+          // preceding SWITCH FRAME had overwritten it with a string. Same guard as line 589.
+          // const pinLine = storeAsLine(step, step.locator ? buildLocatorExpr(step.locatorType || 'css', step.locator, (step as any).frameContext) : null, '        ', valueExpr(step, dataMap, runIdx));
+          const __pinFc = typeof (step as any).frameContext === 'string' ? (step as any).frameContext : null;
+          const pinLine = storeAsLine(step, step.locator ? buildLocatorExpr(step.locatorType || 'css', step.locator, __pinFc) : null, '        ', valueExpr(step, dataMap, runIdx));
           if (pinLine) lines.push(pinLine);
           lines.push(`      } catch (__e_${step.order}: any) {`);
           lines.push(`        await page.screenshot({ path: \`\${__SS_DIR}/${testIdx}-\${__browser}-after-${step.order}.png\`, fullPage: false, timeout: 15000 }).catch(() => {});`);
@@ -3188,7 +3193,10 @@ export function generateCodegenSpec(input: CodegenInput): string {
           if (code) lines.push(code);
           // OLD: storeAsLine(step, ...) — did not pass val, FILL/TYPE stored raw template
           // const pinLine = storeAsLine(step, step.locator ? buildLocatorExpr(step.locatorType || 'css', step.locator) : null, '      ');
-          const pinLine = storeAsLine(step, step.locator ? buildLocatorExpr(step.locatorType || 'css', step.locator, (step as any).frameContext) : null, '      ', valueExpr(step, dataMap, runIdx));
+          // OLD (MF-01/F-3): unguarded object frameContext — see guard rationale at the needsDiff branch above.
+          // const pinLine = storeAsLine(step, step.locator ? buildLocatorExpr(step.locatorType || 'css', step.locator, (step as any).frameContext) : null, '      ', valueExpr(step, dataMap, runIdx));
+          const __pinFcNd = typeof (step as any).frameContext === 'string' ? (step as any).frameContext : null;
+          const pinLine = storeAsLine(step, step.locator ? buildLocatorExpr(step.locatorType || 'css', step.locator, __pinFcNd) : null, '      ', valueExpr(step, dataMap, runIdx));
           if (pinLine) lines.push(pinLine);
         }
 
@@ -3557,7 +3565,10 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       __dbgFrameStack.length = 0;
     }
     // frameContext for this step: use step's own value if set (from recorder), else active tracker
-    const stepFc = (step as any).frameContext as string | null | undefined ?? __dbgActiveFrameCtxStr();
+    // OLD (MF-01/F-3): object-shaped frameContext flowed into `stepFc.replace(...)` at the
+    // fcLiteral bake-in below → "stepFc.replace is not a function" generation crash.
+    // const stepFc = (step as any).frameContext as string | null | undefined ?? __dbgActiveFrameCtxStr();
+    const stepFc = (typeof (step as any).frameContext === 'string' ? (step as any).frameContext : null) ?? __dbgActiveFrameCtxStr();
 
     // Dialog steps are injected before the PRECEDING step via look-ahead.
     // In the debugger we still show them as an instant "done" step (no pause)
