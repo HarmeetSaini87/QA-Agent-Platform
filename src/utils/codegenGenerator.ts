@@ -15,7 +15,8 @@ import * as crypto from 'crypto';
 import { TestScript, ScriptStep, Project, ProjectEnvironment, CommonFunction, CommonData, Locator, LocatorAlternative } from '../data/types';
 import { readAll, COMMON_DATA, LOCATORS } from '../data/store';
 import { logger } from './logger';
-import { DOM_SCANNER_IIFE } from './healingEngine';
+// OLD (pre-WP-3): import { DOM_SCANNER_IIFE } from './healingEngine';
+import { DOM_SCANNER_IIFE, FRAME_SCAN_BUDGETS } from './healingEngine';
 import { getSystemRunnerKey } from './systemRunnerKey';
 import { KEYWORD_RECIPES } from './keywordActions';
 
@@ -2499,7 +2500,11 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`    .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));`);
   lines.push(`  for (const alt of sorted) {`);
   lines.push(`    try {`);
-  lines.push(`      const loc = await __buildLoc(page, alt.selector, alt.selectorType, iframeCtx);`);
+  lines.push(`      // WP-3: an alternative recorded with its own frameChain executes in THAT frame;`);
+  lines.push(`      // absent (pre-WP-3 alternatives) falls back to the step's iframe context.`);
+  lines.push(`      const __altFc = (alt as any).frameChain !== undefined ? (alt as any).frameChain : iframeCtx;`);
+  lines.push(`      // OLD (pre-WP-3): const loc = await __buildLoc(page, alt.selector, alt.selectorType, iframeCtx);`);
+  lines.push(`      const loc = await __buildLoc(page, alt.selector, alt.selectorType, __altFc);`);
   lines.push(`      // FIX: verify selector is unique (count=1) before accepting — .first() masked non-unique selectors`);
   lines.push(`      const cnt = await loc.count().catch(() => 0);`);
   lines.push(`      if (cnt !== 1) continue;`);
@@ -2613,6 +2618,69 @@ export function generateCodegenSpec(input: CodegenInput): string {
   // page.evaluate(__DOM_SCAN) serialises the function and runs it in the browser.
   lines.push(DOM_SCANNER_IIFE);
   lines.push(`const __DOM_SCAN = __qaDomScan;`);
+  lines.push(``);
+  // ── WP-3 (Phase 1c): frame-aware scan orchestration ──────────────────────────
+  // Caller-side per the frozen design: the IIFE stays document-scoped; this helper
+  // walks child frames (DFS, DOM order), derives a unique frame selector per hop
+  // (#id → [name] → [src*=path] → iframe:nth-of-type(n) → skip), tags candidates
+  // with the canonical '#outer >> #inner' frameChain, and enforces the budgets.
+  // Frame Context Invariant: frameChain null ⇔ main frame; '>>' format only.
+  lines.push(`// ── WP-3: frame-aware DOM scan (main frame first, child frames DFS) ─────────`);
+  lines.push(`const __FRAME_BUDGETS = ${JSON.stringify({
+    CHILD_REGULAR:      FRAME_SCAN_BUDGETS.CHILD_REGULAR,
+    CHILD_SHADOW:       FRAME_SCAN_BUDGETS.CHILD_SHADOW,
+    MAX_FRAME_DEPTH:    FRAME_SCAN_BUDGETS.MAX_FRAME_DEPTH,
+    MAX_FRAMES_SCANNED: FRAME_SCAN_BUDGETS.MAX_FRAMES_SCANNED,
+    TOTAL_SCAN_CEILING: FRAME_SCAN_BUDGETS.TOTAL_SCAN_CEILING,
+  })};`);
+  lines.push(`async function __scanAllFrames(page: any): Promise<any[]> {`);
+  lines.push(`  const all: any[] = [];`);
+  lines.push(`  // 1. Main frame ALWAYS completes first (frozen ordering; default budgets = Phase 1b-ii behavior)`);
+  lines.push(`  const __mainCands = await page.evaluate(__DOM_SCAN).catch(() => [] as any[]);`);
+  lines.push(`  for (const c of __mainCands) { c.frameChain = null; all.push(c); }`);
+  lines.push(`  let __framesScanned = 0;`);
+  lines.push(`  const __walk = async (frame: any, parentChain: string | null, depth: number): Promise<void> => {`);
+  lines.push(`    if (depth > __FRAME_BUDGETS.MAX_FRAME_DEPTH) return;`);
+  lines.push(`    if (__framesScanned >= __FRAME_BUDGETS.MAX_FRAMES_SCANNED) return;`);
+  lines.push(`    if (all.length >= __FRAME_BUDGETS.TOTAL_SCAN_CEILING) return;`);
+  lines.push(`    let chain: string | null = null;`);
+  lines.push(`    try {`);
+  lines.push(`      const fe = await frame.frameElement(); // throws for detached; cross-origin evaluate below throws → skip`);
+  lines.push(`      // Segment derivation runs in the PARENT document (owner element context) at scan time.`);
+  lines.push(`      const seg = await fe.evaluate((f: any) => {`);
+  lines.push(`        const r = f.getBoundingClientRect();`);
+  lines.push(`        if (!(r.width > 0 && r.height > 0)) return null; // invisible/analytics frame → skip`);
+  lines.push(`        const doc = f.ownerDocument;`);
+  lines.push(`        const uniq = (s: string) => { try { return doc.querySelectorAll(s).length === 1; } catch { return false; } };`);
+  lines.push(`        if (f.id) { const s = '#' + f.id; if (uniq(s)) return s; }`);
+  lines.push(`        const nm = f.getAttribute('name');`);
+  lines.push(`        if (nm) { const s = 'iframe[name="' + nm.replace(/"/g, '\\\\"') + '"]'; if (uniq(s)) return s; }`);
+  lines.push(`        const src = f.getAttribute('src');`);
+  lines.push(`        if (src) { try { const p = new URL(src, doc.baseURI).pathname; if (p && p !== '/') { const s = 'iframe[src*="' + p.replace(/"/g, '\\\\"') + '"]'; if (uniq(s)) return s; } } catch {} }`);
+  lines.push(`        // OQ-1 last resort: nth-of-type index computed from the CURRENT parent at scan time;`);
+  lines.push(`        // skip when the owner cannot be mapped unambiguously or the selector is not unique.`);
+  lines.push(`        const parent = f.parentElement;`);
+  lines.push(`        if (!parent) return null;`);
+  lines.push(`        const sibs = Array.from(parent.children).filter((c: any) => c.tagName === 'IFRAME');`);
+  lines.push(`        const idx = sibs.indexOf(f);`);
+  lines.push(`        if (idx < 0) return null;`);
+  lines.push(`        const s = 'iframe:nth-of-type(' + (idx + 1) + ')';`);
+  lines.push(`        return uniq(s) ? s : null;`);
+  lines.push(`      });`);
+  lines.push(`      if (!seg) return; // no unambiguous segment → skip frame AND its subtree (chain would be invalid)`);
+  lines.push(`      chain = parentChain ? parentChain + ' >> ' + seg : seg; // canonical by construction`);
+  lines.push(`      __framesScanned++;`);
+  lines.push(`      const remaining = __FRAME_BUDGETS.TOTAL_SCAN_CEILING - all.length;`);
+  lines.push(`      if (remaining > 0) {`);
+  lines.push(`        const cands = await frame.evaluate(__DOM_SCAN, { regular: __FRAME_BUDGETS.CHILD_REGULAR, shadow: __FRAME_BUDGETS.CHILD_SHADOW }).catch(() => [] as any[]);`);
+  lines.push(`        for (const c of cands.slice(0, remaining)) { c.frameChain = chain; all.push(c); }`);
+  lines.push(`      }`);
+  lines.push(`    } catch { return; } // per-frame failure isolation: skip this frame + subtree, scan continues`);
+  lines.push(`    for (const child of frame.childFrames()) await __walk(child, chain, depth + 1);`);
+  lines.push(`  };`);
+  lines.push(`  try { for (const child of page.mainFrame().childFrames()) await __walk(child, null, 1); } catch {}`);
+  lines.push(`  return all;`);
+  lines.push(`}`);
   lines.push(``);
   // ── T3 LLM Healing: DOM snapshot + configurable LLM provider ─────────────────
   // Called when T2 alternatives are exhausted AND T3 DOM scoring returns < 75.
@@ -2786,7 +2854,8 @@ export function generateCodegenSpec(input: CodegenInput): string {
     const escFM         = (s: string) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     lines.push(`    try {`);
     lines.push(`      await __authPage.waitForTimeout(1500);`);
-    lines.push(`      const __psCandidates = await __authPage.evaluate(__DOM_SCAN).catch(() => []);`);
+    // OLD (pre-WP-3, main frame only): lines.push(`      const __psCandidates = await __authPage.evaluate(__DOM_SCAN).catch(() => []);`);
+    lines.push(`      const __psCandidates = await __scanAllFrames(__authPage).catch(() => []);`);
     lines.push(`      await fetch(__PLATFORM_URL + '/api/prescan', {`);
     lines.push(`        method: 'POST',`);
     lines.push(`        headers: { 'Content-Type': 'application/json' },`);
@@ -2905,7 +2974,8 @@ export function generateCodegenSpec(input: CodegenInput): string {
     lines.push(`      const __psPage    = await __psCtx.newPage();`);
     lines.push(`      await __psPage.goto('${esc(prescanUrl)}', { waitUntil: 'domcontentloaded', timeout: 20000 });`);
     lines.push(`      await __psPage.waitForTimeout(1500);`);
-    lines.push(`      const __psCandidates = await __psPage.evaluate(__DOM_SCAN).catch(() => []);`);
+    // OLD (pre-WP-3, main frame only): lines.push(`      const __psCandidates = await __psPage.evaluate(__DOM_SCAN).catch(() => []);`);
+    lines.push(`      const __psCandidates = await __scanAllFrames(__psPage).catch(() => []);`);
     // OLD: bare .close().catch(() => {}) — suppresses throws but NOT hangs; browser.close() on
     // headless Windows Server stalls the GPU/helper process and blocks the beforeAll indefinitely.
     // Fix: race each close against a 5 s timeout so the hook is never blocked regardless of flags.

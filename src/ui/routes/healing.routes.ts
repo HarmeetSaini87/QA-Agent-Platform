@@ -4,7 +4,8 @@ import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { readAll, upsert, findById, LOCATORS } from '../../data/store';
 import type { Locator, HealingProposal } from '../../data/types';
-import { scoreCandidates, T3_AUTO_THRESHOLD } from '../../utils/healingEngine';
+// OLD (pre-WP-3): import { scoreCandidates, T3_AUTO_THRESHOLD } from '../../utils/healingEngine';
+import { scoreCandidates, T3_AUTO_THRESHOLD, canonicalizeFrameChain } from '../../utils/healingEngine';
 import type { DomCandidate } from '../../utils/healingEngine';
 import { logger } from '../../utils/logger';
 import { logAudit } from '../../auth/audit';
@@ -18,11 +19,18 @@ import { attachDefectInfo } from '../helpers/run-spawner';
 import { getLLMConfig, createLLMClient } from '../../utils/llmClient';
 
 /** Deduplicate alternatives: remove any entry identical (selector+type) to the new primary,
- *  then remove any duplicates within the list itself. */
-function dedupeAlts(alts: any[], primarySel: string, primaryType: string): any[] {
-  const seen = new Set([`${primaryType}::${primarySel}`]);
+ *  then remove any duplicates within the list itself.
+ *  WP-3: identity now includes the canonical frameChain (frozen principle 6 — frameChain +
+ *  shadowHostSelector + selector). shadowHostSelector is embedded in the selector string
+ *  for shadow-css alternatives, so selector+type+frameChain covers the full triple.
+ *  Entries without frameChain (pre-WP-3) canonicalize to '' — byte-identical to old keys. */
+function dedupeAlts(alts: any[], primarySel: string, primaryType: string, primaryFrameChain?: string | null): any[] {
+  // OLD (pre-WP-3): const seen = new Set([`${primaryType}::${primarySel}`]);
+  const fcKey = (fc: any) => canonicalizeFrameChain(fc) ?? '';
+  const seen = new Set([`${fcKey(primaryFrameChain)}||${primaryType}::${primarySel}`]);
   return alts.filter(a => {
-    const k = `${(a.selectorType ?? 'css')}::${a.selector}`;
+    // OLD (pre-WP-3): const k = `${(a.selectorType ?? 'css')}::${a.selector}`;
+    const k = `${fcKey(a.frameChain)}||${(a.selectorType ?? 'css')}::${a.selector}`;
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -33,14 +41,22 @@ export function registerHealingRoutes(app: express.Application): void {
   // T3 Similarity heal endpoint
   // OLD: app.post('/api/heal', requireAuth — requireAuth removed: spec process has no session; T3/T4 fetch() gets 401
   app.post('/api/heal', (req: Request, res: Response) => {
-    const { locatorId, source, winner, profile, candidates, stepOrder, keyword, runId, pageUrl } = req.body as { locatorId: string; source?: string; winner?: { selector: string; selectorType: string; confidence: number }; profile: any; candidates: DomCandidate[]; stepOrder: number; keyword: string; runId: string; pageUrl?: string };
+    // OLD (pre-WP-3 winner type): winner?: { selector: string; selectorType: string; confidence: number }
+    const { locatorId, source, winner, profile, candidates, stepOrder, keyword, runId, pageUrl } = req.body as { locatorId: string; source?: string; winner?: { selector: string; selectorType: string; confidence: number; frameChain?: string | null }; profile: any; candidates: DomCandidate[]; stepOrder: number; keyword: string; runId: string; pageUrl?: string };
 
     // T2 write-back: alternatives are user-trusted — promote winning alt to primary, no proposal needed
     if (source === 't2' && locatorId && winner?.selector) {
       const locEntry = readAll<Locator>(LOCATORS).find(l => l.id === locatorId);
       if (locEntry && winner.selector !== locEntry.selector) {
         // Skip write-back when winner is already the primary — nothing to promote, avoids duplicate alt entries
-        const demoted = { selector: locEntry.selector, selectorType: locEntry.selectorType, confidence: 50 };
+        // WP-3: demoted primary keeps its own frame scope; winner's frameChain (when the field is
+        // PRESENT) is canonicalized at this persistence boundary. Absent field = pre-WP-3 caller →
+        // frame handling byte-identical to before.
+        const demoted = {
+          selector: locEntry.selector, selectorType: locEntry.selectorType, confidence: 50,
+          ...((locEntry as any).iframeSelector ? { frameChain: canonicalizeFrameChain((locEntry as any).iframeSelector) } : {}),
+        };
+        const winnerFc = winner.frameChain !== undefined ? canonicalizeFrameChain(winner.frameChain) : undefined;
         const existingAlts = (locEntry.alternatives ?? []).filter((a: any) =>
           !(a.selector === winner.selector && (a.selectorType ?? 'css') === (winner.selectorType ?? 'css')) &&
           !(a.selector === locEntry.selector && (a.selectorType ?? 'css') === locEntry.selectorType)
@@ -49,7 +65,10 @@ export function registerHealingRoutes(app: express.Application): void {
           ...locEntry,
           selector: winner.selector,
           selectorType: winner.selectorType as Locator['selectorType'],
-          alternatives: dedupeAlts([demoted, ...existingAlts], winner.selector, winner.selectorType ?? 'css').slice(0, 10),
+          // WP-3: promoted primary adopts the winner's frame scope only when the winner carried one
+          ...(winnerFc !== undefined ? { iframeSelector: winnerFc } : {}),
+          // OLD (pre-WP-3): alternatives: dedupeAlts([demoted, ...existingAlts], winner.selector, winner.selectorType ?? 'css').slice(0, 10),
+          alternatives: dedupeAlts([demoted, ...existingAlts], winner.selector, winner.selectorType ?? 'css', winnerFc).slice(0, 10),
           healingStats: { healCount: (locEntry.healingStats?.healCount ?? 0) + 1, lastHealedAt: new Date().toISOString(), lastHealedFrom: locEntry.selector, lastHealedBy: 't2-auto' },
           updatedAt: new Date().toISOString(),
         });
@@ -97,11 +116,18 @@ export function registerHealingRoutes(app: express.Application): void {
 
     const locEntry = readAll<Locator>(LOCATORS).find(l => l.id === locatorId);
     const proposalId = uuidv4();
-    const proposal: HealingProposal = { id: proposalId, projectId: locEntry?.projectId ?? '', locatorId, locatorName: locEntry?.name ?? locatorId, scriptId: '', scriptTitle: '', stepOrder, oldSelector: locEntry?.selector ?? '', oldSelectorType: locEntry?.selectorType ?? 'css', newSelector: best.bestSelector, newSelectorType: best.bestType, confidence: best.score, healedAt: new Date().toISOString(), status: autoApply ? 'auto-applied' : 'pending-review' };
+    // WP-3: frame path of the winning candidate — canonicalized at this persistence boundary.
+    // Field absent on the candidate (pre-WP-3 scanner output) → absent on the proposal too.
+    const bestFc = best.candidate.frameChain !== undefined ? canonicalizeFrameChain(best.candidate.frameChain) : undefined;
+    const proposal: HealingProposal = { id: proposalId, projectId: locEntry?.projectId ?? '', locatorId, locatorName: locEntry?.name ?? locatorId, scriptId: '', scriptTitle: '', stepOrder, oldSelector: locEntry?.selector ?? '', oldSelectorType: locEntry?.selectorType ?? 'css', newSelector: best.bestSelector, newSelectorType: best.bestType, confidence: best.score, healedAt: new Date().toISOString(), status: autoApply ? 'auto-applied' : 'pending-review', ...(bestFc !== undefined ? { frameChain: bestFc } : {}) };
     const proposalsDir = path.resolve('data', 'proposals');
     try { fs.mkdirSync(proposalsDir, { recursive: true }); fs.writeFileSync(path.join(proposalsDir, `${proposalId}.json`), JSON.stringify(proposal, null, 2)); } catch (err) { logger.warn(`[heal] Failed to write proposal: ${(err as Error).message}`); }
     if (autoApply && locEntry) {
-      const demoted = { selector: locEntry.selector, selectorType: locEntry.selectorType, confidence: 50 };
+      // WP-3: demoted primary keeps its own frame scope (see T2 branch rationale)
+      const demoted = {
+        selector: locEntry.selector, selectorType: locEntry.selectorType, confidence: 50,
+        ...((locEntry as any).iframeSelector ? { frameChain: canonicalizeFrameChain((locEntry as any).iframeSelector) } : {}),
+      };
       const existingAlts = (locEntry.alternatives ?? []).filter((a: any) =>
         !(a.selector === best.bestSelector && (a.selectorType ?? 'css') === (best.bestType ?? 'css')) &&
         !(a.selector === locEntry.selector && (a.selectorType ?? 'css') === locEntry.selectorType)
@@ -129,7 +155,11 @@ export function registerHealingRoutes(app: express.Application): void {
         ...locEntry,
         selector:     best.bestSelector,
         selectorType: best.bestType as Locator['selectorType'],
-        alternatives: dedupeAlts([demoted, ...existingAlts], best.bestSelector, best.bestType ?? 'css').slice(0, 10),
+        // WP-3: primary adopts the winning candidate's frame scope only when the scanner
+        // provided the field (bestFc undefined = pre-WP-3 candidates → byte-identical behavior)
+        ...(bestFc !== undefined ? { iframeSelector: bestFc } : {}),
+        // OLD (pre-WP-3): alternatives: dedupeAlts([demoted, ...existingAlts], best.bestSelector, best.bestType ?? 'css').slice(0, 10),
+        alternatives: dedupeAlts([demoted, ...existingAlts], best.bestSelector, best.bestType ?? 'css', bestFc).slice(0, 10),
         healingProfile: enrichedProfile,
         healingStats: { healCount: (locEntry.healingStats?.healCount ?? 0) + 1, lastHealedAt: new Date().toISOString(), lastHealedFrom: locEntry.selector, lastHealedBy: 'auto' },
         updatedAt: new Date().toISOString(),
@@ -137,7 +167,8 @@ export function registerHealingRoutes(app: express.Application): void {
       backfillScriptsAndFunctions(locatorId, locEntry.name, best.bestSelector, best.bestType);
     }
     logger.info(`[heal] T3 locator=${locatorId} score=${best.score} auto=${autoApply} selector=${best.bestSelector}`);
-    res.json({ selector: best.bestSelector, selectorType: best.bestType, score: best.score, autoApplied: autoApply, proposalId, breakdown: best.breakdown });
+    // OLD (pre-WP-3): res.json({ selector: best.bestSelector, selectorType: best.bestType, score: best.score, autoApplied: autoApply, proposalId, breakdown: best.breakdown });
+    res.json({ selector: best.bestSelector, selectorType: best.bestType, score: best.score, autoApplied: autoApply, proposalId, breakdown: best.breakdown, ...(bestFc !== undefined ? { frameChain: bestFc } : {}) });
 
     // T4-LLM: fires whenever T3 could not auto-apply (score < 75 OR exact-signal-match already applied).
     // Impl 2: T4 now also fires when score = 0 (previously blocked by the < 1 gate).

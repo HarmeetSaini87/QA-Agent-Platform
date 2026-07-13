@@ -805,8 +805,14 @@ describe('DOM_SCANNER_IIFE — Phase 1b-ii shadow piercing', () => {
   it('SC-2: contains hasShadow early-exit guard', () => {
     expect(DOM_SCANNER_IIFE).toContain('hasShadow');
   });
-  it('SC-5: still contains the original 500-node regular scan line', () => {
-    expect(DOM_SCANNER_IIFE).toContain('querySelectorAll(INTERACTIVE)).slice(0, 500)');
+  // OLD (pre-WP-3 pin — updated per frozen Phase 1c WP-3 design 2026-07-13; the scan
+  // budget became caller-overridable with the 500 default preserved):
+  // it('SC-5: still contains the original 500-node regular scan line', () => {
+  //   expect(DOM_SCANNER_IIFE).toContain('querySelectorAll(INTERACTIVE)).slice(0, 500)');
+  // });
+  it('SC-5: regular scan is budget-aware with the 500 default preserved (WP-3)', () => {
+    expect(DOM_SCANNER_IIFE).toContain('querySelectorAll(INTERACTIVE)).slice(0, REG_LIMIT)');
+    expect(DOM_SCANNER_IIFE).toContain('(budget && budget.regular) || 500');
   });
 });
 describe('Phase 1b-ii — compile safety', () => {

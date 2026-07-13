@@ -66,6 +66,12 @@ export interface DomCandidate {
   // Phase 1b-ii: shadow-hosted candidate. When set, cssSelector is the inner-relative path.
   // Full locator: `${shadowHostSelector} >>> ${cssSelector}` with selectorType 'shadow-css'
   shadowHostSelector?: string | null;
+  // Phase 1c WP-3: '#outer >> #inner' path from the main frame to the candidate's frame.
+  // Frame Context Invariant: null ⇔ main frame; only the existing '>>' chain format is
+  // permitted (no alternate encoding). All selector fields above stay FRAME-RELATIVE —
+  // the frame path lives exclusively in this field. Field absent (undefined) = candidate
+  // produced by a pre-WP-3 scanner; consumers must not assume main frame in that case.
+  frameChain?: string | null;
   // Phase 2: widget pattern rule detected by the widget engine (e.g. 'TOGGLE', 'DATEPICKER')
   widgetRule?: string | null;
 }
@@ -291,8 +297,36 @@ function clsOf(el) {
 // Returns a plain function string to be embedded in the generated spec.
 // Must be a named function (NOT an IIFE) so Node.js does not invoke it at
 // module load time — it is only executed inside page.evaluate() in the browser.
+// ── Phase 1c WP-3: frame-scan configuration + frame-chain canonicalization ────
+// Budgets are named constants per the frozen WP-3 design (2026-07-13) — never
+// inline these numbers at call sites. Baked into generated specs at generation time.
+export const FRAME_SCAN_BUDGETS = {
+  MAIN_REGULAR:       500,   // unchanged Phase 1b-ii main-frame budget
+  MAIN_SHADOW:        300,   // unchanged Phase 1b-ii shadow ceiling (L1 cap 200 within)
+  CHILD_REGULAR:      200,   // per child frame
+  CHILD_SHADOW:       100,   // per child frame
+  MAX_FRAME_DEPTH:    3,     // main frame = depth 0; children scanned to depth 3
+  MAX_FRAMES_SCANNED: 10,    // total child frames per scan (visible, same-origin only)
+  TOTAL_SCAN_CEILING: 2000,  // hard cap across all frames; main frame always completes first
+} as const;
+
+// Frame Chain Canonicalization (frozen WP-3 invariant): before persisting or
+// comparing a frameChain — trim every segment, collapse repeated separators
+// (drop empty segments), and return null when nothing remains.
+// '#a  >>   #b' → '#a >> #b'; '' / '>>' / null / undefined → null.
+export function canonicalizeFrameChain(chain: string | null | undefined): string | null {
+  if (chain == null) return null;
+  const segments = String(chain).split('>>').map(s => s.trim()).filter(Boolean);
+  return segments.length ? segments.join(' >> ') : null;
+}
+
 export const DOM_SCANNER_IIFE = `
-function __qaDomScan() {
+// OLD (pre-WP-3): function __qaDomScan() { — fixed 500/300 budgets, main-frame only caller
+// WP-3: optional budget override ({ regular, shadow }) so callers can scan child frames
+// with reduced budgets. No frame logic lives in here — the IIFE stays document-scoped
+// (frozen design principle 1); frame orchestration is caller-side (__scanAllFrames).
+// Called with no argument, behavior is byte-identical to Phase 1b-ii.
+function __qaDomScan(budget) {
   const DYNAMIC_ID = [
     /^ember\\d+$/i, /^mat-.+-\\d+$/i, /^:\\w+:$/,
     /^ng-.+-\\d+$/i,
@@ -335,7 +369,12 @@ function __qaDomScan() {
   ${ELEMENT_CLASSIFY_FN}
 
   const INTERACTIVE = 'button,a,input:not([type="hidden"]),select,textarea,[role],[data-testid],[aria-label]';
-  const nodes = Array.from(document.querySelectorAll(INTERACTIVE)).slice(0, 500);
+  // WP-3 budget override — defaults preserve Phase 1b-ii behavior exactly (500 regular, 300 shadow w/ L1 cap 200)
+  var REG_LIMIT    = (budget && budget.regular) || 500;
+  var SHADOW_TOTAL = (budget && budget.shadow)  || 300;
+  var SHADOW_L1    = SHADOW_TOTAL < 200 ? SHADOW_TOTAL : 200;
+  // OLD: const nodes = Array.from(document.querySelectorAll(INTERACTIVE)).slice(0, 500);
+  const nodes = Array.from(document.querySelectorAll(INTERACTIVE)).slice(0, REG_LIMIT);
 
   // ── Shadow DOM piercing (Phase 1b-ii — one level only) ──────────────────
   function bestHostSel(host) {
@@ -363,7 +402,8 @@ function __qaDomScan() {
       if (!hostSel) continue;
       var inner = Array.from(host.shadowRoot.querySelectorAll(INTERACTIVE));
       for (var k = 0; k < inner.length && k < 20; k++) {
-        if (shadowCandidates.length >= 200) break outer;
+        // OLD: if (shadowCandidates.length >= 200) break outer;
+        if (shadowCandidates.length >= SHADOW_L1) break outer;
         shadowCandidates.push({ el: inner[k], shadowHostSelector: hostSel });
       }
     }
@@ -384,7 +424,8 @@ function __qaDomScan() {
         var combinedSel = l1HostSel + ' >>> ' + l2HostSel;
         var l2Inner = Array.from(l2Host.shadowRoot.querySelectorAll(INTERACTIVE));
         for (var k3 = 0; k3 < l2Inner.length && k3 < 10; k3++) {
-          if (shadowCandidates.length >= 300) break outer2;
+          // OLD: if (shadowCandidates.length >= 300) break outer2;
+          if (shadowCandidates.length >= SHADOW_TOTAL) break outer2;
           shadowCandidates.push({ el: l2Inner[k3], shadowHostSelector: combinedSel });
         }
       }

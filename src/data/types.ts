@@ -459,6 +459,10 @@ export interface LocatorAlternative {
   selectorType: string;
   confidence:   number;   // 0–100
   wScore?:      number;   // Phase 2: widget pattern match bonus (tiebreaker only, not in 0-100 band)
+  // Phase 1c WP-3: canonical '#outer >> #inner' frame path for this alternative.
+  // Frame Context Invariant: null ⇔ main frame; absent = unknown (pre-WP-3 entry) —
+  // executors fall back to the step/locator iframe context when absent.
+  frameChain?:  string | null;
 }
 
 export interface HealingProfile {
@@ -551,6 +555,8 @@ export interface HealingProposal {
   reviewedAt?:     string;
   screenshotPath?: string;
   usedInRun?:      boolean;   // true = candidate was used to continue execution (non-blocking path)
+  // Phase 1c WP-3: canonical frame path of the healed candidate (null ⇔ main frame; absent = pre-WP-3)
+  frameChain?:     string | null;
   // Phase 3: proposal source + T4-LLM audit metadata
   source?:  't3' | 't4-llm';       // undefined → treated as 't3' for backwards compat
   t4Meta?: {
