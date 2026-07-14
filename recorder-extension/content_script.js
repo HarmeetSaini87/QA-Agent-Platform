@@ -695,6 +695,34 @@
     return null; // tagName alone is ambiguous — caller treats null as "no stable host" → discard
   }
 
+  // WP-6: canonical outermost→innermost shadow host CHAIN for an element, or null when the
+  // element isn't shadow-hosted OR any host in the chain is unstable. Single source of truth
+  // for both snapshotElement and the healing-profile fingerprint. Recorder invariants:
+  //   I1 canonical order (outermost → innermost)   I4 canonical ' >>> ' separator
+  //   I2 stable hosts only (bestStableHostSelector) I5 no duplicate host (WeakSet insurance)
+  //   I3 any unstable host → discard WHOLE chain    I6 depth-1 → single selector, no separator
+  function shadowHostChain(el) {
+    if (!isShadowHosted(el)) return null;
+    var chainHosts = [];
+    var visitedHosts = (typeof WeakSet !== 'undefined') ? new WeakSet() : null;
+    var node = el.parentNode;
+    while (node) {
+      if (node instanceof ShadowRoot) {
+        var host = node.host;
+        if (visitedHosts) { if (visitedHosts.has(host)) return null; visitedHosts.add(host); } // I5
+        var hsel = bestStableHostSelector(host); // I2
+        if (!hsel) return null;                  // I3: any unstable host → discard whole chain
+        chainHosts.push(hsel);                   // innermost-first
+        node = host.parentNode;                  // continue above the host (may cross more boundaries)
+      } else {
+        node = node.parentNode;
+      }
+    }
+    if (!chainHosts.length) return null;
+    chainHosts.reverse();                        // I1: outermost → innermost
+    return chainHosts.join(' >>> ');             // I4; depth-1 → single selector, no separator (I6)
+  }
+
   // Inner selector builder for shadow root context — mirrors bestSelector strategy 1-6
   // but uses the shadow root as the query root instead of document.
   function _bestSelectorInRoot(el, sr) {
@@ -747,14 +775,28 @@
     return { sel: tag, type: 'css' };
   }
 
+  // WP-6: hostSelector may be a multi-hop chain 'hostA >>> hostB'. Walk each shadow
+  // boundary in order, then count innerSelector matches in the innermost shadow roots.
+  // Single-hop input walks exactly one boundary → byte-identical to pre-WP-6 behavior (I6).
   function countMatchesShadow(hostSelector, innerSelector) {
     try {
-      var hosts = Array.from(document.querySelectorAll(hostSelector));
-      var total = 0;
-      for (var i = 0; i < hosts.length; i++) {
-        if (hosts[i].shadowRoot) {
-          total += hosts[i].shadowRoot.querySelectorAll(innerSelector).length;
+      var hostParts = hostSelector.split(' >>> ').map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!hostParts.length) return 0;
+      var currentRoots = [document];
+      for (var h = 0; h < hostParts.length; h++) {
+        var nextRoots = [];
+        for (var r = 0; r < currentRoots.length; r++) {
+          var hostsAtLevel = currentRoots[r].querySelectorAll(hostParts[h]);
+          for (var i = 0; i < hostsAtLevel.length; i++) {
+            if (hostsAtLevel[i].shadowRoot) nextRoots.push(hostsAtLevel[i].shadowRoot);
+          }
         }
+        currentRoots = nextRoots;
+        if (!currentRoots.length) return 0; // a host in the chain was not reachable
+      }
+      var total = 0;
+      for (var k = 0; k < currentRoots.length; k++) {
+        total += currentRoots[k].querySelectorAll(innerSelector).length;
       }
       return total;
     } catch (e) { return 0; }
@@ -767,14 +809,11 @@
       attrs[el.attributes[i].name] = el.attributes[i].value;
     }
     var shadowHosted = isShadowHosted(el);
-    var shadowHostSelector = null;
-    if (shadowHosted) {
-      var node = el.parentNode;
-      while (node) {
-        if (node instanceof ShadowRoot) { shadowHostSelector = bestStableHostSelector(node.host); break; }
-        node = node.parentNode;
-      }
-    }
+    // WP-6: full nested host CHAIN (outermost → innermost), or null if unstable/partial.
+    // OLD (pre-WP-6, innermost host only — unreachable locator at depth >= 2):
+    //   var shadowHostSelector = null;
+    //   if (shadowHosted) { var node = el.parentNode; while (node) { if (node instanceof ShadowRoot) { shadowHostSelector = bestStableHostSelector(node.host); break; } node = node.parentNode; } }
+    var shadowHostSelector = shadowHosted ? shadowHostChain(el) : null;
     var portalEl = el.closest && el.closest(PORTAL_CONTAINER_SELECTOR_STR);
     var portalContainer = null;
     if (portalEl) {
@@ -836,11 +875,16 @@
       var matchCount = 0;
       try {
         if (selectorType === 'shadow-css') {
-          var sepIdx = locator.indexOf(' >>> ');
-          if (sepIdx !== -1) {
-            matchCount = countMatchesShadow(locator.slice(0, sepIdx), locator.slice(sepIdx + 5));
+          // WP-6: multi-hop chains 'hostA >>> hostB >>> inner'. The LAST segment is the
+          // inner selector; everything before it is the host chain. (OLD: first-split only,
+          // which mis-parsed depth >= 2 chains.)
+          var __scParts = locator.split(' >>> ');
+          if (__scParts.length >= 2) {
+            var __scInner = __scParts[__scParts.length - 1].trim();
+            var __scHostChain = __scParts.slice(0, __scParts.length - 1).join(' >>> ');
+            matchCount = countMatchesShadow(__scHostChain, __scInner);
           }
-          // sepIdx === -1 means malformed locator → matchCount stays 0 → discarded below
+          // < 2 parts means malformed locator → matchCount stays 0 → discarded below
         } else if (selectorType === 'xpath') {
           matchCount = document.evaluate(
             locator, document, null,
@@ -1787,16 +1831,10 @@
     const parentCls = parent && typeof parent.className === 'string'
       ? parent.className.split(/\s+/).filter(c => c && c.length >= 2 && c.length <= 40)[0] || null
       : null;
-    // Resolve shadow host for elements inside shadow roots
+    // Resolve shadow host CHAIN for elements inside shadow roots (WP-6: full chain, not innermost only)
+    // OLD (pre-WP-6): single innermost host via a local walk — see shadowHostChain() for the shared impl.
     var _isShadow = isShadowHosted(el);
-    var _shadowHostSel = null;
-    if (_isShadow) {
-      var _shNode = el.parentNode;
-      while (_shNode) {
-        if (_shNode instanceof ShadowRoot) { _shadowHostSel = bestStableHostSelector(_shNode.host); break; }
-        _shNode = _shNode.parentNode;
-      }
-    }
+    var _shadowHostSel = _isShadow ? shadowHostChain(el) : null;
     return {
       tag:                el.tagName.toLowerCase(),
       text:               text && text.length <= 100 ? text : null,
