@@ -14,8 +14,11 @@
  *   RetryStrategy  — wait for DOM to stabilise, re-run the full 3-phase pipeline
  *   HealingStrategy — run existing T3 DOM-similarity scoring against live page
  *
+ * Strategies added in Phase 1c WP-8:
+ *   FrameStrategy — frame-scoped T3 healing when the step/locator carries a frame context
+ *
  * Deferred (future phases):
- *   VisibilityStrategy, ScrollStrategy, FrameStrategy — execution-environment concerns
+ *   VisibilityStrategy, ScrollStrategy — execution-environment concerns
  *   LLMStrategy — Phase 7 T4-LLM healing
  *
  * Coordinator picks strategies via canHandle(), ordered by applicability.
@@ -28,7 +31,7 @@ import type { ResolverContext as CandidateContext } from './candidateCollector';
 import       { collectCandidates }                  from './candidateCollector';
 import       { evaluateEvidence }                   from './evidenceEvaluator';
 import       { decide }                             from './decisionEngine';
-import       { scoreCandidates, T3_AUTO_THRESHOLD, ELEMENT_CLASSIFY_FN } from './healingEngine';
+import       { scoreCandidates, T3_AUTO_THRESHOLD, ELEMENT_CLASSIFY_FN, canonicalizeFrameChain } from './healingEngine';
 import type { Locator as LocatorRecord }            from '../data/types';
 
 // ── CoordinatorContext ─────────────────────────────────────────────────────────
@@ -254,6 +257,105 @@ const HealingStrategy: RecoveryStrategy = {
   },
 };
 
+// ── FrameStrategy (Phase 1c WP-8) ───────────────────────────────────────────────
+// Single responsibility: run T3 healing INSIDE the step's iframe when a frame
+// context exists. It is HealingStrategy scoped to a frame — same scanner
+// (DOM_SCAN_SCRIPT), same scoreCandidates, same threshold — differing only in
+// WHERE it scans and that it returns a frame-scoped locator.
+//
+// Orchestration constraints (frozen WP-8):
+//   - Delegates: reuses DOM_SCAN_SCRIPT (scan), scoreCandidates (scoring),
+//     canonicalizeFrameChain (chain construction), Playwright frameLocator (locator gen).
+//   - Zero new heuristics: consumes the recorded frameChain only — no frame guessing,
+//     fuzzy matching, or confidence bonuses (scoring is byte-identical to HealingStrategy).
+//   - Failure isolation: any failure returns { recovered: false } so the coordinator
+//     falls through to the existing strategies unchanged (the coordinator already
+//     try/catches recover()).
+//   - Strategy-only: no coordinator/registry/pipeline change beyond registering here.
+
+// Canonical frame chain for this step, or null (main frame / no frame context).
+// Reads the same fields the codegen path uses, in the same precedence order.
+function frameChainOf(ctx: CoordinatorContext): string | null {
+  const step = ctx.step as any;
+  const loc  = ctx.locatorRecord as any;
+  const raw  = step.frameContext ?? step.iframeSelector ?? loc.frameChain ?? loc.iframeSelector ?? null;
+  return canonicalizeFrameChain(raw);
+}
+
+// Frame selector segments of a canonical '#a >> #b' chain.
+function frameSegs(chain: string): string[] {
+  return chain.split('>>').map(s => s.trim()).filter(Boolean);
+}
+
+// Resolve the live Playwright Frame for a chain by descending iframe → contentFrame.
+// Returns null if any hop is missing (→ recovered:false → existing strategies continue).
+async function resolveFrame(page: Page, chain: string): Promise<any | null> {
+  let frame: any = page.mainFrame();
+  for (const seg of frameSegs(chain)) {
+    const handle = await frame.$(seg).catch(() => null);
+    if (!handle) return null;
+    const child = await handle.contentFrame().catch(() => null);
+    if (!child) return null;
+    frame = child;
+  }
+  return frame;
+}
+
+// Frame-scoped locator root: page.frameLocator('#a').frameLocator('#b')...
+// Mirrors the frozen '>>' chain reduction used everywhere else (codegen __buildLoc).
+function frameLocatorRoot(page: Page, chain: string): any {
+  return frameSegs(chain).reduce((acc: any, seg: string) => acc.frameLocator(seg), page as any);
+}
+
+const FrameStrategy: RecoveryStrategy = {
+  name:     'FrameStrategy',
+  priority: 90, // between PipelineRetryStrategy (100) and HealingStrategy (80)
+  canHandle(_decision, ctx) {
+    // Only when a HealingProfile was recorded AND this step lives inside a frame.
+    return !!ctx.locatorRecord.healingProfile && !!frameChainOf(ctx);
+  },
+  async recover(_decision, ctx) {
+    const chain   = frameChainOf(ctx);
+    const profile = ctx.locatorRecord.healingProfile;
+    if (!chain || !profile) {
+      return { recovered: false, strategy: FrameStrategy.name,
+               explanation: 'No frame context or healing profile — deferring to other strategies.' };
+    }
+
+    const frame = await resolveFrame(ctx.page, chain);
+    if (!frame) {
+      return { recovered: false, strategy: FrameStrategy.name,
+               explanation: `Frame chain "${chain}" was not resolvable at play time.` };
+    }
+
+    let domCandidates: import('./healingEngine').DomCandidate[];
+    try {
+      domCandidates = await frame.evaluate(DOM_SCAN_SCRIPT) as import('./healingEngine').DomCandidate[];
+    } catch (e) {
+      return { recovered: false, strategy: FrameStrategy.name,
+               explanation: `Frame DOM scan failed for "${chain}": ${(e as Error).message}` };
+    }
+
+    const scored = scoreCandidates(profile, domCandidates, ctx.step.keyword);
+    const best   = scored[0];
+
+    if (!best || best.score < T3_AUTO_THRESHOLD) {
+      const topScore = best?.score ?? 0;
+      return { recovered: false, strategy: FrameStrategy.name,
+               explanation: `T3 best candidate in frame "${chain}" scored ${topScore} ` +
+                            `(below threshold ${T3_AUTO_THRESHOLD}). ${scored.length} candidates evaluated.` };
+    }
+
+    return {
+      recovered:   true,
+      locator:     frameLocatorRoot(ctx.page, chain).locator(best.bestSelector),
+      strategy:    FrameStrategy.name,
+      explanation: `T3 healed inside frame "${chain}" to "${best.bestSelector}" ` +
+                   `(type ${best.bestType}, score ${best.score}). ${scored.length} candidates evaluated.`,
+    };
+  },
+};
+
 // ── Recovery Strategy Registry ─────────────────────────────────────────────────
 // Ordered by priority desc — coordinator iterates in this order,
 // but canHandle() gates which strategies actually run.
@@ -261,7 +363,8 @@ const HealingStrategy: RecoveryStrategy = {
 
 export const RECOVERY_STRATEGIES: RecoveryStrategy[] = [
   PipelineRetryStrategy, // 100 — re-evaluate after DOM stabilises (cheap, no DOM scan)
-  HealingStrategy,       // 80  — T3 DOM similarity (expensive, but thorough)
+  FrameStrategy,         // 90  — frame-scoped T3 (only when a frame context exists)
+  HealingStrategy,       // 80  — T3 DOM similarity, main frame (expensive, but thorough)
 ];
 
-export { PipelineRetryStrategy, HealingStrategy };
+export { PipelineRetryStrategy, HealingStrategy, FrameStrategy };
