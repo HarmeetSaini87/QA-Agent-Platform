@@ -77,6 +77,12 @@ Execution order (amended 2026-07-13 â€” approver dependency correction): WP-1 âœ
 | S-9 | FrameStrategy recovers a frame-context step end-to-end through the coordinator without touching non-frame behavior |
 | S-10 | Zero changes under `src/widget/`; zero resolver files changed except `recoveryStrategies.ts` (+ its tests) |
 
+## 5b. Mid-phase qualification sweep (post-WP-7B checkpoint, 2026-07-13)
+
+Approver-requested integration checkpoint after WP-7B (first WP to materially change candidate discovery), before starting WP-6.
+
+**Result: PASS.** All 7 Phase 1c suites 100% green (frameContextBaseline 39, buildLocatorExprMatrix 49, frameScan 31, t3llmFrameSnapshot 15, frameShadowPipeline 13, multiHopShadowExec 9, shadowTraversal 12 = 168). rfNodeLocator shadow-css SC-4 green; its only failures are the 3 pre-existing RA-07 baseline (scripts.json patch, unrelated to frame/shadow). Full suite: 62 pre-existing failures unchanged (2767 passed). No ordering/budget regression from the WP-7B discovery change detected. Cleared to proceed to WP-6.
+
 ## 6. Qualification requirements
 
 - **Q1c series** (new): scripted qualification against a purpose-built local test page (`tests/fixtures/phase1c-frames.html` + child frame docs) providing: plain iframe, nested iframe, shadow-in-iframe, iframe-in-shadow, 3-level shadow. Run at WP-5 and again at WP-8 (full).
