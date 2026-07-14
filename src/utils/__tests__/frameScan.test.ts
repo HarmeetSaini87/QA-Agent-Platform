@@ -105,16 +105,20 @@ describe('FS-3xx DOM_SCANNER_IIFE — budget override, document-scoped', () => {
     expect(DOM_SCANNER_IIFE).toContain('function __qaDomScan(budget)');
   });
 
-  it('FS-302: defaults preserve Phase 1b-ii behavior exactly (500 regular / 300 shadow / 200 L1 cap)', () => {
+  it('FS-302: defaults preserve Phase 1b-ii budgets (500 regular / 300 shadow)', () => {
+    // OLD (pre-WP-7B pin — SHADOW_L1 sub-cap removed when the shadow budget became a
+    // single global cap; see shadowTraversal.test.ts ST-2xx):
+    //   expect(DOM_SCANNER_IIFE).toContain('SHADOW_TOTAL < 200 ? SHADOW_TOTAL : 200');
     expect(DOM_SCANNER_IIFE).toContain('(budget && budget.regular) || 500');
     expect(DOM_SCANNER_IIFE).toContain('(budget && budget.shadow)  || 300');
-    expect(DOM_SCANNER_IIFE).toContain('SHADOW_TOTAL < 200 ? SHADOW_TOTAL : 200');
   });
 
   it('FS-303: scan limits use the budget variables, not literals', () => {
+    // OLD (pre-WP-7B pin): expect(...).toContain('shadowCandidates.length >= SHADOW_L1');
+    // WP-7B: shadow discovery is bounded by the SINGLE global SHADOW_TOTAL cap.
     expect(DOM_SCANNER_IIFE).toContain('.slice(0, REG_LIMIT)');
-    expect(DOM_SCANNER_IIFE).toContain('shadowCandidates.length >= SHADOW_L1');
     expect(DOM_SCANNER_IIFE).toContain('shadowCandidates.length >= SHADOW_TOTAL');
+    // (retirement of the live SHADOW_L1 declaration is asserted in shadowTraversal ST-902)
   });
 
   it('FS-304: NO frame logic inside the IIFE (frozen principle 1 — caller-orchestrated)', () => {
@@ -206,8 +210,11 @@ describe('FS-5xx generated spec — __scanAllFrames + frame-aware T2', () => {
   });
 
   it('FS-502: main frame is tagged null and scanned first (Frame Context Invariant)', () => {
+    // NOTE: use the precise frame-walker declaration, not a bare '__walk' substring —
+    // WP-7B added '__walkShadow' inside the (earlier-emitted) IIFE, which a loose
+    // '__walk' match would find first.
     expect(spec).toContain('c.frameChain = null');
-    expect(spec.indexOf('c.frameChain = null')).toBeLessThan(spec.indexOf('__walk'));
+    expect(spec.indexOf('c.frameChain = null')).toBeLessThan(spec.indexOf('const __walk = async (frame:'));
   });
 
   it('FS-503: OQ-1 fallback chain — #id → [name] → [src*=] → nth-of-type → skip', () => {

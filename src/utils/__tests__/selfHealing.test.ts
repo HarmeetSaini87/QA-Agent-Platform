@@ -796,8 +796,13 @@ describe('DOM_SCANNER_IIFE — Phase 1b-ii shadow piercing', () => {
   it('SC-2: contains shadowCandidates array', () => {
     expect(DOM_SCANNER_IIFE).toContain('shadowCandidates');
   });
-  it('SC-2: contains break outer label', () => {
-    expect(DOM_SCANNER_IIFE).toContain('break outer');
+  // OLD (pre-WP-7B pin — the labeled 'break outer' loop was replaced by the recursive
+  // __walkShadow traversal; behavioral coverage now lives in shadowTraversal.test.ts):
+  // it('SC-2: contains break outer label', () => {
+  //   expect(DOM_SCANNER_IIFE).toContain('break outer');
+  // });
+  it('SC-2: contains the recursive N-level shadow traversal (WP-7B)', () => {
+    expect(DOM_SCANNER_IIFE).toContain('var __walkShadow = function(root, chainSel, depth)');
   });
   it('SC-2: contains shadowHostSelector field', () => {
     expect(DOM_SCANNER_IIFE).toContain('shadowHostSelector');

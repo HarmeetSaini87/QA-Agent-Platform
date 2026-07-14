@@ -369,10 +369,12 @@ function __qaDomScan(budget) {
   ${ELEMENT_CLASSIFY_FN}
 
   const INTERACTIVE = 'button,a,input:not([type="hidden"]),select,textarea,[role],[data-testid],[aria-label]';
-  // WP-3 budget override — defaults preserve Phase 1b-ii behavior exactly (500 regular, 300 shadow w/ L1 cap 200)
+  // WP-3 budget override — defaults preserve Phase 1b-ii behavior (500 regular, 300 shadow).
+  // WP-7B: shadow budget is now a SINGLE GLOBAL cap (SHADOW_TOTAL) per scan; the old L1
+  // sub-cap (SHADOW_L1) and per-level/per-host caps were removed (frozen Rule 2).
+  // OLD (pre-WP-7B): var SHADOW_L1 = SHADOW_TOTAL < 200 ? SHADOW_TOTAL : 200;
   var REG_LIMIT    = (budget && budget.regular) || 500;
   var SHADOW_TOTAL = (budget && budget.shadow)  || 300;
-  var SHADOW_L1    = SHADOW_TOTAL < 200 ? SHADOW_TOTAL : 200;
   // OLD: const nodes = Array.from(document.querySelectorAll(INTERACTIVE)).slice(0, 500);
   const nodes = Array.from(document.querySelectorAll(INTERACTIVE)).slice(0, REG_LIMIT);
 
@@ -390,46 +392,41 @@ function __qaDomScan(budget) {
     if (allEls[i].shadowRoot) { hasShadow = true; break; }
   }
 
+  // ── Shadow DOM piercing — WP-7B: generalized N-level pre-order DFS ─────────────
+  // OLD (Phase 1b-ii): two hand-unrolled blocks (L1 depth-1 + L2 depth-2) with per-level
+  // host caps (50 / 10) and per-host inner caps (20 / 10). WP-7B replaces both with one
+  // recursive traversal that generalizes to arbitrary depth, honoring the frozen rules:
+  //   R1 deterministic order  — hosts in document order, pre-order DFS
+  //   R2 GLOBAL budget only   — SHADOW_TOTAL per scan; no per-recursion/per-host sub-budgets
+  //   R3 mandatory host check — bestHostSel null → skip host AND its subtree (no fallback)
+  //   R4 visited set          — never revisit a host (cheap cycle insurance)
+  //   R5 pre-order            — a host's own inner candidates BEFORE descending
+  //   R6 hard stop on exhaust — at SHADOW_TOTAL, stop discovering; no partial descent
   var shadowCandidates = [];
   if (hasShadow) {
-    var hosts = Array.from(allEls).filter(function(el) {
-      return !!el.shadowRoot;
-    }).slice(0, 50);
-
-    outer: for (var h = 0; h < hosts.length; h++) {
-      var host = hosts[h];
-      var hostSel = bestHostSel(host);
-      if (!hostSel) continue;
-      var inner = Array.from(host.shadowRoot.querySelectorAll(INTERACTIVE));
-      for (var k = 0; k < inner.length && k < 20; k++) {
-        // OLD: if (shadowCandidates.length >= 200) break outer;
-        if (shadowCandidates.length >= SHADOW_L1) break outer;
-        shadowCandidates.push({ el: inner[k], shadowHostSelector: hostSel });
-      }
-    }
-  }
-
-  // ── L2 nested shadow DOM piercing (depth 2 — host inside another shadow root) ──
-  if (hasShadow) {
-    outer2: for (var h2 = 0; h2 < hosts.length; h2++) {
-      var l1Host = hosts[h2];
-      var l1HostSel = bestHostSel(l1Host);
-      if (!l1HostSel) continue;
-      var l1Inner = Array.from(l1Host.shadowRoot.querySelectorAll('*'));
-      var l2Hosts = l1Inner.filter(function(el) { return !!el.shadowRoot; }).slice(0, 10);
-      for (var h3 = 0; h3 < l2Hosts.length; h3++) {
-        var l2Host = l2Hosts[h3];
-        var l2HostSel = bestHostSel(l2Host);
-        if (!l2HostSel) continue;
-        var combinedSel = l1HostSel + ' >>> ' + l2HostSel;
-        var l2Inner = Array.from(l2Host.shadowRoot.querySelectorAll(INTERACTIVE));
-        for (var k3 = 0; k3 < l2Inner.length && k3 < 10; k3++) {
-          // OLD: if (shadowCandidates.length >= 300) break outer2;
-          if (shadowCandidates.length >= SHADOW_TOTAL) break outer2;
-          shadowCandidates.push({ el: l2Inner[k3], shadowHostSelector: combinedSel });
+    var __shadowVisited = (typeof WeakSet !== 'undefined') ? new WeakSet() : null;
+    // Safety bound against pathological nesting (chains beyond this are too fragile to store).
+    var MAX_SHADOW_DEPTH = (budget && budget.shadowDepth) || 10;
+    var __walkShadow = function(root, chainSel, depth) {
+      if (shadowCandidates.length >= SHADOW_TOTAL) return;                 // R6
+      if (depth > MAX_SHADOW_DEPTH) return;
+      var hostsHere = Array.from(root.querySelectorAll('*')).filter(function(el) { return !!el.shadowRoot; });
+      for (var hi = 0; hi < hostsHere.length; hi++) {
+        if (shadowCandidates.length >= SHADOW_TOTAL) return;               // R6
+        var host = hostsHere[hi];
+        if (__shadowVisited) { if (__shadowVisited.has(host)) continue; __shadowVisited.add(host); }  // R4
+        var hostSel = bestHostSel(host);                                   // R3
+        if (!hostSel) continue;                                            // unstable → skip host + subtree
+        var fullChain = chainSel ? (chainSel + ' >>> ' + hostSel) : hostSel;
+        var inner = Array.from(host.shadowRoot.querySelectorAll(INTERACTIVE));  // R5: own candidates first
+        for (var ii = 0; ii < inner.length; ii++) {
+          if (shadowCandidates.length >= SHADOW_TOTAL) return;            // R6
+          shadowCandidates.push({ el: inner[ii], shadowHostSelector: fullChain });
         }
+        __walkShadow(host.shadowRoot, fullChain, depth + 1);              // then descend (pre-order)
       }
-    }
+    };
+    __walkShadow(document, null, 1);
   }
 
   var shadowMapped = shadowCandidates.map(function(item) {
