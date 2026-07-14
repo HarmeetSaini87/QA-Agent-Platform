@@ -469,9 +469,12 @@ describe('FC-6xx generateCodegenSpec — T2 heal helper (__buildLoc/__tryAlts) f
     expect(spec).toContain(`__buildLoc(page, alt.selector, alt.selectorType, iframeCtx)`);
   });
 
-  it('FC-603: __buildLoc shadow-css branch chains host/inner locators from the frame-aware root', () => {
+  it('FC-603: __buildLoc shadow-css branch chains locators from the frame-aware root (WP-7A split-all)', () => {
+    // OLD (pre-WP-7A pin — flipped by WP-7A multi-hop execution 2026-07-13; the
+    // two-part host/inner form became a split-all reduce over ALL ' >>> ' hops):
+    //   expect(spec).toContain(`root.locator(__shadowHost).locator(__shadowInner)`);
     expect(spec).toContain(`selector.split(' >>> ')`);
-    expect(spec).toContain(`root.locator(__shadowHost).locator(__shadowInner)`);
+    expect(spec).toContain(`return __shadowParts.reduce((acc: any, seg: string) => acc.locator(seg), root);`);
   });
 
   it('FC-604: T2 dispatch passes the step iframe context into __tryAlts', () => {

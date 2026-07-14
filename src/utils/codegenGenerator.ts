@@ -113,13 +113,17 @@ function buildLocatorExpr(locatorType: string | null | undefined, locator: strin
     }
     case 'last':    return `${root}.locator("${dq(locator)}").last()`;
     case 'shadow-css': {
-      const sepIdx = locator.indexOf(' >>> ');
-      if (sepIdx === -1) {
-        return `${root}.locator("${dq(locator)}")`;
-      }
-      const host  = locator.slice(0, sepIdx);
-      const inner = locator.slice(sepIdx + 5);
-      return `${root}.locator("${dq(host)}").locator("${dq(inner)}")`;
+      // WP-7A: split on ALL ' >>> ' separators → one chained .locator() per shadow hop.
+      // Supports N-level chains (hostA >>> hostB >>> inner); malformed (no separator)
+      // falls back to a single .locator(). Each hop pierces one shadow boundary.
+      // OLD (pre-WP-7A, first-split only — inner kept a raw ' >>> ', invalid CSS for N>2):
+      //   const sepIdx = locator.indexOf(' >>> ');
+      //   if (sepIdx === -1) return `${root}.locator("${dq(locator)}")`;
+      //   const host = locator.slice(0, sepIdx); const inner = locator.slice(sepIdx + 5);
+      //   return `${root}.locator("${dq(host)}").locator("${dq(inner)}")`;
+      const parts = locator.split(' >>> ').map(s => s.trim()).filter(Boolean);
+      if (parts.length === 0) return `${root}.locator("${dq(locator)}")`;
+      return parts.reduce((acc, seg) => `${acc}.locator("${dq(seg)}")`, root);
     }
     default:        return `${root}.locator("${dq(locator)}")`;   // css
   }
@@ -2475,11 +2479,11 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(`    }`);
   lines.push(`    case 'last':         return root.locator(selector).last();`);
   lines.push(`    case 'shadow-css': {`);
-  lines.push(`      // selector format: '<hostCSS> >>> <innerCSS>' — chained .locator() pierces shadow DOM`);
-  lines.push(`      const __shadowParts = selector.split(' >>> ');`);
-  lines.push(`      const __shadowHost  = __shadowParts[0].trim();`);
-  lines.push(`      const __shadowInner = __shadowParts.slice(1).join(' >>> ').trim();`);
-  lines.push(`      return __shadowInner ? root.locator(__shadowHost).locator(__shadowInner) : root.locator(__shadowHost);`);
+  lines.push(`      // selector format: '<hostA> >>> <hostB> >>> <inner>' — one chained .locator() per shadow hop`);
+  lines.push(`      // WP-7A: split on ALL ' >>> ' (N-level); OLD split host + rejoined-inner (broke N>2).`);
+  lines.push(`      const __shadowParts = selector.split(' >>> ').map((s: string) => s.trim()).filter(Boolean);`);
+  lines.push(`      if (!__shadowParts.length) return root.locator(selector);`);
+  lines.push(`      return __shadowParts.reduce((acc: any, seg: string) => acc.locator(seg), root);`);
   lines.push(`    }`);
   lines.push(`    default:             return root.locator(selector);`);
   lines.push(`  }`);
@@ -3469,11 +3473,11 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   lines.push(`    }`);
   lines.push(`    case 'last':        return root.locator(loc).last();`);
   lines.push(`    case 'shadow-css': {`);
-  lines.push(`      // selector format: '<hostCSS> >>> <innerCSS>' — chained .locator() pierces shadow DOM`);
-  lines.push(`      const __sp = loc.split(' >>> ');`);
-  lines.push(`      const __sh = __sp[0].trim();`);
-  lines.push(`      const __si = __sp.slice(1).join(' >>> ').trim();`);
-  lines.push(`      return __si ? root.locator(__sh).locator(__si) : root.locator(__sh);`);
+  lines.push(`      // selector format: '<hostA> >>> <hostB> >>> <inner>' — one chained .locator() per shadow hop`);
+  lines.push(`      // WP-7A: split on ALL ' >>> ' (N-level); OLD split host + rejoined-inner (broke N>2).`);
+  lines.push(`      const __sp = loc.split(' >>> ').map((s: string) => s.trim()).filter(Boolean);`);
+  lines.push(`      if (!__sp.length) return root.locator(loc);`);
+  lines.push(`      return __sp.reduce((acc: any, seg: string) => acc.locator(seg), root);`);
   lines.push(`    }`);
   lines.push(`    default:            return root.locator(loc);  // css`);
   lines.push(`  }`);

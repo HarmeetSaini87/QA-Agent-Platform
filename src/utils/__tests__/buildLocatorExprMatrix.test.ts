@@ -227,18 +227,39 @@ describe('LM-5xx buildLocatorExpr — shadow-css × frames', () => {
       .toBe(`page.frameLocator("#f1").frameLocator("#f2").locator("my-host").locator("#inner")`);
   });
 
-  it('LM-505 PIN (WP-7 flips): multi-hop shadow chain splits on FIRST separator only — inner keeps raw " >>> "', () => {
-    // Current behavior (codegenGenerator.ts:115 indexOf ' >>> '): 'a >>> b >>> c'
-    // → host 'a', inner 'b >>> c'. The inner is NOT valid CSS, so N-level
-    // shadow chains do not execute today. WP-7 (G-4/G-5) changes this to
-    // split-all → chained .locator() per hop. Update this test then.
+  // LM-505/506 FLIPPED by WP-7A (2026-07-13): multi-hop shadow chains now split on
+  // ALL ' >>> ' separators → one chained .locator() per shadow hop (N-level executable).
+  it('LM-505: multi-hop shadow chain → one .locator() per hop (split-all)', () => {
+    // OLD (pre-WP-7A pin, first-split only):
+    //   .toBe(`page.locator("host-a").locator("host-b >>> #deep")`);
     expect(buildLocatorExpr('shadow-css', 'host-a >>> host-b >>> #deep'))
-      .toBe(`page.locator("host-a").locator("host-b >>> #deep")`);
+      .toBe(`page.locator("host-a").locator("host-b").locator("#deep")`);
   });
 
-  it('LM-506 PIN (WP-7 flips): multi-hop under frame keeps same first-split behavior', () => {
+  it('LM-506: multi-hop under frame → frameLocator + one .locator() per shadow hop', () => {
+    // OLD (pre-WP-7A pin):
+    //   .toBe(`page.frameLocator("#f1").locator("host-a").locator("host-b >>> #deep")`);
     expect(buildLocatorExpr('shadow-css', 'host-a >>> host-b >>> #deep', '#f1'))
-      .toBe(`page.frameLocator("#f1").locator("host-a").locator("host-b >>> #deep")`);
+      .toBe(`page.frameLocator("#f1").locator("host-a").locator("host-b").locator("#deep")`);
+  });
+
+  it('LM-507: 4-level shadow chain composes all hops in order', () => {
+    expect(buildLocatorExpr('shadow-css', 'a >>> b >>> c >>> #x'))
+      .toBe(`page.locator("a").locator("b").locator("c").locator("#x")`);
+  });
+
+  it('LM-508: single-hop shadow-css unchanged (host + inner)', () => {
+    expect(buildLocatorExpr('shadow-css', 'my-host >>> #inner'))
+      .toBe(`page.locator("my-host").locator("#inner")`);
+  });
+
+  it('LM-509: malformed shadow-css (no separator) still falls back to a single locator', () => {
+    expect(buildLocatorExpr('shadow-css', 'lone-host')).toBe(`page.locator("lone-host")`);
+  });
+
+  it('LM-510: quote escaping preserved across hops', () => {
+    expect(buildLocatorExpr('shadow-css', 'x-host >>> [data-testid="ok"]'))
+      .toBe(`page.locator("x-host").locator("[data-testid=\\"ok\\"]")`);
   });
 });
 
