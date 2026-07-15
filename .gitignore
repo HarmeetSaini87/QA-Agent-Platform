@@ -49,10 +49,15 @@ results/*.xml
 .mcp.json
 .opencode.json
 .superpowers/
-docs/superpowers/
-
-# Docs folder — internal only, not for repo
-docs/
+# Docs folder — internal only by default. EXCEPTION (PR-2B Repository Canonicalization):
+# governance / product artifacts are version-controlled and must NEVER depend on `git add -f`.
+# Tracked by default: docs/reliability/** (ADRs, architecture, qualification, roadmap, specs)
+# and docs/superpowers/specs/**. Everything else under docs/ stays internal-only.
+docs/*
+!docs/reliability/
+!docs/superpowers/
+docs/superpowers/*
+!docs/superpowers/specs/
 
 # Temp files
 tmp_*.json
