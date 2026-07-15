@@ -37,8 +37,14 @@
 
 ---
 
+### Repository canonicalization (added 2026-07-15, from PR-2B)
+
+- [ ] **Repository Canonical** — a clean `git clone` (no working-tree WIP, no ignored files, no workspace state) must: (1) **build** (tsc = 0), and (2) **every tracked bounded context passes its own qualification suite.** "My workspace builds" is not "the repository is healthy." Verify by cloning into an empty dir, `npm ci`, build, run the tracked contexts' suites.
+- [ ] **Repository Canonicalization Rule** — when tracking untracked artifacts, complete **one bounded context** at a time (its production code + tests + governance + integration). Never partially canonicalize two. A context with code+tests but missing integration is internally inconsistent.
+- [ ] **Governance is version-controlled** — ADRs and product governance docs (`docs/reliability/**`, `docs/superpowers/specs/**`) are tracked by default and must never depend on `git add -f`. Governance that requires forcing silently drifts out of git.
+
 ### Phase 2 entry conditions (from Phase 1 closure — clear these first)
 
-- [ ] Restore a **green tsc build** (13 pre-existing widget/resolver telemetry errors).
-- [ ] **Reconcile the working-tree WIP** left unstaged through Phase 1c.
+- [x] Restore a **green tsc build** — ✅ MF-02 (`b4e32ee`) fixed the 13 type errors; PR-2B canonicalized the untracked subsystem so a clean clone builds (331/331 tests). *Discovery: the "13 errors" were the tip; the real issue was an entire untracked Widget subsystem.*
+- [ ] **Reconcile the remaining working-tree WIP** — Widget context canonicalized (PR-2Ba). Still deferred: `resolverMode` (Resolver context), `codegenGenerator`/`telemetrySink`/`run-spawner`, page-models, resolver docs. Each is its own bounded-context canonicalization.
 - [ ] Hold the **F-1 / F-2** design discussions (deferred recorder normalization defects).
