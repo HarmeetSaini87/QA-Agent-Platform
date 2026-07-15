@@ -148,6 +148,15 @@ export interface ResolutionTelemetry {
   pipelineStage:         string;          // last stage: 'Decision'|'PipelineRetryStrategy'|'HealingStrategy'
   durationMs:            number;
   providerContributions: import('../utils/candidateCollector').ScoreContribution[] | null;
+  // MF-02 (Repository Integrity Repair): declared to match the already-committed
+  // M4 Shadow Mode consumers (resolutionCoordinator.ts writes it, persistingTelemetryEmitter
+  // reads it). Shape copied verbatim from ResolutionEvent.shadowComparison (analytical schema).
+  // Present only when mode === 'Shadow'; null otherwise. Additive/optional — no behavior change.
+  shadowComparison?: {
+    legacySelector:    string;   // the selector the legacy path used
+    predictedSelector: string | null;  // the selector the resolver would have chosen
+    selectorMatch:     boolean;  // legacySelector === predictedSelector
+  } | null;
 }
 
 /**
@@ -524,6 +533,12 @@ export interface FrameworkHints {
   nextJs:          boolean;
   nuxtJs:          boolean;
   unknown:         boolean;   // true when no other flag matched (truly unrecognised platform)
+  // MF-02 (Repository Integrity Repair): declared to match the already-committed
+  // widgetClassificationEmitter._topFrameworkHint(), which reads these three fields.
+  // Additive/optional descriptors (undefined on all existing records) — no behavior change.
+  componentName?:  string | null;   // most-specific detected component/tag name
+  library?:        string | null;   // detected UI library
+  cssFramework?:   string | null;   // detected CSS framework
 }
 
 export interface PageModel {
