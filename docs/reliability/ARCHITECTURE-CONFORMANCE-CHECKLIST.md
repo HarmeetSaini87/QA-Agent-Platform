@@ -41,6 +41,12 @@
 
 ---
 
+### Execution Mode — Track A operational evidence (added 2026-07-15)
+
+- [ ] **Engineering is complete for Track A entry.** The remaining prerequisites (assign a tester, provision a real AUT, complete PR-4) are organizational, not implementation. Do not manufacture engineering work to "prepare" — the readiness gate is people/access.
+- [ ] **Evidence-response discipline.** When W0 Track 3 exposes gaps, the response is **operational evidence → Maintenance Fix → qualification → continue W0** — NOT evidence → new architecture. First real evidence is for logging and MFs, not redesign. New capability still requires *Evidence Before Intelligence* AND passing qualification.
+- [ ] **No fixing during validation** unless a critical blocker. Issues found during W0 are logged as evidence for future work, not patched mid-run (patching mid-validation corrupts the dataset).
+
 ### Repository canonicalization (added 2026-07-15, from PR-2B)
 
 - [ ] **Repository Canonical** — a clean `git clone` (no working-tree WIP, no ignored files, no workspace state) must: (1) **build** (tsc = 0), and (2) **every tracked bounded context passes its own qualification suite.** "My workspace builds" is not "the repository is healthy." Verify by cloning into an empty dir, `npm ci`, build, run the tracked contexts' suites.
