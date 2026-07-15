@@ -11,6 +11,10 @@
 import { v4 as uuidv4 } from 'uuid';
 import { readAll, upsert, LOCATORS } from '../data/store';
 import type { Locator, ScriptStep, LocatorAlternative, HealingProfile, FrameworkHints, SignalMap, SignalCollectionMeta } from '../data/types';
+import { buildWidgetEvidence } from '../widget/types/widgetEvidence';
+import { analyzeWidget }       from '../widget/widgetAnalyzer';
+import type { WidgetEvidence } from '../widget/types/widgetEvidence';
+import type { WidgetModel }    from '../widget/types/widgetModel';
 
 // ── Raw event shape posted by recorder.js ─────────────────────────────────────
 export interface RecorderEvent {
@@ -271,6 +275,8 @@ function createLocator(
   signals?:        SignalMap             | null,
   signalSchemaVersion?: number          | null,
   signalCollection?:   SignalCollectionMeta | null,
+  widgetEvidenceArg?:  WidgetEvidence | null,
+  widgetModelArg?:     WidgetModel    | null,
 ): { loc: Locator; created: boolean } {
   const name = buildLocatorName(smartName, selector, eventType, stepNum);
 
@@ -306,6 +312,10 @@ function createLocator(
     signals:             signals             ?? undefined,
     signalSchemaVersion: signalSchemaVersion ?? undefined,
     signalCollection:    signalCollection    ?? undefined,
+    // Phase 2B: Widget Intelligence — persisted only when CLASSIFIED
+    widgetEvidence:     widgetEvidenceArg ?? undefined,
+    widgetModel:        widgetModelArg    ?? undefined,
+    widgetModelVersion: widgetModelArg?.modelVersion ?? undefined,
   };
   upsert(LOCATORS, loc);
   return { loc, created: true };
@@ -394,6 +404,13 @@ export function parseRecorderEvent(
   let locator:     string | null = decoded.selector || null;
   let locatorType: string        = decoded.selectorType;
 
+  // Phase 2B: Widget Intelligence — build evidence and classify before locator paths branch.
+  // Pure function: no side effects. Parser remains unaware of widget semantics.
+  const widgetEvidence = buildWidgetEvidence(event);
+  const widgetResult   = analyzeWidget(widgetEvidence);
+  const widgetModel: WidgetModel | undefined =
+    widgetResult.status === 'CLASSIFIED' ? widgetResult.winner! : undefined;
+
   if (!noLocatorKeywords.has(keyword) && decoded.selector) {
     // Step 1: match by exact decoded selector
     const existing = findLocatorBySelector(projectId, decoded.selector);
@@ -406,7 +423,8 @@ export function parseRecorderEvent(
       // Also refresh signal data from Phase 1+ if not yet stored.
       const needsHealingRefresh  = event.healingProfile && !existing.healingProfile;
       const needsSignalRefresh   = event.signals && !existing.signals;
-      if (needsHealingRefresh || needsSignalRefresh) {
+      const needsWidgetRefresh   = widgetModel && !existing.widgetModel;
+      if (needsHealingRefresh || needsSignalRefresh || needsWidgetRefresh) {
         const hp = event.iframeSelector && event.healingProfile
           ? { ...event.healingProfile, iframeSelector: event.iframeSelector }
           : event.healingProfile;
@@ -424,6 +442,10 @@ export function parseRecorderEvent(
           signals:             event.signals             ?? existing.signals             ?? null,
           signalSchemaVersion: event.signalSchemaVersion ?? existing.signalSchemaVersion ?? null,
           signalCollection:    event.signalCollection    ?? existing.signalCollection    ?? null,
+          // Phase 2B: Widget Intelligence — persist on first CLASSIFIED result only
+          widgetEvidence:      widgetEvidence ?? existing.widgetEvidence ?? null,
+          widgetModel:         widgetModel    ?? existing.widgetModel    ?? null,
+          widgetModelVersion:  widgetModel?.modelVersion ?? existing.widgetModelVersion ?? null,
           updatedAt:       new Date().toISOString(),
         });
       }
@@ -450,6 +472,8 @@ export function parseRecorderEvent(
         event.signals,
         event.signalSchemaVersion,
         event.signalCollection,
+        widgetEvidence,
+        widgetModel,
       );
       locatorId      = newLoc.id;
       locatorName    = newLoc.name;

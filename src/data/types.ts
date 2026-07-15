@@ -628,6 +628,13 @@ export interface Locator {
   signals?:             SignalMap             | null;
   signalSchemaVersion?: number               | null;
   signalCollection?:    SignalCollectionMeta | null;
+  // ── Phase 2B: Widget Intelligence ─────────────────────────────────────────────
+  // Immutable recorder metadata. Never written by execution. Re-recording replaces it.
+  // Undefined on all pre-Phase-2B recordings — no migration required.
+  widgetEvidence?:     import('../widget/types/widgetEvidence').WidgetEvidence | null;
+  widgetModel?:        import('../widget/types/widgetModel').WidgetModel        | null;
+  /** Duplicated from widgetModel.modelVersion for fast schema inspection. */
+  widgetModelVersion?: number | null;
 }
 
 export interface CommonFunction {
