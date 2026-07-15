@@ -1,5 +1,12 @@
 # PR-3 — Canonical Operational Data Model (Design)
-**Status:** DESIGN — FROZEN PRINCIPLES, pending schema-contract approval. **No implementation in this PR.**
+**Status:** ✅ DESIGN APPROVED & FROZEN 2026-07-15 (envelope contract + OQ-1/2/3 decided). **No implementation in this PR.**
+
+**Freeze record (approver, 2026-07-15):**
+- **Operational Correlation Law (permanent):** every operational event MUST be correlatable through `locatorId`. Execution-specific producers MAY add `operationId`/`stepId`/`pageKey`, but `locatorId` remains the canonical cross-boundary correlation identity. (Added to the conformance checklist.)
+- **OQ-1 → UUID v7** for `eventId` (time-ordered occurrence identity; NOT a correlation key). Not a deterministic hash — an event is an occurrence and deserves its own identity; correlation comes from `locatorId`.
+- **OQ-2 → three streams** (`healing.ndjson`, `resolver.ndjson`, `widget.ndjson`), each record prefixed by the Operational Envelope. Bounded contexts stay independent; analysis joins on the envelope.
+- **OQ-3 → `operationId`** as the neutral canonical run/operation id in the envelope. Producers keep internal terminology (Resolver `executionId`, Healing `runId`, future `batchId`); the envelope normalizes them to `operationId`. Record-time Widget → `operationId: null`.
+- **Reserved layer (no impl now):** `Locator → Operational Events → **Operational Index** → Analytics`. Analytics must not parse raw NDJSON forever; the Operational Index (queryable/replayable/aggregatable) is reserved as an explicit future layer.
 **Date:** 2026-07-15
 **Context:** Platform Readiness Sprint. Establishes the operational data model every downstream capability (validation → dataset → analytics → intelligence) depends on. Per the Phase 2 Charter **schema-first rule**, this must be frozen *before* W0 Track 3 produces real events, or early production data is lost or mis-shaped.
 
@@ -35,13 +42,14 @@
 interface OperationalEnvelope<P> {
   // Envelope schema (independent of producer payload versions)
   envelopeVersion:  1;
-  eventId:          string;        // unique per event — immutability/dedup key (principle 3)
+  eventId:          string;        // UUID v7 — time-ordered OCCURRENCE identity (OQ-1). Not a correlation key.
   producer:         'healing' | 'resolver' | 'widget';   // discriminator (principle 2)
   producerVersion:  number;        // the producer payload's own schema version
 
-  // Identity / correlation (principle 1) — the join surface
-  locatorId:        string;        // UNIVERSAL key — every producer has it
-  executionId:      string | null; // run scope; null for record-time (widget)
+  // Identity / correlation (principle 1 + Operational Correlation Law) — the join surface
+  locatorId:        string;        // UNIVERSAL correlation key — every producer has it (canonical spine)
+  operationId:      string | null; // OQ-3 neutral run/operation id; normalizes resolver.executionId /
+                                   // healing.runId / future batchId. null for record-time (widget).
   stepId:           string | null; // step scope; null for record-time
   pageKey:          string | null; // page scope
 
@@ -94,13 +102,23 @@ The three streams stay separate (their NDJSON files / sinks) but every record ca
 
 This model spans all three bounded contexts and introduces a cross-cutting correlation contract. It is **not** covered by ADR-002/003 (those govern individual payloads). Recommendation: a **new ADR — "Operational Data Model & Correlation Envelope"** governing the envelope, identity model, immutability, and versioning. Per the conformance rule "no ADR without approval," this design *proposes* it; it is not authored until approved.
 
-## 9. Open questions (for the design review — resolve before implementation)
+## 8b. Reserved architecture layer — Operational Index (approver, 2026-07-15)
 
-1. **`eventId` generation** — UUID vs deterministic hash(producer+locatorId+occurredAt)? (Determinism aids dedup/idempotency.)
-2. **Storage layout** — keep three NDJSON streams with the envelope embedded (recommended: preserves producer ownership + existing consumers), or one merged append log partitioned by producer? (§ charter open question — this design leans "three streams, common envelope.")
-3. **Timestamp source of truth** — `occurredAt` set by producer at event time; `persistedAt` at sink write. Confirm clock source (server vs spec-process) for cross-stream ordering.
-4. **`executionId` unification** — Resolver uses `executionId`+`sessionId`; Healing uses `runId`. Confirm one canonical run identifier (recommend `executionId` = the suite run UUID) and map `runId`→`executionId` at the healing emit boundary.
-5. **Widget run-scope** — Widget is record-time (no run). Confirm it stays `executionId: null` (correlates by locatorId only), or whether a "recordingId" is worth adding as a parallel record-time scope.
+```
+Locator  →  Operational Events (3 streams)  →  [ Operational Index ]  →  Analytics
+```
+
+Analytics must never parse raw NDJSON in perpetuity. The **Operational Index** is reserved now (no implementation) as the explicit layer that makes operational events **queryable, replayable, and aggregatable**. Envelope design must not preclude it — the correlation surface (`locatorId` + `operationId` + `occurredAt`) is exactly what an index keys on. Building it is a future Phase-2 Track-A item, not now.
+
+## 9. Open questions — RESOLVED (approver, 2026-07-15)
+
+| OQ | Decision |
+|---|---|
+| 1. `eventId` generation | ✅ **UUID v7** — occurrence identity, time-ordered. Not deterministic hash. Correlation is `locatorId`, not `eventId`. |
+| 2. Storage layout | ✅ **Three streams** (`healing.ndjson`, `resolver.ndjson`, `widget.ndjson`), envelope-per-record. No merged heterogeneous stream. |
+| 3. Timestamp source | `occurredAt` at event time, `persistedAt` at sink write — confirmed; clock source is the emitting process (spec-process for play-time, server for record-time). Cross-stream ordering uses `occurredAt`. |
+| 4. Run-id unification | ✅ **`operationId`** — neutral envelope field normalizing resolver `executionId` / healing `runId` / future `batchId`. Producers keep internal terms. |
+| 5. Widget record-scope | ✅ `operationId: null` for record-time widget (correlates by `locatorId` only). No separate recordingId in v1. |
 
 ## 10. Scope boundary
 

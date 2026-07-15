@@ -11,6 +11,10 @@
 - [ ] **Architecture stays frozen during implementation.** Implement against the approved design; if the design is wrong, escalate — don't quietly evolve it.
 - [ ] **Additive public contracts only** (types, exported functions, event schemas, stored-data shapes) unless the change is explicitly versioned and approved. No field removed/renamed on a live contract.
 
+## Architectural laws (permanent — apply to all operational/telemetry work)
+
+- [ ] **Operational Correlation Law** (frozen 2026-07-15, PR-3). Every operational event MUST be correlatable through **`locatorId`** — the Locator repository is the canonical cross-boundary correlation spine. Execution-specific producers MAY additionally provide `operationId` / `stepId` / `pageKey`, but `locatorId` remains the canonical correlation identity. New producers join here; no event is emitted that cannot be correlated by `locatorId`.
+
 ## Design discipline
 
 - [ ] **Reuse before invent.** A new capability must reuse existing abstractions (`frameChain`, `shadowHostChain`, `canonicalizeFrameChain`, `scoreCandidates`, the strategy registry, `buildLocatorExpr`, …) before introducing a parallel mechanism. Delegation over duplication.
