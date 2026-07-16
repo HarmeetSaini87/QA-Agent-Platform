@@ -14,6 +14,7 @@
 ## Architectural laws (permanent — apply to all operational/telemetry work)
 
 - [ ] **Operational Correlation Law** (frozen 2026-07-15, PR-3). Every operational event MUST be correlatable through **`locatorId`** — the Locator repository is the canonical cross-boundary correlation spine. Execution-specific producers MAY additionally provide `operationId` / `stepId` / `pageKey`, but `locatorId` remains the canonical correlation identity. New producers join here; no event is emitted that cannot be correlated by `locatorId`.
+- [ ] **Partitioning Law** (frozen 2026-07-16, PR-3 addendum). Operational datasets are partitioned by **`occurredAt`**, never `persistedAt` — a partition answers *"what happened on day X"*, not *"what was flushed on day X"*. Correlated events must stay co-located: partitioning on write time splits one logical operation across partitions whenever a producer buffers or flushes late. Any new sink, index, or archive tier keys its partitions on `occurredAt`.
 
 ## Design discipline
 

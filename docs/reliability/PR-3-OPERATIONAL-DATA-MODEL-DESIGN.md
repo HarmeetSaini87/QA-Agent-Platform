@@ -7,6 +7,10 @@
 - **OQ-2 → three streams** (`healing.ndjson`, `resolver.ndjson`, `widget.ndjson`), each record prefixed by the Operational Envelope. Bounded contexts stay independent; analysis joins on the envelope.
 - **OQ-3 → `operationId`** as the neutral canonical run/operation id in the envelope. Producers keep internal terminology (Resolver `executionId`, Healing `runId`, future `batchId`); the envelope normalizes them to `operationId`. Record-time Widget → `operationId: null`.
 - **Reserved layer (no impl now):** `Locator → Operational Events → **Operational Index** → Analytics`. Analytics must not parse raw NDJSON forever; the Operational Index (queryable/replayable/aggregatable) is reserved as an explicit future layer.
+
+**Addendum (approver, 2026-07-16 — WP-O2 implementation):**
+- **Partitioning Law (permanent):** operational datasets are partitioned by **`occurredAt`**, never `persistedAt`. A partition answers *"what happened on day X"*, not *"what was flushed on day X"*. This is a consequence of the frozen model, not a new rule: OQ-3 already fixes cross-stream ordering to `occurredAt`, and the Operational Correlation Law joins the three streams by occurrence — so partitioning on write time would split one logical operation across two partitions whenever a producer buffers or flushes late (widget 10:59:58 / healing 11:00:01 → healing flushed 11:00:31 must not land in a different partition). (Added to the conformance checklist.)
+
 **Date:** 2026-07-15
 **Context:** Platform Readiness Sprint. Establishes the operational data model every downstream capability (validation → dataset → analytics → intelligence) depends on. Per the Phase 2 Charter **schema-first rule**, this must be frozen *before* W0 Track 3 produces real events, or early production data is lost or mis-shaped.
 
