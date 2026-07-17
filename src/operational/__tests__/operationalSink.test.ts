@@ -100,6 +100,19 @@ describe('OS-1xx NDJSON record shape', () => {
     expect(raw.trim().split('\n')).toHaveLength(2);
   });
 
+  it('OS-105: an UN-AWAITED batch lands in emit order — emit() completes synchronously', () => {
+    // Producers emit fire-and-forget and never await. Nothing here awaits, on
+    // purpose: if emit() ever yields internally (e.g. `await fsp.mkdir`), the
+    // batch races and lands out of order, and the process can exit between
+    // emit() and the write. Both hazards are what this pins.
+    const sink = new NDJSONOperationalSink(baseDir);
+    void sink.emit(envelope({ locatorId: 'loc-1' }));
+    void sink.emit(envelope({ locatorId: 'loc-2' }));
+    void sink.emit(envelope({ locatorId: 'loc-3' }));
+    // Read immediately, with no tick in between — the records must already be there.
+    expect(readStream('healing').map((r: any) => r.locatorId)).toEqual(['loc-1', 'loc-2', 'loc-3']);
+  });
+
   it('OS-104: creates the partition directory on first write (no upfront setup)', async () => {
     const sink = new NDJSONOperationalSink(baseDir);
     expect(fs.existsSync(path.join(baseDir, 'healing'))).toBe(false);

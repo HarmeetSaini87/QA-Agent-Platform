@@ -22,6 +22,7 @@ import { runs } from './state';
 import { jiraDecryptToken } from './jira-helpers';
 import type { AppSettings } from '../../data/types';
 import { DEFAULT_NOTIFICATION_SETTINGS } from '../../data/types';
+import { emitHealingEvents } from '../../operational/producers/healingProducer';
 import { listDbConnections } from '../../data/db-connection-store';
 import { dbDecryptPassword } from './db-crypto';
 
@@ -520,6 +521,12 @@ function attachHealEvents(record: RunRecord): void {
   record.healEvents = enriched;
   const logFile = path.resolve('data', 'healing-log.ndjson');
   try { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile, enriched.map(e => JSON.stringify(e)).join('\n') + '\n'); } catch { /* skip */ }
+  // Operational Platform (WP-O3): additive fire-and-forget emit at the heal-log
+  // persistence boundary. Mirrors the healing-log write above onto the frozen
+  // PR-3 envelope; all mapping lives in the operational context. Returns void and
+  // never throws (ADR-002) — the heal-log write above remains the engine's own
+  // record and is unaffected.
+  emitHealingEvents(enriched);
   logger.info(`[heal] Run ${record.runId}: ${enriched.length} heal event(s) attached`);
 }
 

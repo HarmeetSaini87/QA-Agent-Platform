@@ -38,7 +38,6 @@
  */
 
 import * as fs   from 'fs';
-import * as fsp  from 'fs/promises';
 import * as path from 'path';
 import { validateOperationalEnvelope } from './operationalEnvelopeValidator';
 import type { OperationalEnvelope } from './types/operationalEnvelope';
@@ -82,9 +81,18 @@ export class NDJSONOperationalSink implements OperationalSink {
       // empty partition directory behind.
       const line     = JSON.stringify(envelope) + '\n';
       const filePath = this._filePath(envelope);
-      await fsp.mkdir(path.dirname(filePath), { recursive: true });
-      // Synchronous append: eliminates the async-shutdown race where the process
-      // exits before the final appendFile() promise resolves. Negligible per event.
+      // FULLY SYNCHRONOUS — deliberately. emit() runs to completion before it
+      // returns, which buys two things an `await fsp.mkdir` cannot:
+      //   1. No shutdown race. An await here reopens the exact window the sync
+      //      append exists to close: a process exiting between emit() and the
+      //      mkdir resolving loses the record.
+      //   2. Deterministic order. Producers emit a batch fire-and-forget without
+      //      awaiting; an await here makes the batch race and land out of order,
+      //      whichever mkdir resolves first.
+      // Cost is one cheap mkdir syscall per event — and we already block on the
+      // append, so the async mkdir bought nothing while keeping both hazards.
+      // This mirrors the engine's own heal-log write (run-spawner.ts).
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
       fs.appendFileSync(filePath, line, 'utf8');
     } catch (e) {
       console.warn('[NDJSONOperationalSink] Failed to persist envelope:', (e as Error).message);
