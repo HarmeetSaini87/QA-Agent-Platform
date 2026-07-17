@@ -42,16 +42,36 @@ import type { ResolutionEvent } from '../../data/types';
 // counted. At W0 this answers "how much resolver telemetry is uncorrelatable?"
 // with a number instead of a guess — and if that number is large, it is evidence
 // the Law (or the envelope) needs revisiting, which is an ADR conversation.
+//
+// These are an Operational KPI, not debug output: a raw skip count means nothing
+// without the denominator, so the emitted count and the rate are exposed too.
 let _skipped = 0;
+let _emitted = 0;
 
-/** How many resolver events were skipped as uncorrelatable since last reset. */
+/** Resolver events skipped as uncorrelatable (no usable locatorId) since last reset. */
 export function resolverSkipCount(): number {
   return _skipped;
 }
 
-/** Reset the skip counter (tests, or per-run reporting). */
-export function resetResolverSkipCount(): void {
+/** Resolver events successfully handed to the sink since last reset. */
+export function resolverEmitCount(): number {
+  return _emitted;
+}
+
+/**
+ * Fraction of resolver events dropped for being uncorrelatable, 0..1.
+ * Returns 0 when nothing has been seen — an untouched resolver has no loss,
+ * and 0/0 must not surface as NaN in a KPI.
+ */
+export function resolverSkipRate(): number {
+  const total = _skipped + _emitted;
+  return total === 0 ? 0 : _skipped / total;
+}
+
+/** Reset all resolver KPI counters (tests, or per-run reporting). */
+export function resetResolverCounters(): void {
   _skipped = 0;
+  _emitted = 0;
 }
 
 /**
@@ -101,6 +121,7 @@ export function emitResolverEvents(
         _skipped++;
         continue;
       }
+      _emitted++;
       void Promise.resolve(sink.emit(envelope))
         .catch(e => console.warn('[resolverProducer] emit failed:', (e as Error)?.message));
     } catch (e) {

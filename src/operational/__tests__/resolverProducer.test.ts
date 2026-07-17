@@ -24,7 +24,9 @@ import {
   toResolverEnvelope,
   emitResolverEvents,
   resolverSkipCount,
-  resetResolverSkipCount,
+  resolverEmitCount,
+  resolverSkipRate,
+  resetResolverCounters,
 } from '../producers/resolverProducer';
 import { MemoryOperationalSink, NDJSONOperationalSink } from '../operationalSink';
 import { validateOperationalEnvelope } from '../operationalEnvelopeValidator';
@@ -55,7 +57,7 @@ function event(over: Partial<ResolutionEvent> = {}): ResolutionEvent {
   } as ResolutionEvent;
 }
 
-beforeEach(() => resetResolverSkipCount());
+beforeEach(() => resetResolverCounters());
 afterEach(()  => vi.restoreAllMocks());
 
 // ── RP-1xx: mapping ───────────────────────────────────────────────────────────
@@ -127,6 +129,46 @@ describe('RP-2xx Correlation Law — uncorrelatable events are skipped, and coun
   it('RP-205: correlatable events do not increment the skip counter', () => {
     emitResolverEvents([event(), event()], new MemoryOperationalSink());
     expect(resolverSkipCount()).toBe(0);
+  });
+
+  it('RP-208: emitted events are counted — a skip count has no meaning without its denominator', () => {
+    emitResolverEvents([event(), event(), event()], new MemoryOperationalSink());
+    expect(resolverEmitCount()).toBe(3);
+  });
+
+  it('RP-209: skipRate is skipped / total (1 of 4 uncorrelatable = 0.25)', () => {
+    emitResolverEvents(
+      [event(), event({ locatorId: null }), event(), event()],
+      new MemoryOperationalSink(),
+    );
+    expect(resolverSkipCount()).toBe(1);
+    expect(resolverEmitCount()).toBe(3);
+    expect(resolverSkipRate()).toBe(0.25);
+  });
+
+  it('RP-210: skipRate is 0 — not NaN — before anything is seen', () => {
+    // 0/0 must never surface as NaN in a KPI: an untouched resolver has no loss.
+    expect(resolverSkipRate()).toBe(0);
+  });
+
+  it('RP-211: an all-skipped batch reports a skipRate of 1', () => {
+    emitResolverEvents([event({ locatorId: null }), event({ locatorId: null })], new MemoryOperationalSink());
+    expect(resolverSkipRate()).toBe(1);
+  });
+
+  it('RP-212: reset clears BOTH counters, not just skips', () => {
+    emitResolverEvents([event(), event({ locatorId: null })], new MemoryOperationalSink());
+    resetResolverCounters();
+    expect([resolverSkipCount(), resolverEmitCount(), resolverSkipRate()]).toEqual([0, 0, 0]);
+  });
+
+  it('RP-213: a sink failure still counts as emitted — the producer did its job', () => {
+    // The KPI measures correlation loss at the PRODUCER, not sink health. Sink
+    // failures are a different signal and must not inflate the skip rate.
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    emitResolverEvents([event()], { emit: () => Promise.reject(new Error('x')) } as any);
+    expect(resolverEmitCount()).toBe(1);
+    expect(resolverSkipRate()).toBe(0);
   });
 
   it('RP-206: skipping is silent per-event — no console warn for an EXPECTED condition', () => {

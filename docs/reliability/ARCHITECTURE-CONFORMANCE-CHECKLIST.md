@@ -15,6 +15,8 @@
 
 - [ ] **Operational Correlation Law** (frozen 2026-07-15, PR-3). Every operational event MUST be correlatable through **`locatorId`** — the Locator repository is the canonical cross-boundary correlation spine. Execution-specific producers MAY additionally provide `operationId` / `stepId` / `pageKey`, but `locatorId` remains the canonical correlation identity. New producers join here; no event is emitted that cannot be correlated by `locatorId`.
 - [ ] **Partitioning Law** (frozen 2026-07-16, PR-3 addendum). Operational datasets are partitioned by **`occurredAt`**, never `persistedAt` — a partition answers *"what happened on day X"*, not *"what was flushed on day X"*. Correlated events must stay co-located: partitioning on write time splits one logical operation across partitions whenever a producer buffers or flushes late. Any new sink, index, or archive tier keys its partitions on `occurredAt`.
+- [ ] **Payload Authority Law** (frozen 2026-07-16, WP-O4). The **payload is authoritative; the envelope is never the source of truth.** Envelope correlation fields (`locatorId`, `operationId`, `stepId`, `pageKey`) **duplicate** payload data — they never move or replace it. Every payload must remain a complete, standalone producer record that is readable without the envelope. Corollary — **producer neutrality**: the Operational Platform wraps, correlates and persists, and does nothing else. A payload read back off disk is byte-identical to what the producer emitted: no rewriting, no defaulting, no coercion of nulls, and **no filtering to a known schema** (unknown/future payload fields must survive, so producers can evolve without the platform releasing). Pinned by RP-5xx.
+- [ ] **Derived Artifact Law** (frozen 2026-07-16, WP-O6). The **Operational Index is a derived artifact.** It must always be rebuildable from the NDJSON streams alone, and is never the source of truth. The streams are authoritative and append-only; the index may be deleted and reconstructed at any time with no loss. Nothing may write operational state that exists *only* in the index. Applies equally to any future analytics/aggregation tier.
 
 ## Design discipline
 
@@ -25,6 +27,13 @@
 ## Testing & regression
 
 - [ ] **Baseline tests before production changes.** Pin current behavior first (WP-1/WP-2 model), so any change has a regression tripwire.
+- [ ] **Regression evidence rule** (frozen 2026-07-16). Regression evidence is exactly these four, all required:
+  1. The WP's own suite is green (and stable — run it repeatedly; a pass that only happens sometimes is not a pass).
+  2. The **directly affected** suites are **identical** before and after — same tests, same result, measured by name.
+  3. `tsc` is clean (0 errors).
+  4. Producer-neutrality / architectural invariants are green.
+
+  **The total failure count is NOT a regression gate — do not report it as one.** Measured 2026-07-16 on this repo: two runs of *identical code* both reported 65 failures, but only **37 were the same tests** — 28 rotated between runs. Equal counts do not prove equal membership, so an unchanged total can hide a real regression behind an equal-sized flake, and a changed total can look like a regression that is only noise. Compare failing test **names** in the affected suites, never the tally.
 - [ ] **Qualification gate green before advancing.** The WP's suites pass; the deterministic regression baseline is unchanged (know your flaky set and isolate it — don't let it mask a real regression).
 - [ ] **Behavioral coverage for browser-context code.** Prefer extract-and-execute against mocks over string assertions; do not add a heavyweight browser/DOM dependency without approval.
 - [ ] **Every new capability ships with tests in the same WP.** No "tests later."
