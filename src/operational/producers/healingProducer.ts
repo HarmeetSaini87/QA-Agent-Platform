@@ -26,10 +26,22 @@
 import { makeOperationalEnvelope } from '../operationalEnvelopeFactory';
 import { defaultOperationalNDJSONSink, type OperationalSink } from '../operationalSink';
 import type { OperationalEnvelope } from '../types/operationalEnvelope';
+import type { IndexExtractor } from '../index/indexTypes';
 import type { HealEvent } from '../../ui/helpers/types';
 
 /** Payload schema version — evolves independently of the envelope version. */
 export const HEALING_PRODUCER_VERSION = 1;
+
+/**
+ * Healing's secondary index keys (WP-O6). Owned HERE, not by the index: the
+ * index core must never learn a payload shape (Payload Authority Law), so when
+ * HealEvent evolves this function changes and the index does not.
+ * Pure, total, never throws — `null` means "absent for this event".
+ */
+export const healingIndexExtractor: IndexExtractor = (payload: unknown) => {
+  const p = payload as Partial<HealEvent> | null | undefined;
+  return { tier: p?.tier ?? null };
+};
 
 /**
  * Map a HealEvent onto an OperationalEnvelope. Pure — no I/O, no validation

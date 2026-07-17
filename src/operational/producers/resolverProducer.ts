@@ -30,7 +30,22 @@
 import { makeOperationalEnvelope } from '../operationalEnvelopeFactory';
 import { defaultOperationalNDJSONSink, type OperationalSink } from '../operationalSink';
 import type { OperationalEnvelope } from '../types/operationalEnvelope';
+import type { IndexExtractor } from '../index/indexTypes';
 import type { ResolutionEvent } from '../../data/types';
+
+/**
+ * Resolver's secondary index keys (WP-O6). Owned HERE, not by the index: the
+ * index core must never learn a payload shape (Payload Authority Law), so when
+ * ResolutionEvent evolves this function changes and the index does not.
+ * Pure, total, never throws — `null` means "absent for this event".
+ */
+export const resolverIndexExtractor: IndexExtractor = (payload: unknown) => {
+  const p = payload as Partial<ResolutionEvent> | null | undefined;
+  return {
+    decision:     p?.decision     ?? null,
+    winnerSource: p?.winnerSource ?? null,
+  };
+};
 
 // ── Correlation Law skip counter ──────────────────────────────────────────────
 // ResolutionEvent.locatorId is `string | null` — unlike HealEvent, the resolver
