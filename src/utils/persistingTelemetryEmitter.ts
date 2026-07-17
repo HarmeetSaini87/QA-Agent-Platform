@@ -25,6 +25,7 @@ import       { EVENT_SCHEMA_VERSION }                from '../data/types';
 import type { TelemetryEmitter }                     from './resolutionCoordinator';
 import type { TelemetrySink }                        from './telemetrySink';
 import       { defaultNDJSONSink }                   from './telemetrySink';
+import       { emitResolverEvents }                  from '../operational/producers/resolverProducer';
 
 // ── Version constants ──────────────────────────────────────────────────────────
 // Increment these when the resolver logic or default policies change.
@@ -72,6 +73,13 @@ export class PersistingTelemetryEmitter implements TelemetryEmitter {
     this.sink.persist(event).catch(e => {
       console.warn('[PersistingTelemetryEmitter] Sink error:', (e as Error).message);
     });
+    // Operational Platform (WP-O4): additive fire-and-forget emit at this same
+    // persistence boundary. Wraps the SAME ResolutionEvent in the frozen PR-3
+    // envelope for cross-producer correlation; all mapping lives in the
+    // operational context. Returns void and never throws (ADR-002). The
+    // resolver's own telemetry stream above is unaffected and remains its
+    // record — this duplicates, it does not divert.
+    emitResolverEvents([event]);
   }
 
   private _transform(t: ResolutionTelemetry): ResolutionEvent {

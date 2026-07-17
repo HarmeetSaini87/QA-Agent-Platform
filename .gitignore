@@ -107,6 +107,10 @@ data/api-snapshots/
 data/healing-log.ndjson
 data/nl-log.ndjson
 data/prescan/
+# Operational Platform NDJSON streams (WP-O2/O3/O4) — runtime output, same class
+# as data/healing-log.ndjson above. Written by NDJSONOperationalSink at
+# data/operational/<producer>/<YYYY>/<MM>/<date>.ndjson.
+data/operational/
 
 # Backup folder
 .bak/
