@@ -48,6 +48,23 @@ Tool table → **[docs/CODE_GRAPH_TOOLS.md](docs/CODE_GRAPH_TOOLS.md)**.
 
 ---
 
+## 📍 CURRENT WORK — Operational Platform (2026-07-17)
+
+Branch `phase0-heal-safety`. All commits **local** (no upstream — never pushed).
+`✅ O1 → O2 → O2.5 → O3 → MF-03 → O4 → O6` (`c6d9ff4`) → **WP-O7 (Analytics APIs) is next.**
+`src/operational` 194/194 green, tsc 0.
+
+- **Engine is FROZEN** — Operational Platform is additive emit only, at existing persistence boundaries.
+- **Parked WIP — do NOT pull in:** `resolverMode`/`RESOLVER_MODE` in `run-spawner.ts`, `data/types.ts`,
+  `codegenGenerator.ts`. Separate Resolver canonicalization. Use hunk surgery to keep it unstaged.
+- **Do NOT run the full test suite** — the total failure count is not regression evidence (see the
+  regression evidence rule in the conformance checklist). Scoped suites only.
+
+**Full state, laws, decisions, gotchas, open workstreams (PR-G1, MF-04) →
+[docs/reliability/OPERATIONAL-PLATFORM-STATUS.md](docs/reliability/OPERATIONAL-PLATFORM-STATUS.md)** — read this first when resuming.
+
+---
+
 ## ⚠️ ACTIVE PROJECT — DEV INSTANCE (port 3003)
 
 **This is `qa-agent-platform-dev`.** `localhost:3003` and `qa-launchpad.test` are the SAME
