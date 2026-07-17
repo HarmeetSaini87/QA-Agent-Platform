@@ -58,6 +58,20 @@ docs/*
 !docs/superpowers/
 docs/superpowers/*
 !docs/superpowers/specs/
+# CLAUDE.md governance split (2026-07-16). CLAUDE.md is tracked and ships, so every
+# doc its DOC INDEX points at MUST track too — a tracked file referencing an ignored
+# one is how docs/SDET_GUIDE.md and docs/ARCHIVED_FEATURE_NOTES.md silently rotted
+# (referenced for months, never committable). Same failure class as the PR-2B
+# untracked-Widget discovery. Anything added to CLAUDE.md's DOC INDEX belongs here.
+!docs/ARCHIVED_FEATURE_NOTES.md
+!docs/PLATFORM_MODULE_INDEX.md
+!docs/RCA_HISTORY.md
+!docs/RECORDER_PIPELINE.md
+!docs/CODE_GRAPH_TOOLS.md
+# Product artifact, referenced by CLAUDE.md but never tracked — present on disk
+# only, so a fresh clone lost it. Per the PR-2B rule above, product artifacts are
+# version-controlled.
+!docs/PRODUCT_BACKLOG.md
 
 # Temp files
 tmp_*.json

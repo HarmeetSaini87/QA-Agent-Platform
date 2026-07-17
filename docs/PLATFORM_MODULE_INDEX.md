@@ -1,0 +1,62 @@
+# Platform Module Index — Specs, Plans & Shipped Modules
+
+> Extracted verbatim from `CLAUDE.md` (2026-07-16). Pointers to per-feature
+> specs, plans and shipped module notes. Open when working on that feature.
+
+> **📋 See [docs/API.md](docs/API.md) — complete REST API reference: all routes, auth middleware, request/response shapes.**
+> **📋 See [docs/HTTPS_SETUP.md](docs/HTTPS_SETUP.md) — optional HTTPS/TLS setup: nginx, IIS, self-signed, Certbot. HTTP is default and valid for on-premise.**
+> **📋 See [docs/INSTALLATION_GUIDE.md](docs/INSTALLATION_GUIDE.md) — customer installation: one-command installers, demo seed data, SMTP config, HTTPS pointer.**
+> **📋 See [docs/DEBUGGER_QUICK_REFERENCE.md](docs/DEBUGGER_QUICK_REFERENCE.md) — debugger ops, orphan cleanup, screenshot sync, server restart procedure.**
+> **📋 See [docs/LICENSING_PLAN.md](docs/LICENSING_PLAN.md) — commercial licensing: 3 tiers, 3 phases, P1 active (license key infra, feature gates, seat enforcement, Admin UI).**
+> **📋 See [docs/PRODUCT_BACKLOG.md](docs/PRODUCT_BACKLOG.md) — feature backlog and priority queue.**
+> **📋 See [docs/SDET_GUIDE.md](docs/SDET_GUIDE.md) — full architecture, module map, new utility modules, troubleshooting.**
+> **📋 See [docs/DEPLOYMENT_CICD.md](docs/DEPLOYMENT_CICD.md) — CI/CD pipeline setup and deployment guide.**
+> **📋 See [docs/superpowers/specs/2026-04-20-component-subcomponent-design.md](docs/superpowers/specs/2026-04-20-component-subcomponent-design.md) — Component/Subcomponent feature design spec (approved, pending implementation). Only use when user asks to implement this feature.**
+> **📋 See [docs/superpowers/plans/2026-04-20-component-subcomponent.md](docs/superpowers/plans/2026-04-20-component-subcomponent.md) — Step-by-step implementation plan for Component/Subcomponent (8 tasks, checkbox-tracked). Only use when user says to execute/implement this plan.**
+> **📋 See [docs/superpowers/specs/2026-05-02-api-testing-design.md](docs/superpowers/specs/2026-05-02-api-testing-design.md) — API Testing Module design spec (v2.0, approved, ready for implementation).**
+> **📋 See [docs/superpowers/plans/2026-05-02-api-testing-phase1.md](docs/superpowers/plans/2026-05-02-api-testing-phase1.md) — API Testing Phase 1 plan: Foundations (Wks 1–2) — types, store, CRUD routes, encryption.**
+> **📋 See [docs/superpowers/plans/2026-05-02-api-testing-phase2.md](docs/superpowers/plans/2026-05-02-api-testing-phase2.md) — API Testing Phase 2 plan: Engine Core (Wks 3–4) — DAG, runner, assertions, auth, variable resolution.**
+> **📋 See [docs/superpowers/plans/2026-05-02-api-testing-phase3.md](docs/superpowers/plans/2026-05-02-api-testing-phase3.md) — API Testing Phase 3 plan: Import Engines (Wk 5) — OpenAPI, Postman, cURL.**
+> **📋 See [docs/superpowers/plans/2026-05-02-api-testing-phase4.md](docs/superpowers/plans/2026-05-02-api-testing-phase4.md) — API Testing Phase 4 plan: Frontend + Integration (Wks 6–8) — 3 UI modules, flakiness, Jira, self-healing, suite runner, HAR viewer.**
+> **📋 See [docs/superpowers/plans/2026-05-02-api-testing-phase5.md](docs/superpowers/plans/2026-05-02-api-testing-phase5.md) — API Testing Phase 5 plan: Advanced (Wks 9–11) — baselines, contract drift, Faker data, pre/post scripts.**
+> **📋 See [docs/superpowers/specs/2026-05-16-phase-d-step5-workflow-graph-projection-design.md](docs/superpowers/specs/2026-05-16-phase-d-step5-workflow-graph-projection-design.md) — Phase D Step 5: Workflow Graph Projection design spec (approved, pending implementation). Read-only graph projection contracts, builder, service, GET /api/workflows/:collectionId/graph endpoint.**
+> **📋 See [docs/superpowers/plans/2026-05-16-phase-d-step5-workflow-graph-projection.md](docs/superpowers/plans/2026-05-16-phase-d-step5-workflow-graph-projection.md) — Phase D Step 5 implementation plan (11 tasks). **COMPLETE as of 2026-05-17.**
+> **📋 See [docs/superpowers/plans/2026-05-17-phase-d-step8-api-flakiness-analytics.md](docs/superpowers/plans/2026-05-17-phase-d-step8-api-flakiness-analytics.md) — Phase D Step 8 implementation plan (12 tasks). **COMPLETE as of 2026-05-17.**
+> **📋 See [docs/superpowers/plans/2026-05-19-phase-d-step9-api-defect-intelligence.md](docs/superpowers/plans/2026-05-19-phase-d-step9-api-defect-intelligence.md) — Phase D Step 9 implementation plan (11 tasks). **COMPLETE as of 2026-05-19.**
+> **📋 See [docs/superpowers/plans/2026-05-19-phase-d-step10-suite-orchestration.md](docs/superpowers/plans/2026-05-19-phase-d-step10-suite-orchestration.md) — Phase D Step 10 implementation plan (10 tasks). **COMPLETE as of 2026-05-19.**
+> **📋 See [docs/superpowers/plans/2026-05-19-phase-d-step11-observability-replay.md](docs/superpowers/plans/2026-05-19-phase-d-step11-observability-replay.md) — Phase D Step 11 implementation plan (8 tasks). **COMPLETE as of 2026-05-19.**
+> **📋 See [docs/superpowers/plans/2026-05-20-phase-d-step12-distributed-execution-readiness.md](docs/superpowers/plans/2026-05-20-phase-d-step12-distributed-execution-readiness.md) — Phase D Step 12 implementation plan (8 tasks). **COMPLETE as of 2026-05-20.**
+> **📋 See [docs/superpowers/plans/2026-05-20-phase-d-step13-enterprise-governance.md](docs/superpowers/plans/2026-05-20-phase-d-step13-enterprise-governance.md) — Phase D Step 13 implementation plan (8 tasks). **COMPLETE as of 2026-05-20.**
+> **📋 See [docs/superpowers/plans/2026-05-21-phase-d-step14-ai-workflow-intelligence.md](docs/superpowers/plans/2026-05-21-phase-d-step14-ai-workflow-intelligence.md) — Phase D Step 14 implementation plan (8 tasks). **COMPLETE as of 2026-05-21.**
+> **📋 See [docs/superpowers/plans/2026-05-22-phase-d-step15-ai-remediation-governance.md](docs/superpowers/plans/2026-05-22-phase-d-step15-ai-remediation-governance.md) — Phase D Step 15 implementation plan (8 tasks). **COMPLETE as of 2026-05-22.**
+> **📋 Phase E Step 1 — Runtime Performance Optimization & Scalability Hardening. **COMPLETE as of 2026-05-22.** Module: `src/api-performance/`. 26 tests passing.
+> **📋 Phase E Step 2 — Persistence Layer Evolution & Scalable Storage Abstraction. **COMPLETE as of 2026-05-22.** Module: `src/api-persistence/`. 24 tests passing.
+> **📋 Phase E Step 3 — Distributed Queue Orchestration & Scalable Worker Execution Foundation. **COMPLETE as of 2026-05-22.** Module: `src/api-orchestration/`. 26 tests passing.
+> **📋 Phase E Step 4 — Security Hardening, Secret Governance & Compliance-Ready Execution Controls. **COMPLETE as of 2026-05-22.** Module: `src/api-security/`. 33 tests passing.
+> **📋 Phase E Step 5 — Enterprise Graph Editor Evolution & Controlled Visual Workflow Authoring. **COMPLETE as of 2026-05-22.** Module: `src/api-graph-editor/`. 32 tests passing.
+> **📋 Phase E Step 6 — Cloud-Native Execution Platform, Kubernetes Readiness & Elastic Enterprise Scaling. **COMPLETE as of 2026-05-22.** Module: `src/api-cloud/`. 34 tests passing.
+> **📋 Phase E Step 7 — Enterprise Analytics Platform, SLA Intelligence & Advanced Operational Insights. **COMPLETE as of 2026-05-22.** Module: `src/api-analytics/`. 31 tests passing.
+> **📋 Phase E Step 8 — Enterprise Plugin Ecosystem, SDK Extensibility & Integration Marketplace Foundation. **COMPLETE as of 2026-05-22.** Module: `src/api-plugins/`. 27 tests passing.
+> **📋 Phase E Step 9 — Enterprise Collaboration Platform, Shared Workflow Intelligence & Organization-Scale QA Operations. **COMPLETE as of 2026-05-22.** Module: `src/api-collaboration/`. 30 tests passing.
+> **📋 Phase E Step 10 — Enterprise AI QA Copilot, Predictive Intelligence & Controlled Autonomous Operations Foundation. **COMPLETE as of 2026-05-22.** Module: `src/api-copilot/`. 42 tests passing.
+> **📋 Phase E Step 11 — Autonomous Enterprise QA Operations, Policy-Governed Self-Healing & Adaptive Orchestration Evolution. **COMPLETE as of 2026-05-22.** Module: `src/api-autonomous/`. 50 tests passing.
+> **📋 Phase E Step 12 — Enterprise Federated QA Platform, Cross-Organization Intelligence & Global Orchestration Fabric. **COMPLETE as of 2026-05-22.** Module: `src/api-federation/`. 47 tests passing.
+> **📋 Phase E Step 13 — Enterprise QA Operating Mesh, Autonomous Knowledge Fabric & Adaptive Global Reliability Intelligence. **COMPLETE as of 2026-05-22.** Module: `src/api-mesh/`. 48 tests passing.
+> **📋 Phase E Step 14 — Enterprise Operational Cognition Platform, Governed Self-Optimization & Global Reliability Governance Fabric. **COMPLETE as of 2026-05-22.** Module: `src/api-cognition/`. 49 tests passing.
+> **📋 Phase E Step 15 — Enterprise Autonomous Reliability Fabric, Global QA Governance Mesh & Explainable Adaptive Operations Platform. **COMPLETE as of 2026-05-22.** Module: `src/api-reliability/`. 60 tests passing.
+> **📋 Phase E Step 16 — Enterprise QA Neural Governance Fabric, Adaptive Reliability Federation & Explainable Global Operational Intelligence. **COMPLETE as of 2026-05-22.** Module: `src/api-opfabric/`. 62 tests passing.
+> **📋 Phase E Step 17 — Enterprise Execution Knowledge Graph, Semantic QA Intelligence & Contextual Operational Reasoning Fabric. **COMPLETE as of 2026-05-22.** Module: `src/api-semknow/`. 67 tests passing.
+> **📋 Phase E Step 18 — Multi-Region Resilience, Disaster Recovery & Global Execution Continuity Fabric. **COMPLETE as of 2026-05-22.** Module: `src/api-resilience/`. 65 tests passing.
+> **📋 Phase E Step 19 — Enterprise Governance Automation, Compliance Intelligence & Policy-Orchestrated QA Trust Fabric. **COMPLETE as of 2026-05-22.** Module: `src/api-govautomation/`. 68 tests passing.
+> **📋 Phase E Step 20 — Unified Enterprise QA Operating System Completion, Platform Consolidation & Governed Global Reliability Fabric. **COMPLETE as of 2026-05-22.** Module: `src/api-qaos/`. 67 tests passing.
+> **📋 Phase F (Tracks 1–4) — Debugger Engine, AI Generators, Example Plugins & Test Guide Enrichment. **COMPLETE as of 2026-05-22.**
+> - Track 1: Phase C live `ExecutionCoordinator` bridge. `USE_COORDINATOR=true` feature flag. Routes: `GET /api/coordinator/health`, `GET /api/api-runs/:runId/coordinator-state`, `POST /api/api-runs/:runId/cancel`, `POST /api/api-runs/:runId/replay-node-context`. Module: `src/api-runtime/execution-coordinator/coordinator-bridge.ts`.
+> - Track 2a: Debugger Engine. Module: `src/api-runtime/debugger-engine/`. Routes: `GET /api/api-runs/:runId/timeline`, `GET /api/api-runs/:runId/variable-trace`, `POST /api/api-runs/:runId/replay-node`, `POST /api/api-runs/:runId/replay-workflow`.
+> - Track 2b/2c: AI engines. `negative-test-generator.ts` (5 strategies). `assertion-suggester.ts` (4 suggestion types). Routes: `POST /api/ai-intelligence/collections/:id/generate-negative-tests`, `POST /api/ai-intelligence/steps/:stepId/suggest-assertions`. Module: `src/api-intelligence/engines/`.
+> - Track 3: Phase F health alias `GET /api/api-runtime/health`. Example plugins: `custom-bearer-auth.plugin.ts`, `custom-json-assertion.plugin.ts`. Route: `GET /api/plugins/examples`. Module: `src/api-plugins/examples/`.
+> - Track 4: `API_TESTING_TEST_GUIDE.md` enriched with 8 new test categories TC-341–TC-416 (416 total).
+> **📋 D365 Demo Adapter — Plan ready 2026-06-11. NOT YET IMPLEMENTED.** Self-contained adapter module under `src/d365/`. Zero impact on existing code. Plan: `docs/superpowers/plans/2026-06-11-d365-demo-adapter.md`. 9 tasks: contracts, Azure AD auth, D365 locators, DataVerse client, Express routes, server wiring, frontend tab, nav registration, demo verification. Long-term D365 vertical backlog: `docs/PRODUCT_BACKLOG.md` § BL-D365-001.
+> **📋 Mobile Testing (BL-GTM-001) — COMPLETE as of 2026-06-08.** New `Mobile Testing` nav tab. Module: `src/mobile/`. Routes: `GET /api/mobile/devices`, `POST /api/mobile/run`, `GET /api/mobile/runs`, `GET /api/mobile/run/:runId`, `POST /api/mobile/upload-app`, `POST /api/mobile/generate-test`, `GET /api/mobile/providers/status`, `POST /api/mobile/config`. UI: `33-mobile-testing.js`. Locator selectorType extended with 5 mobile types (`accessibility-id`, `android-uiautomator`, `class-chain`, `resource-id`, `predicate-string`). RunRecord extended with 5 mobile fields (`platform`, `device`, `deviceOS`, `mobileProvider`, `matrixRunId`). Execution history device column, HTML report device meta, and Test Intelligence Device Coverage KPI card added (all additive). Credentials: `data/mobile-config.json` (AES-256-GCM). Cloud providers (pCloudy/LambdaTest/BrowserStack) stub-implemented — full wire-up in Phase 2.
+
+---
+
