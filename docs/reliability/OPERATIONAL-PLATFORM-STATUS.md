@@ -3,9 +3,9 @@
 
 ## Where we are
 
-`✅ O1 → ✅ O2 → ✅ O2.5 → ✅ O3 → ✅ MF-03 → ✅ O4 → ✅ O6 → **WP-O7 next**`
+`✅ O1 → ✅ O2 → ✅ O2.5 → ✅ O3 → ✅ MF-03 → ✅ O4 → ✅ O6 → ✅ O7 → **WP-O8 next**`
 
-Full order: O7 (Analytics APIs) → O8 (Dashboard Shell) → O9 (Policy Skeleton) → W0 Track 3 → O5 (Widget wiring, deferred post-W0 per ADR-002).
+Full order: ✅ O7 (Analytics APIs) → O8 (Dashboard Shell) → O9 (Policy Skeleton) → W0 Track 3 → O5 (Widget wiring, deferred post-W0 per ADR-002).
 
 | Commit | WP |
 |---|---|
@@ -18,8 +18,11 @@ Full order: O7 (Analytics APIs) → O8 (Dashboard Shell) → O9 (Policy Skeleton
 | `2cb6cc0` | O4 — Resolver producer wired |
 | `52cf341` | Resolver skip KPI + 3 architectural rules frozen |
 | `c6d9ff4` | O6 — Operational Index |
+| `abe3286` | O7 — Analytics Backend APIs |
 
-**State:** `src/operational` 194/194 green (×3 runs), `tsc` 0.
+**State:** `src/operational` 233/233 green (×2 runs), full `tsc` (`npm run build`) 0.
+
+**WP-O7 shape (deviates from spec §39 on purpose):** endpoints are `healing` + `resolver` + `locator-health` under **`/api/operational/analytics/*`** (NOT `/api/analytics/*` — already owned by ui-exec analytics + Phase E; a bare `locator-health` would collide with the live `/api/locator-health` on a different source). Spec's `widgets`/`frameworks` are deferred WITH the widget producer (WP-O5). Pure compute fns take `IndexedEvent[]` and read producer dims only via `extractSecondaryKeys` (Payload Authority Law); the service rebuilds the index per request (no cache — Derived Artifact Law). Shared limit clamp in `analyticsShared.ts` (negative-limit `slice(0,-1)` trap closed). WP-O6 unmodified.
 
 ## Architecture (built, frozen)
 
