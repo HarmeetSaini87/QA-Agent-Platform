@@ -61,10 +61,13 @@ export interface OperationalSink {
 // Path pattern:
 //   <baseDir>/<producer>/<YYYY>/<MM>/<YYYY-MM-DD>.ndjson
 
+/** The one operational stream root. Exported so readers (WP-O7) and this writer cannot drift apart. */
+export const DEFAULT_OPERATIONAL_DIR = path.join(process.cwd(), 'data', 'operational');
+
 export class NDJSONOperationalSink implements OperationalSink {
   private readonly baseDir: string;
 
-  constructor(baseDir = path.join(process.cwd(), 'data', 'operational')) {
+  constructor(baseDir = DEFAULT_OPERATIONAL_DIR) {
     this.baseDir = baseDir;
   }
 

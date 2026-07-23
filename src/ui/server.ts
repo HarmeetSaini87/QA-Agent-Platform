@@ -72,6 +72,7 @@ import { registerOrchestrationRoutes } from '../api-orchestration/routes/orchest
 import { registerSecurityRoutes } from '../api-security/routes/security.routes';
 import { registerCloudRoutes } from '../api-cloud/routes/cloud.routes';
 import { registerAnalyticsRoutes as registerEnterpriseAnalyticsRoutes } from '../api-analytics/routes/analytics.routes';
+import { registerOperationalAnalyticsRoutes } from '../operational/analytics/routes/operationalAnalytics.routes';
 // OLD: Plugin ecosystem removed — concluded no user value; replaced by native assertion operators + domain library
 // import { registerPluginRoutes } from '../api-plugins/routes/plugins.routes';
 import { registerAutonomousRoutes } from '../api-autonomous/routes/autonomous.routes';
@@ -314,6 +315,7 @@ registerGovautomationRoutes(app);
 registerQaosRoutes(app);
 registerMobileRoutes(app);
 registerDbConnectionRoutes(app);
+registerOperationalAnalyticsRoutes(app);  // WP-O7 — /api/operational/analytics/{healing,resolver,locator-health}
 
 // ── SPA fallback (requires auth) — MUST be after all API routes ──────────────
 app.get('*', requireAuth, (_req: Request, res: Response) => {
