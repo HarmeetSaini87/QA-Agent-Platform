@@ -239,6 +239,14 @@
           <span>Execution Health</span>
         </div>
 
+        <div class="nav-section-label">Operational</div>
+        <div class="nav-item" data-tab="operational">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+          </svg>
+          <span>Operational Reliability</span>
+        </div>
+
         <div class="nav-section-label">API Testing</div>
         <div class="nav-item" data-tab="api-envs">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1365,6 +1373,87 @@
             </table>
           </div>
         </div><!-- /panel-locator-health -->
+
+        <!-- ── Tab: Operational Reliability (WP-O8 shell) ─────────────────── -->
+        <div class="panel" id="panel-operational">
+          <style>
+            #panel-operational .op-stats { display:flex; gap:24px; margin-bottom:16px; flex-wrap:wrap; }
+            #panel-operational .op-loading,
+            #panel-operational .op-empty { padding:28px 0; text-align:center; color:var(--text-muted); }
+            #panel-operational .op-error { padding:28px 0; text-align:center; color:var(--danger); }
+            #panel-operational .op-kv { margin:12px 0; font-size:13px; }
+            #panel-operational .op-src { font-size:11px; color:var(--text-muted); margin-top:14px; font-family:monospace; }
+            #panel-operational .op-badge { margin:2px 4px 2px 0; background:rgba(96,165,250,.12); color:#93c5fd; }
+            #panel-operational .op-note { font-size:11px; color:var(--text-muted); margin:4px 0 0; font-style:italic; }
+          </style>
+          <div class="card">
+            <div class="card-title" style="flex-wrap:wrap;gap:8px">
+              <span>Operational Reliability</span>
+              <span style="font-weight:400;font-size:12px;color:var(--text-muted)">from operational streams (data/operational/**) — distinct from the per-project Locator &amp; Healing report</span>
+              <button class="btn btn-sm" style="margin-left:auto" onclick="operationalLoad()">↻ Refresh</button>
+            </div>
+            <div class="sub-tabs">
+              <button class="sub-tab active" onclick="operationalSubTab('healing',this)">Healing</button>
+              <button class="sub-tab" onclick="operationalSubTab('resolver',this)">Resolver</button>
+              <button class="sub-tab" onclick="operationalSubTab('correlation',this)">Locator Correlation</button>
+            </div>
+
+            <!-- Healing sub-view -->
+            <div class="op-view" id="op-view-healing">
+              <div class="op-loading" id="op-healing-loading">Loading…</div>
+              <div class="op-error"   id="op-healing-error"   style="display:none"></div>
+              <div class="op-empty"   id="op-healing-empty"   style="display:none"></div>
+              <div id="op-healing-content" style="display:none">
+                <div class="op-stats" id="op-healing-stats"></div>
+                <div class="op-kv"><strong>Tiers:</strong> <span id="op-healing-tiers"></span></div>
+                <table class="data-table">
+                  <thead><tr><th>Locator</th><th style="text-align:center">Heal Events</th></tr></thead>
+                  <tbody id="op-healing-tbody"></tbody>
+                </table>
+                <div class="op-kv"><strong>Span:</strong> <span id="op-healing-span"></span></div>
+                <div class="op-src" id="op-healing-src"></div>
+              </div>
+            </div>
+
+            <!-- Resolver sub-view -->
+            <div class="op-view" id="op-view-resolver" style="display:none">
+              <div class="op-loading" id="op-resolver-loading">Loading…</div>
+              <div class="op-error"   id="op-resolver-error"   style="display:none"></div>
+              <div class="op-empty"   id="op-resolver-empty"   style="display:none"></div>
+              <div id="op-resolver-content" style="display:none">
+                <div class="op-stats" id="op-resolver-stats"></div>
+                <p class="op-note" id="op-resolver-kpi-note" style="display:none">Skip counters are process-local (reset on server restart), not historical stream facts.</p>
+                <div class="op-kv"><strong>Decisions:</strong> <span id="op-resolver-decisions"></span></div>
+                <div class="op-kv"><strong>Winner sources:</strong> <span id="op-resolver-sources"></span></div>
+                <table class="data-table">
+                  <thead><tr><th>Locator</th><th style="text-align:center">Resolutions</th></tr></thead>
+                  <tbody id="op-resolver-tbody"></tbody>
+                </table>
+                <div class="op-kv"><strong>Span:</strong> <span id="op-resolver-span"></span></div>
+                <div class="op-src" id="op-resolver-src"></div>
+              </div>
+            </div>
+
+            <!-- Locator Correlation sub-view -->
+            <div class="op-view" id="op-view-correlation" style="display:none">
+              <div class="op-loading" id="op-correlation-loading">Loading…</div>
+              <div class="op-error"   id="op-correlation-error"   style="display:none"></div>
+              <div class="op-empty"   id="op-correlation-empty"   style="display:none"></div>
+              <div id="op-correlation-content" style="display:none">
+                <div class="op-stats" id="op-correlation-stats"></div>
+                <table class="data-table">
+                  <thead><tr>
+                    <th>Locator</th><th style="text-align:center">Total</th>
+                    <th style="text-align:center">Healing</th><th style="text-align:center">Resolver</th><th style="text-align:center">Widget</th>
+                    <th style="text-align:center">Multi-producer</th><th>Span</th>
+                  </tr></thead>
+                  <tbody id="op-correlation-tbody"></tbody>
+                </table>
+                <div class="op-src" id="op-correlation-src"></div>
+              </div>
+            </div>
+          </div>
+        </div><!-- /panel-operational -->
 
         <!-- ── Tab: API Environments ─────────────────────────────────────── -->
         <div class="panel" id="panel-api-envs">

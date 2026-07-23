@@ -44,6 +44,7 @@ const MANIFEST = [
   '33-mobile-testing.js',
   '34-d365.js',
   '36-db-connections.js',
+  '37-operational.js',
 ];
 
 function build() {

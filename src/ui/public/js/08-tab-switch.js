@@ -5,7 +5,7 @@
 const _panelLoaded = new Set();
 
 // Tabs where the project dropdown is irrelevant and should be hidden
-const _HIDE_PROJ_DROPDOWN_TABS = new Set(['projects', 'admin', 'worker-health']);
+const _HIDE_PROJ_DROPDOWN_TABS = new Set(['projects', 'admin', 'worker-health', 'operational']);
 
 function onModuleTabSwitch(tab) {
   const _tiPrevTab = document.querySelector('.panel:not([style*="display: none"])')?.id?.replace('panel-', '') ?? '';
@@ -27,6 +27,7 @@ function onModuleTabSwitch(tab) {
   if (tab === 'd365') { if (typeof d365Load === 'function') d365Load(); }
   if (tab === 'visual') vrLoad();
   if (tab === 'locator-health') locatorHealthLoad();
+  if (tab === 'operational') operationalLoad();
   if (tab === 'api-envs') apiEnvLoad();
   if (tab === 'api-collections') apiColLoad();
   if (tab === 'api-runs') apiRunsLoad();

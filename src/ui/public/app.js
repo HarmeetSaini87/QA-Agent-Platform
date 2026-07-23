@@ -155,6 +155,7 @@ function switchTab(tab) {
     'api-copilot': 'Copilot',
     'perf-dashboard': 'Performance',
     'locator-health': 'Locator Health',
+    'operational': 'Operational Reliability',
     'test-intelligence': 'Test Intelligence',
     'mobile-testing': 'Mobile Testing',
   }[tab] ?? tab;

@@ -348,38 +348,62 @@ function _auditRender(entries, total, size, page) {
 // NL provider metadata — loaded from server on settings open
 let _nlProviders = [];
 
-// T4 model lists per provider (curated; user can still type a custom value after selecting "Custom…")
+// T3 LLM provider base URLs (auto-filled when provider selected)
+const T3_BASE_URLS = {
+  groq:       'https://api.groq.com/openai/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
+  opencode:   'https://opencode.ai/zen/go/v1',
+  anthropic:  '',   // uses SDK natively
+  openai:     'https://api.openai.com/v1',
+  gemini:     'https://generativelanguage.googleapis.com/v1beta/openai',
+  ollama:     'http://localhost:11434/v1',
+  compatible: '',
+};
+
+// T3 model lists per provider
 const T4_MODELS = {
+  groq: [
+    { value: 'llama-3.3-70b-versatile',  label: 'Llama 3.3 70B Versatile (recommended)' },
+    { value: 'llama-3.1-8b-instant',     label: 'Llama 3.1 8B Instant (fastest, free)' },
+    { value: 'mixtral-8x7b-32768',       label: 'Mixtral 8x7B' },
+    { value: 'gemma2-9b-it',             label: 'Gemma 2 9B' },
+  ],
+  openrouter: [
+    { value: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (free)' },
+    { value: 'google/gemini-2.0-flash-exp:free',        label: 'Gemini 2.0 Flash (free)' },
+    { value: 'mistralai/mistral-7b-instruct:free',      label: 'Mistral 7B (free)' },
+    { value: 'meta-llama/llama-3.1-8b-instruct:free',   label: 'Llama 3.1 8B (free)' },
+    { value: 'deepseek/deepseek-r1:free',                label: 'DeepSeek R1 (free)' },
+  ],
+  opencode: [
+    { value: 'kimi-k2.6',    label: 'Kimi K2.6 (recommended)' },
+    { value: 'deepseek-v4',  label: 'DeepSeek V4' },
+    { value: 'glm-5',        label: 'GLM-5' },
+  ],
   anthropic: [
     { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (fast, recommended)' },
     { value: 'claude-sonnet-4-5',         label: 'Claude Sonnet 4.5' },
-    { value: 'claude-opus-4-8',           label: 'Claude Opus 4.8 (most capable)' },
     { value: 'claude-sonnet-5',           label: 'Claude Sonnet 5' },
+    { value: 'claude-opus-4-8',           label: 'Claude Opus 4.8 (most capable)' },
   ],
   openai: [
-    { value: 'gpt-4o-mini',  label: 'GPT-4o Mini (fast, recommended)' },
-    { value: 'gpt-4o',       label: 'GPT-4o' },
-    { value: 'gpt-4-turbo',  label: 'GPT-4 Turbo' },
-    { value: 'gpt-3.5-turbo',label: 'GPT-3.5 Turbo' },
-  ],
-  groq: [
-    { value: 'llama-3.1-8b-instant',   label: 'Llama 3.1 8B Instant (fast, recommended)' },
-    { value: 'llama-3.3-70b-versatile',label: 'Llama 3.3 70B Versatile' },
-    { value: 'mixtral-8x7b-32768',     label: 'Mixtral 8x7B' },
-    { value: 'gemma2-9b-it',           label: 'Gemma 2 9B' },
+    { value: 'gpt-4o-mini',   label: 'GPT-4o Mini (fast, recommended)' },
+    { value: 'gpt-4o',        label: 'GPT-4o' },
+    { value: 'gpt-4-turbo',   label: 'GPT-4 Turbo' },
+    { value: 'gpt-3.5-turbo', label: 'GPT-3.5 Turbo' },
   ],
   gemini: [
-    { value: 'gemini-2.0-flash',       label: 'Gemini 2.0 Flash (fast, recommended)' },
-    { value: 'gemini-2.0-flash-lite',  label: 'Gemini 2.0 Flash Lite' },
-    { value: 'gemini-1.5-pro',         label: 'Gemini 1.5 Pro' },
-    { value: 'gemini-1.5-flash',       label: 'Gemini 1.5 Flash' },
+    { value: 'gemini-2.0-flash',      label: 'Gemini 2.0 Flash (recommended)' },
+    { value: 'gemini-2.0-flash-lite', label: 'Gemini 2.0 Flash Lite' },
+    { value: 'gemini-1.5-flash',      label: 'Gemini 1.5 Flash' },
+    { value: 'gemini-1.5-pro',        label: 'Gemini 1.5 Pro' },
   ],
   ollama: [
-    { value: 'llama3.2',    label: 'Llama 3.2 (recommended)' },
-    { value: 'llama3.1',    label: 'Llama 3.1' },
-    { value: 'mistral',     label: 'Mistral' },
-    { value: 'codellama',   label: 'CodeLlama' },
-    { value: 'phi3',        label: 'Phi-3' },
+    { value: 'llama3.2',   label: 'Llama 3.2 (recommended)' },
+    { value: 'llama3.1',   label: 'Llama 3.1' },
+    { value: 'mistral',    label: 'Mistral' },
+    { value: 'codellama',  label: 'CodeLlama' },
+    { value: 'phi3',       label: 'Phi-3' },
   ],
   compatible: [
     { value: 'custom', label: 'Enter model name below' },
@@ -403,14 +427,23 @@ function t4ProviderChanged() {
   const providerEl = document.getElementById('t4Provider');
   const modelSel   = document.getElementById('t4Model');
   const baseField  = document.getElementById('t4BaseUrlField');
+  const baseUrlEl  = document.getElementById('t4BaseUrl');
   if (!providerEl || !modelSel) return;
 
-  const provider   = providerEl.value || 'anthropic';
-  // on manual provider change we keep currently selected model if it exists in new list, else pick first
-  const current    = modelSel.value;
+  const provider = providerEl.value || 'groq';
+  const current  = modelSel.value;
   t4PopulateModels(provider, modelSel, current);
 
-  if (baseField) baseField.style.display = (provider === 'ollama' || provider === 'compatible') ? '' : 'none';
+  // Always show Base URL field — auto-fill known providers
+  if (baseField) baseField.style.display = '';
+  if (baseUrlEl) {
+    const autoUrl = T3_BASE_URLS[provider] || '';
+    // Only auto-fill if user hasn't customised it or it matches a known auto-url
+    const currentUrl = baseUrlEl.value.trim();
+    const isKnown = Object.values(T3_BASE_URLS).includes(currentUrl) || currentUrl === '';
+    if (isKnown) baseUrlEl.value = autoUrl;
+    baseUrlEl.placeholder = autoUrl || 'https://your-endpoint.com/v1';
+  }
 }
 
 function t4SettingsLoad(provider, savedModel) {
@@ -419,11 +452,67 @@ function t4SettingsLoad(provider, savedModel) {
   const baseField  = document.getElementById('t4BaseUrlField');
   if (!providerEl || !modelSel) return;
 
-  providerEl.value = provider || 'anthropic';
+  providerEl.value = provider || 'groq';
   t4PopulateModels(providerEl.value, modelSel, savedModel || '');
-  if (baseField) {
-    const p = providerEl.value;
-    baseField.style.display = (p === 'ollama' || p === 'compatible') ? '' : 'none';
+  if (baseField) baseField.style.display = '';
+}
+
+async function t3TestConnection() {
+  const btn      = document.querySelector('[onclick="t3TestConnection()"]');
+  const resultEl = document.getElementById('t3-test-result');
+  const modelSel = document.getElementById('t4Model');
+  const provider = (document.getElementById('t4Provider') || {}).value || '';
+  const apiKey   = (document.getElementById('t4ApiKey')   || {}).value?.trim() || '';
+  const baseUrl  = (document.getElementById('t4BaseUrl')  || {}).value?.trim() || '';
+
+  if (btn) btn.disabled = true;
+  if (resultEl) resultEl.textContent = '⏳ Testing connection...';
+
+  try {
+    // Step 1: Test connection (uses saved config)
+    const r = await fetch('/api/admin/settings/test-llm', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      if (resultEl) resultEl.innerHTML = '<span style="color:var(--red-600)">❌ ' + (d.error || 'Failed') + '</span>';
+      return;
+    }
+
+    // Step 2: Fetch available models from the provider
+    if (resultEl) resultEl.textContent = '⏳ Fetching models...';
+    try {
+      const mr = await fetch('/api/admin/settings/llm-models', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ provider, apiKey, baseUrl }),
+      });
+      if (mr.ok) {
+        const md = await mr.json();
+        const models = md.models || [];
+        if (models.length && modelSel) {
+          const currentVal = modelSel.value;
+          modelSel.innerHTML = models.map(m =>
+            `<option value="${m.id}"${m.id === currentVal ? ' selected' : ''}>${m.label || m.id}</option>`
+          ).join('');
+          // If current value is valid keep it, else select first
+          if (!models.find(m => m.id === currentVal) && modelSel.options.length) {
+            modelSel.selectedIndex = 0;
+          }
+          if (resultEl) resultEl.innerHTML =
+            `<span style="color:var(--green-600)">✅ Connected — ${models.length} model${models.length !== 1 ? 's' : ''} loaded</span>`;
+        } else {
+          if (resultEl) resultEl.innerHTML = '<span style="color:var(--green-600)">✅ Connected (no models listed by provider)</span>';
+        }
+      } else {
+        // Connection OK but model list failed — still show success
+        if (resultEl) resultEl.innerHTML = '<span style="color:var(--green-600)">✅ Connected — ' + (d.model || '') + '</span>';
+      }
+    } catch {
+      if (resultEl) resultEl.innerHTML = '<span style="color:var(--green-600)">✅ Connected — ' + (d.model || '') + '</span>';
+    }
+  } catch (e) {
+    if (resultEl) resultEl.innerHTML = '<span style="color:var(--red-600)">❌ Network error</span>';
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -2215,9 +2304,7 @@ async function healLogLoad() {
   try {
     const res = await fetch(`/api/heal-log?projectId=${encodeURIComponent(currentProjectId)}&limit=500`);
     if (!res.ok) { _healLog = []; healLogRender(); return; }
-    const raw = await res.json();
-    // Filter out diagnostic trace entries — only show real heal events that resolved a locator
-    _healLog = raw.filter(e => e.healed && !e.t3llm);
+    _healLog = await res.json();
   } catch { _healLog = []; }
   healLogRender();
   // Update count badge
@@ -2240,12 +2327,9 @@ function healLogRender() {
   }
 
   const tierBadge = t => {
-    const tier = (t || '').toUpperCase();
-    const colours = { 'T2': '#2563eb', 'T3': '#7c3aed', 'T3-LLM': '#9333ea', 'T3-DOM': '#7c3aed', 'T4-PENDING': '#d97706', 'T4': '#d97706' };
-    const labels  = { 'T2': 'T2 Auto', 'T3': 'T3 DOM', 'T3-LLM': 'T3 LLM', 'T3-DOM': 'T3 DOM', 'T4-PENDING': 'T4 Pending', 'T4': 'T4 Pending' };
-    const bg    = colours[tier] || '#6b7280';
-    const label = labels[tier]  || t || '—';
-    return `<span style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:${bg};color:#fff">${escHtml(label)}</span>`;
+    const colours = { T2: '#2563eb', T3: '#7c3aed', T4: '#16a34a' };
+    const bg = colours[t] || '#6b7280';
+    return `<span style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:${bg};color:#fff">${escHtml(t || '—')}</span>`;
   };
   const confDot = c => c >= 80 ? '🟢' : c >= 60 ? '🟡' : '🔴';
   const shortId = id => id ? id.substring(0, 8) + '…' : '—';
@@ -2593,7 +2677,7 @@ function fnCloseModal() { closeModal('modal-function'); editingFnId = null; }
 const _panelLoaded = new Set();
 
 // Tabs where the project dropdown is irrelevant and should be hidden
-const _HIDE_PROJ_DROPDOWN_TABS = new Set(['projects', 'admin', 'worker-health']);
+const _HIDE_PROJ_DROPDOWN_TABS = new Set(['projects', 'admin', 'worker-health', 'operational']);
 
 function onModuleTabSwitch(tab) {
   const _tiPrevTab = document.querySelector('.panel:not([style*="display: none"])')?.id?.replace('panel-', '') ?? '';
@@ -2615,6 +2699,7 @@ function onModuleTabSwitch(tab) {
   if (tab === 'd365') { if (typeof d365Load === 'function') d365Load(); }
   if (tab === 'visual') vrLoad();
   if (tab === 'locator-health') locatorHealthLoad();
+  if (tab === 'operational') operationalLoad();
   if (tab === 'api-envs') apiEnvLoad();
   if (tab === 'api-collections') apiColLoad();
   if (tab === 'api-runs') apiRunsLoad();
@@ -7955,15 +8040,10 @@ function histRender() {
     const reportBtn = isDone
       ? `<button class="btn btn-secondary btn-xs" onclick="histOpenReport('${escHtml(r.runId)}')">&#128196; View Report</button>`
       : `<span style="color:#858585;font-size:11px">In Progress</span>`;
-    // Self-healing badge — shown when at least 1 heal occurred during this run
-    const healBadge = (() => {
-      if (!r.healCount || r.healCount < 1) return '';
-      const tiers = r.healTiers || {};
-      const tierStr = Object.keys(tiers).length
-        ? Object.entries(tiers).map(([t, n]) => `${t}×${n}`).join(', ')
-        : 'Auto';
-      return `<span title="${r.healCount} step(s) auto-healed [${tierStr}]" style="margin-left:5px;background:#7c3aed;color:#fff;border-radius:3px;padding:1px 5px;font-size:10px;cursor:default">🩹 Healed ${r.healCount}</span>`;
-    })();
+    // Self-healing badge — only shown when at least 1 T2 heal occurred during this run
+    const healBadge = (r.healCount && r.healCount > 0)
+      ? `<span title="${r.healCount} step(s) auto-healed by T2 Alternatives Fallback" style="margin-left:5px;background:#7c3aed;color:#fff;border-radius:3px;padding:1px 5px;font-size:10px;cursor:default">🩹 Healed ${r.healCount}</span>`
+      : '';
     // Derive browsers from test events (populated by parser) or from run record field
     const browserSet = new Set((r.tests || []).map(t => t.browser).filter(Boolean));
     if (r.browsers && Array.isArray(r.browsers)) r.browsers.forEach(b => browserSet.add(b));
@@ -21909,4 +21989,183 @@ async function dbcDelete(id) {
     await dbcLoadForProject(projectId);
     if (projectId) await _seDbConnsLoad(projectId);
   } catch (err) { alert('Network error: ' + (err?.message || err)); }
+}
+// ══════════════════════════════════════════════════════════════════════════════
+// Operational Reliability Dashboard (WP-O8 — Dashboard Shell)
+//
+// Presentation shell over the WP-O7 analytics APIs. It fetches and RENDERS; it
+// does not aggregate, cache, poll or compute. Every number shown is produced
+// server-side (Payload Authority + Derived Artifact Laws) — this file maps the
+// response onto the DOM and manages loading / empty / error states, nothing more.
+//
+// Streams are GLOBAL, not project-scoped: these endpoints read data/operational/**
+// which is keyed by locatorId across producers, not by project. So this tab is
+// deliberately absent from PROJECT_SCOPED_TABS — it neither sends projectId nor
+// waits for a project selection.
+//
+// NOT the same surface as the "Locator & Healing" panel: that one is per-project
+// and reads healing-log.ndjson + Locator.healingStats. This reads the operational
+// streams. The Healing sub-view below is labelled accordingly so the two never
+// get mistaken for one another.
+// ══════════════════════════════════════════════════════════════════════════════
+
+const _OP_BASE = '/api/operational/analytics';
+let _opActiveView = 'healing';   // healing | resolver | correlation
+
+// Sub-view → endpoint. 'correlation' hits the locator-health endpoint but is named
+// 'Locator Correlation' in the UI to avoid colliding with the live Locator & Healing tab.
+const _OP_ENDPOINT = { healing: 'healing', resolver: 'resolver', correlation: 'locator-health' };
+
+/** Tab-switch entry point + Refresh button target. Loads whichever sub-view is active. */
+function operationalLoad() {
+  if (_opActiveView === 'healing')     return _opLoadHealing();
+  if (_opActiveView === 'resolver')    return _opLoadResolver();
+  if (_opActiveView === 'correlation') return _opLoadCorrelation();
+}
+
+/** Sub-tab switch. Scoped to #panel-operational so it cannot clobber the global
+ *  admin .sub-tab / .sub-panel handler (which queries the whole document). */
+function operationalSubTab(view, btn) {
+  const panel = document.getElementById('panel-operational');
+  if (!panel) return;
+  panel.querySelectorAll('.sub-tab').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  panel.querySelectorAll('.op-view').forEach(v => (v.style.display = 'none'));
+  const active = document.getElementById(`op-view-${view}`);
+  if (active) active.style.display = '';
+  _opActiveView = view;
+  operationalLoad();
+}
+
+// ── State helpers ───────────────────────────────────────────────────────────
+// Each sub-view owns four elements: -loading, -error, -empty, -content. Exactly
+// one is visible at a time. Splitting empty from error is the whole point of the
+// WP-O7 `source` block: "no data" and "the read failed" must never look alike.
+
+function _opShow(view, which) {
+  ['loading', 'error', 'empty', 'content'].forEach(state => {
+    const el = document.getElementById(`op-${view}-${state}`);
+    if (el) el.style.display = state === which ? '' : 'none';
+  });
+}
+
+async function _opFetch(view) {
+  _opShow(view, 'loading');
+  const res = await fetch(`${_OP_BASE}/${_OP_ENDPOINT[view]}`);
+  if (res.status === 401) { window.location.href = '/login?reason=expired'; throw new Error('unauthorized'); }
+  if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
+  return res.json();
+}
+
+function _opError(view, e) {
+  const el = document.getElementById(`op-${view}-error`);
+  if (el) el.textContent = 'Failed to load: ' + (e?.message || e);
+  _opShow(view, 'error');
+}
+
+/** The diagnostics line under every view. Turns an empty screen into an
+ *  explainable one: how many files were read, and what was refused on the way in. */
+function _opSourceLine(source) {
+  if (!source) return '';
+  const bits = [
+    `${source.filesRead} file${source.filesRead === 1 ? '' : 's'} read`,
+    `${source.totalEventsIndexed} indexed`,
+  ];
+  if (source.malformedLines)    bits.push(`${source.malformedLines} malformed`);
+  if (source.invalidRecords)    bits.push(`${source.invalidRecords} invalid`);
+  if (source.duplicatesDropped) bits.push(`${source.duplicatesDropped} duplicate`);
+  return bits.join(' · ');
+}
+
+/** Render a {key: count} map as a row of labelled badges. Shared by tier/decision/source. */
+function _opBadges(map) {
+  const keys = Object.keys(map || {});
+  if (keys.length === 0) return '<span style="color:var(--text-muted)">—</span>';
+  return keys.sort().map(k =>
+    `<span class="badge op-badge">${escHtml(k)}: <strong>${map[k]}</strong></span>`
+  ).join('');
+}
+
+function _opDate(ms) {
+  return ms == null ? '—' : new Date(ms).toLocaleString();
+}
+
+// ── Healing sub-view ────────────────────────────────────────────────────────
+async function _opLoadHealing() {
+  try {
+    const { source, data } = await _opFetch('healing');
+    if (!data || data.totalEvents === 0) {
+      document.getElementById('op-healing-empty').innerHTML =
+        `No healing telemetry in the operational streams yet.<div class="op-src">${_opSourceLine(source)}</div>`;
+      return _opShow('healing', 'empty');
+    }
+    document.getElementById('op-healing-stats').innerHTML = `
+      <div class="stat-card"><div class="stat-value">${data.totalEvents}</div><div class="stat-label">Heal Events</div></div>
+      <div class="stat-card"><div class="stat-value">${data.distinctLocators}</div><div class="stat-label">Distinct Locators</div></div>
+      <div class="stat-card"><div class="stat-value">${Object.keys(data.byTier || {}).length}</div><div class="stat-label">Tiers Seen</div></div>`;
+    document.getElementById('op-healing-tiers').innerHTML = _opBadges(data.byTier);
+    document.getElementById('op-healing-tbody').innerHTML = (data.topLocators || []).map(r => `
+      <tr><td><code style="font-size:11px">${escHtml(r.locatorId)}</code></td>
+      <td style="text-align:center"><strong>${r.events}</strong></td></tr>`).join('');
+    document.getElementById('op-healing-span').textContent = `${_opDate(data.earliestMs)} → ${_opDate(data.latestMs)}`;
+    document.getElementById('op-healing-src').textContent = _opSourceLine(source);
+    _opShow('healing', 'content');
+  } catch (e) { _opError('healing', e); }
+}
+
+// ── Resolver sub-view ───────────────────────────────────────────────────────
+async function _opLoadResolver() {
+  try {
+    const { source, data } = await _opFetch('resolver');
+    if (!data || data.totalEvents === 0) {
+      document.getElementById('op-resolver-empty').innerHTML =
+        `No resolver telemetry in the operational streams yet.<div class="op-src">${_opSourceLine(source)}</div>`;
+      return _opShow('resolver', 'empty');
+    }
+    const kpi = data.producerKpi || {};
+    document.getElementById('op-resolver-stats').innerHTML = `
+      <div class="stat-card"><div class="stat-value">${data.totalEvents}</div><div class="stat-label">Resolutions</div></div>
+      <div class="stat-card"><div class="stat-value">${data.distinctLocators}</div><div class="stat-label">Distinct Locators</div></div>
+      <div class="stat-card"><div class="stat-value">${kpi.skipCount ?? '—'}</div><div class="stat-label">Skipped (no locatorId)</div></div>
+      <div class="stat-card"><div class="stat-value">${kpi.skipRate != null ? Math.round(kpi.skipRate * 100) + '%' : '—'}</div><div class="stat-label">Skip Rate</div></div>`;
+    // KPI counters are process-local, not stream facts — say so, per the API's processLocal flag.
+    document.getElementById('op-resolver-kpi-note').style.display = kpi.processLocal ? '' : 'none';
+    document.getElementById('op-resolver-decisions').innerHTML = _opBadges(data.byDecision);
+    document.getElementById('op-resolver-sources').innerHTML  = _opBadges(data.byWinnerSource);
+    document.getElementById('op-resolver-tbody').innerHTML = (data.topLocators || []).map(r => `
+      <tr><td><code style="font-size:11px">${escHtml(r.locatorId)}</code></td>
+      <td style="text-align:center"><strong>${r.events}</strong></td></tr>`).join('');
+    document.getElementById('op-resolver-span').textContent = `${_opDate(data.earliestMs)} → ${_opDate(data.latestMs)}`;
+    document.getElementById('op-resolver-src').textContent = _opSourceLine(source);
+    _opShow('resolver', 'content');
+  } catch (e) { _opError('resolver', e); }
+}
+
+// ── Locator Correlation sub-view ────────────────────────────────────────────
+async function _opLoadCorrelation() {
+  try {
+    const { source, data } = await _opFetch('correlation');
+    if (!data || !data.rows || data.rows.length === 0) {
+      document.getElementById('op-correlation-empty').innerHTML =
+        `No correlated locator events in the operational streams yet.<div class="op-src">${_opSourceLine(source)}</div>`;
+      return _opShow('correlation', 'empty');
+    }
+    document.getElementById('op-correlation-stats').innerHTML = `
+      <div class="stat-card"><div class="stat-value">${data.distinctLocators}</div><div class="stat-label">Distinct Locators</div></div>
+      <div class="stat-card"><div class="stat-value">${data.multiProducerLocators}</div><div class="stat-label">Multi-Producer</div></div>`;
+    document.getElementById('op-correlation-tbody').innerHTML = data.rows.map(r => {
+      const bp = r.byProducer || {};
+      return `<tr>
+        <td><code style="font-size:11px">${escHtml(r.locatorId)}</code></td>
+        <td style="text-align:center"><strong>${r.totalEvents}</strong></td>
+        <td style="text-align:center">${bp.healing || 0}</td>
+        <td style="text-align:center">${bp.resolver || 0}</td>
+        <td style="text-align:center">${bp.widget || 0}</td>
+        <td style="text-align:center">${(r.producers || []).length > 1 ? '<span class="badge badge-active">yes</span>' : '—'}</td>
+        <td style="font-size:11px;color:var(--text-muted)">${_opDate(r.firstSeenMs)} → ${_opDate(r.lastSeenMs)}</td>
+      </tr>`;
+    }).join('');
+    document.getElementById('op-correlation-src').textContent = _opSourceLine(source);
+    _opShow('correlation', 'content');
+  } catch (e) { _opError('correlation', e); }
 }
