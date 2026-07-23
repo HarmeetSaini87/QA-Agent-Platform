@@ -3,9 +3,9 @@
 
 ## Where we are
 
-`✅ O1 → ✅ O2 → ✅ O2.5 → ✅ O3 → ✅ MF-03 → ✅ O4 → ✅ O6 → ✅ O7 → **WP-O8 next**`
+`✅ O1 → ✅ O2 → ✅ O2.5 → ✅ O3 → ✅ MF-03 → ✅ O4 → ✅ O6 → ✅ O7 → ✅ O8 → **WP-O9 next**`
 
-Full order: ✅ O7 (Analytics APIs) → O8 (Dashboard Shell) → O9 (Policy Skeleton) → W0 Track 3 → O5 (Widget wiring, deferred post-W0 per ADR-002).
+Full order: ✅ O7 (Analytics APIs) → ✅ O8 (Dashboard Shell) → O9 (Policy Skeleton) → W0 Track 3 → O5 (Widget wiring, deferred post-W0 per ADR-002).
 
 | Commit | WP |
 |---|---|
@@ -19,8 +19,11 @@ Full order: ✅ O7 (Analytics APIs) → O8 (Dashboard Shell) → O9 (Policy Skel
 | `52cf341` | Resolver skip KPI + 3 architectural rules frozen |
 | `c6d9ff4` | O6 — Operational Index |
 | `abe3286` | O7 — Analytics Backend APIs |
+| `855578a` | O8 — Dashboard Shell (Operational Reliability panel) |
 
-**State:** `src/operational` 233/233 green (×2 runs), full `tsc` (`npm run build`) 0.
+**State:** `src/operational` 233/233 green (×2 runs), full `tsc` (`npm run build`) 0. UI: `modules.js` rebuilt, `node --check` clean, route probe 401 (registered+auth).
+
+**WP-O8 shape:** frontend-only presentation shell — new nav item **"Operational Reliability"** (`data-tab="operational"`, `panel-operational`) with three sub-views: **Healing**, **Resolver**, **Locator Correlation** (the cross-producer `locator-health` endpoint, renamed in-UI to avoid colliding with the live per-project "Locator & Healing" panel). Controller `src/ui/public/js/37-operational.js` fetches + renders only — no aggregation/cache/polling. Not project-scoped (global streams). Wiring: `08-tab-switch.js` dispatch + dropdown-hide, `app.js` title map, `concat-modules.js` manifest, `modules.js` regenerated. Zero `.ts` touched. Empty streams → empty states everywhere until W0 producers emit.
 
 **WP-O7 shape (deviates from spec §39 on purpose):** endpoints are `healing` + `resolver` + `locator-health` under **`/api/operational/analytics/*`** (NOT `/api/analytics/*` — already owned by ui-exec analytics + Phase E; a bare `locator-health` would collide with the live `/api/locator-health` on a different source). Spec's `widgets`/`frameworks` are deferred WITH the widget producer (WP-O5). Pure compute fns take `IndexedEvent[]` and read producer dims only via `extractSecondaryKeys` (Payload Authority Law); the service rebuilds the index per request (no cache — Derived Artifact Law). Shared limit clamp in `analyticsShared.ts` (negative-limit `slice(0,-1)` trap closed). WP-O6 unmodified.
 
