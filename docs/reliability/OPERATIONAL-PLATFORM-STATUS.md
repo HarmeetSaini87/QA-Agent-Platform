@@ -3,9 +3,9 @@
 
 ## Where we are
 
-`✅ O1 → ✅ O2 → ✅ O2.5 → ✅ O3 → ✅ MF-03 → ✅ O4 → ✅ O6 → ✅ O7 → ✅ O8 → **WP-O9 next**`
+`✅ O1 → ✅ O2 → ✅ O2.5 → ✅ O3 → ✅ MF-03 → ✅ O4 → ✅ O6 → ✅ O7 → ✅ O8 → ✅ O9 → **W0 Track 3 next**`
 
-Full order: ✅ O7 (Analytics APIs) → ✅ O8 (Dashboard Shell) → O9 (Policy Skeleton) → W0 Track 3 → O5 (Widget wiring, deferred post-W0 per ADR-002).
+Full order: ✅ O7 (Analytics APIs) → ✅ O8 (Dashboard Shell) → ✅ O9 (Policy Skeleton) → W0 Track 3 → O5 (Widget wiring, deferred post-W0 per ADR-002).
 
 | Commit | WP |
 |---|---|
@@ -20,8 +20,11 @@ Full order: ✅ O7 (Analytics APIs) → ✅ O8 (Dashboard Shell) → O9 (Policy 
 | `c6d9ff4` | O6 — Operational Index |
 | `abe3286` | O7 — Analytics Backend APIs |
 | `855578a` | O8 — Dashboard Shell (Operational Reliability panel) |
+| `8e2d0b3` | O9 — Policy Engine skeleton (evaluate → decision, empty registry) |
 
-**State:** `src/operational` 233/233 green (×2 runs), full `tsc` (`npm run build`) 0. UI: `modules.js` rebuilt, `node --check` clean, route probe 401 (registered+auth).
+**State:** `src/operational` 233/233 green (×2 runs); WP-O9 policy suite 10/10 green (×2), full `tsc` (`npm run build`) 0. UI: `modules.js` rebuilt, `node --check` clean, route probe 401 (registered+auth).
+
+**WP-O9 shape:** pure policy harness in `src/operational/policy/` — the operational analog of the Resolver ADR-005 chain (Metrics→Observations→Recommendations→PolicyChange). Ships EMPTY: `policyTypes.ts` (PolicyContext = index + events snapshot; PolicyDecision = structured, cite-your-basis, `proposal` never auto-applied; PolicyRule; PolicyEvaluation), `policyEngine.ts` (`evaluatePolicies(ctx, rules=POLICY_RULES)` — pure, priority-sorted, per-rule try/catch isolation, basis-required invariant drops uncited decisions, deterministic order; `makePolicyContext(index)` pure builder), `policyRules.ts` (`POLICY_RULES = []`). Empty registry → `NO_OP`, never a throw — mirrors an empty RecommendationProvider registry. Reuses `decisionEngine.decide()` (pure evaluate→decision) + `recommendationEngine` (registry, isolation, cite-your-basis). **OUT until first rule (deferred, not skipped):** no service/disk loader, no HTTP route, no UI — added when a rule with W0 telemetry justifies it. Engine untouched; zero existing files modified. Tests `PE-1xx..6xx`, 10/10.
 
 **WP-O8 shape:** frontend-only presentation shell — new nav item **"Operational Reliability"** (`data-tab="operational"`, `panel-operational`) with three sub-views: **Healing**, **Resolver**, **Locator Correlation** (the cross-producer `locator-health` endpoint, renamed in-UI to avoid colliding with the live per-project "Locator & Healing" panel). Controller `src/ui/public/js/37-operational.js` fetches + renders only — no aggregation/cache/polling. Not project-scoped (global streams). Wiring: `08-tab-switch.js` dispatch + dropdown-hide, `app.js` title map, `concat-modules.js` manifest, `modules.js` regenerated. Zero `.ts` touched. Empty streams → empty states everywhere until W0 producers emit.
 

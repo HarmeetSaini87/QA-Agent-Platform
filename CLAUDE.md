@@ -51,9 +51,10 @@ Tool table → **[docs/CODE_GRAPH_TOOLS.md](docs/CODE_GRAPH_TOOLS.md)**.
 ## 📍 CURRENT WORK — Operational Platform (2026-07-17)
 
 Branch `phase0-heal-safety`. All commits **local** (no upstream — never pushed).
-`✅ O1 → O2 → O2.5 → O3 → MF-03 → O4 → O6 → O7 → O8` (`855578a`) → **WP-O9 (Policy Skeleton) is next.**
-`src/operational` 233/233 green, tsc 0. O7 = `/api/operational/analytics/{healing,resolver,locator-health}`;
-O8 = "Operational Reliability" UI panel (`js/37-operational.js`, `panel-operational`).
+`✅ O1 → O2 → O2.5 → O3 → MF-03 → O4 → O6 → O7 → O8 → O9` (`8e2d0b3`) → **W0 Track 3 is next.**
+`src/operational` 233/233 green, policy 10/10, tsc 0. O7 = `/api/operational/analytics/{healing,resolver,locator-health}`;
+O8 = "Operational Reliability" UI panel (`js/37-operational.js`, `panel-operational`);
+O9 = `src/operational/policy/` pure evaluate→decision skeleton, `POLICY_RULES = []` (empty until Bucket B).
 
 - **Engine is FROZEN** — Operational Platform is additive emit only, at existing persistence boundaries.
 - **Parked WIP — do NOT pull in:** `resolverMode`/`RESOLVER_MODE` in `run-spawner.ts`, `data/types.ts`,
