@@ -48,13 +48,15 @@ Tool table → **[docs/CODE_GRAPH_TOOLS.md](docs/CODE_GRAPH_TOOLS.md)**.
 
 ---
 
-## 📍 CURRENT WORK — Operational Platform (2026-07-17)
+## 📍 CURRENT WORK — Operational Platform (2026-07-23)
 
 Branch `phase0-heal-safety`. All commits **local** (no upstream — never pushed).
-`✅ O1 → O2 → O2.5 → O3 → MF-03 → O4 → O6 → O7 → O8 → O9` (`8e2d0b3`) → **W0 Track 3 is next.**
+`✅ O1 → O2 → O2.5 → O3 → MF-03 → O4 → O6 → O7 → O8 → O9` (`8e2d0b3`, review-ratified `5fc76c1`) → **W0 Track 3 is next.**
 `src/operational` 233/233 green, policy 10/10, tsc 0. O7 = `/api/operational/analytics/{healing,resolver,locator-health}`;
 O8 = "Operational Reliability" UI panel (`js/37-operational.js`, `panel-operational`);
-O9 = `src/operational/policy/` pure evaluate→decision skeleton, `POLICY_RULES = []` (empty until Bucket B).
+O9 = `src/operational/policy/` pure evaluate→decision skeleton, `POLICY_RULES = []` (empty until Bucket B). O9 freeze invariants ratified — see status doc.
+
+**W0 handoff (next session):** Operational Platform foundation COMPLETE. W0 = Operational Qualification, validation against REAL data only (no synthetic fixtures). **Entry blocker: `data/operational/` is empty — no producer has emitted yet.** W0.1 first step = drive real Healing/Resolver executions through the running platform (port 3003, user-managed) to seed NDJSON; only then W0.2 correlation → W0.3 metrics → W0.4 dashboard → W0.5 analytics → W0.6 evidence package. W0 rule: NO new platform features/caching/AI/policy rules — qualification only. Do NOT start Bucket B until W0 evidence exists.
 
 - **Engine is FROZEN** — Operational Platform is additive emit only, at existing persistence boundaries.
 - **Parked WIP — do NOT pull in:** `resolverMode`/`RESOLVER_MODE` in `run-spawner.ts`, `data/types.ts`,
