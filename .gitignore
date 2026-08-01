@@ -114,3 +114,37 @@ data/operational/
 
 # Backup folder
 .bak/
+
+# ── Playwright result dirs, ALL suffixed variants (2026-08-01) ──────────────
+# `test-results/` above matches only the exact name. Real runs write to
+# test-results-qa/, test-results-fullrun/, test-results-full/, test-results-ui201/
+# — ~1,690 untracked trace/video/screenshot files that drowned `git status`.
+test-results*/
+
+# ── Release + trace archives — build output, not source ─────────────────────
+releases/
+*.rar
+*.zip
+
+# ── Licenses & keys — NEVER commit ──────────────────────────────────────────
+# tools/vendor-private.pem is a real signing key; *.lic are issued licenses.
+*.lic
+*.pem
+data/.runner-key
+
+# ── Backup / scratch copies ─────────────────────────────────────────────────
+*.bak
+*.bak-*
+*.q0-smoke-backup
+_repro-temp.js
+
+# ── Runtime data stores not covered by the rules above ──────────────────────
+# Same class as data/proposals/ and data/api-runs/ — written by the platform
+# at runtime, never authored.
+data/api-baselines/
+data/api-data-files/
+data/api-flakiness/
+data/page-models/
+data/replay-sessions/
+data/telemetry/
+data/visual-baselines/
