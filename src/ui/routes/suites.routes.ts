@@ -182,8 +182,19 @@ export function registerSuitesRoutes(app: express.Application): void {
       appBaseURL: project.appUrl, createdAt: new Date().toISOString(),
       testCases: scripts.map(s => ({ id: s.id, title: s.title, priority: s.priority })),
     };
-    fs.mkdirSync(path.dirname(planFile), { recursive: true });
-    fs.writeFileSync(planFile, JSON.stringify(planMeta, null, 2));
+    // HARDENING (RCA 2026-07-24): the plan file is REPORTING METADATA only — it is not
+    // required for execution (spawnRunWithSpec runs from specPath; nothing in the run
+    // path reads this file). Previously this write was UNGUARDED: when the plan file was
+    // locked by another process, writeFileSync threw EPERM and — being outside any
+    // try/catch — crashed the ENTIRE Node server (exit 1) on every suite run. A metadata
+    // write must never take down the server; on failure we log and let the run proceed.
+    try {
+      fs.mkdirSync(path.dirname(planFile), { recursive: true });
+      fs.writeFileSync(planFile, JSON.stringify(planMeta, null, 2));
+    } catch (planErr) {
+      const code = (planErr as Error & { code?: string }).code ?? 'ERR';
+      logger.warn(`[suite run] Plan metadata write skipped (${code}): ${(planErr as Error).message} — run continues`);
+    }
 
     const VB: BrowserName[] = ['chromium', 'firefox', 'webkit'];
     const reqBrowsers = Array.isArray(req.body.browsers)
