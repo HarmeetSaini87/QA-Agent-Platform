@@ -2308,6 +2308,42 @@
       `| <${tag}${id ? '#'+id : ''}${cls ? '.'+cls.split(' ')[0] : ''}${role ? ' role='+role : ''}> "${txt}"`);
   }
 
+  // G2 landmark helpers (Fix A). Shared by the pre-click snapshot and the +800ms scan
+  // so both sides use identical matching rules -- a mismatch would make every landmark
+  // look "new" and reintroduce the stray assert.
+  const G2_LANDMARK_SEL = 'h1, h2, [role="main"] h1, [role="main"] h2, .dashboard-title, .page-title, [data-testid*="heading"], [data-testid*="title"]';
+
+  // Identity key for a landmark. Deliberately NOT node identity: frameworks like React
+  // replace DOM nodes on re-render, so a WeakSet of nodes would report an unchanged
+  // heading as newly appeared. tag + normalized text survives re-render.
+  function _g2LandmarkKey(n) {
+    try {
+      return (n.tagName || '') + '|' + (n.textContent || '').replace(/\s+/g, ' ').trim().substring(0, 80);
+    } catch { return ''; }
+  }
+
+  function _g2VisibleLandmarks() {
+    // Law 7: isolated -- a throw here must never interrupt recording.
+    try {
+      return Array.from(document.querySelectorAll(G2_LANDMARK_SEL)).filter(n => {
+        try {
+          const rect = n.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return false;
+          if (n.closest('form')) return false;
+          const style = window.getComputedStyle(n);
+          if (style.display === 'none' || style.visibility === 'hidden') return false;
+          return true;
+        } catch { return false; }
+      });
+    } catch { return []; }
+  }
+
+  function _g2VisibleLandmarkKeys() {
+    const set = new Set();
+    _g2VisibleLandmarks().forEach(n => set.add(_g2LandmarkKey(n)));
+    return set;
+  }
+
   function handleClick(e) {
     if (!_active) return;
     const raw = e.target;
@@ -2528,21 +2564,37 @@
     // newly visible landmark element (heading, main region, dashboard widget).
     // This converts the recorded flow into a real test case by verifying the
     // expected page/state actually appeared.
+    // D1 FIX: the old test read el.textContent, which on a non-leaf element includes
+    // ALL descendant text -- so any clicked container whose subtree happened to mention
+    // "add"/"next"/"ok" qualified as submit-like. Now: the element must actually be an
+    // interactive control, and only its OWN action label is matched (aria-label, value,
+    // or own text capped at 40 chars -- real button labels are short).
+    // OLD: const isSubmitLike = (
+    // OLD:   el.type === 'submit' ||
+    // OLD:   /\b(submit|save|login|sign.?in|confirm|continue|next|proceed|ok|apply|create|add|update|delete|remove|send|publish)\b/i
+    // OLD:     .test((el.textContent || el.value || el.getAttribute('aria-label') || '').trim())
+    // OLD: );
+    const _g2Label = (
+      el.getAttribute('aria-label') || el.value || el.textContent || ''
+    ).replace(/\s+/g, ' ').trim();
     const isSubmitLike = (
       el.type === 'submit' ||
-      /\b(submit|save|login|sign.?in|confirm|continue|next|proceed|ok|apply|create|add|update|delete|remove|send|publish)\b/i
-        .test((el.textContent || el.value || el.getAttribute('aria-label') || '').trim())
+      (_isInteractiveTarget(el) && _g2Label.length <= 40 &&
+        /\b(submit|save|login|sign.?in|confirm|continue|next|proceed|ok|apply|create|add|update|delete|remove|send|publish)\b/i
+          .test(_g2Label))
     );
     if (isSubmitLike) {
+      // D2 FIX: snapshot the landmarks visible BEFORE the click. The old code took
+      // candidates[0] -- first in DOM order -- with no time dimension at all, so on a
+      // page that never changed state it re-asserted the static hero heading on every
+      // submit-like click (the stray "Find out how to automate" assert). Now a landmark
+      // only qualifies if it was not visible before this click.
+      const _g2Before = _g2VisibleLandmarkKeys();
       setTimeout(() => {
         if (!_active) return;
         // Look for a visible heading or main landmark that isn't the current form
-        const LANDMARK_SEL = 'h1, h2, [role="main"] h1, [role="main"] h2, .dashboard-title, .page-title, [data-testid*="heading"], [data-testid*="title"]';
-        const candidates = Array.from(document.querySelectorAll(LANDMARK_SEL))
-          .filter(n => {
-            const rect = n.getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0 && !n.closest('form');
-          });
+        const candidates = _g2VisibleLandmarks()
+          .filter(n => !_g2Before.has(_g2LandmarkKey(n)));
         if (candidates.length > 0) {
           const target = candidates[0];
           const text   = (target.textContent || '').trim().substring(0, 80);
