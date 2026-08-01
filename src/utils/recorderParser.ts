@@ -658,6 +658,16 @@ export function normalizeRecordedSteps(steps: ScriptStep[]): ScriptStep[] {
   // Helper: case-insensitive keyword comparison (stored data is UPPERCASE)
   const kw = (s: ScriptStep) => (s.keyword ?? '').toUpperCase().trim();
 
+  // N-EDIT — drop pure editing/navigation keystrokes (Backspace, Delete, arrows, Home, End).
+  // These are typing-correction noise: the final FILL value already reflects the result, so a
+  // standalone edit key is never a meaningful test step. Meaningful keys (Enter, Tab, Escape,
+  // F-keys, Ctrl/Meta chords) are preserved. Added for the SH-11 recorder-noise RCA (2026-07).
+  const EDIT_KEYS = new Set(['BACKSPACE', 'DELETE', 'ARROWLEFT', 'ARROWRIGHT', 'ARROWUP', 'ARROWDOWN', 'HOME', 'END']);
+  out = out.filter(s => {
+    if (kw(s) !== 'PRESS KEY') return true;
+    return !EDIT_KEYS.has(String(s.value ?? '').trim().toUpperCase());
+  });
+
   // N3 — consecutive SCROLLs on same target → keep last
   out = collapseConsecutive(out, (s) => kw(s) === 'SCROLL TO', (a, b) => locKey(a) === locKey(b));
 
@@ -674,9 +684,11 @@ export function normalizeRecordedSteps(steps: ScriptStep[]): ScriptStep[] {
       const nx = arr[j];
       if ((kw(nx) === 'FILL' || kw(nx) === 'SELECT') && locKey(nx) === lk) return false;
       // Only stop scanning on steps that are clearly a different interaction boundary
-      // (navigations, assertions, frame switches) — keep scanning through CLICKs and FILLs
+      // (navigations, assertions, frame switches) — keep scanning through CLICKs and FILLs.
+      // HOVER included: an incidental hover (aggressive G4 capture) must NOT wedge apart a
+      // CLICK and its FILL, or the redundant focus-click survives (SH-11 recorder-noise RCA).
       const nxk = kw(nx);
-      if (nxk !== 'CLICK' && nxk !== 'FILL' && nxk !== 'SELECT' && nxk !== 'PRESS KEY') break;
+      if (nxk !== 'CLICK' && nxk !== 'FILL' && nxk !== 'SELECT' && nxk !== 'PRESS KEY' && nxk !== 'HOVER') break;
     }
     return true;
   });
@@ -742,14 +754,21 @@ export function normalizeRecordedSteps(steps: ScriptStep[]): ScriptStep[] {
   // N11 — dual-locator collapse for ASSERT steps (strips "Error " prefix injected by alert: locator)
   out = dualLocatorCollapse(out, (s) => ASSERT_KWS.has(kw(s)));
 
-  // N12 — HOVER immediately before CLICK/FILL/SELECT on same locator → drop HOVER (not the action)
-  // Uses forwardLookFilter so the HOVER is dropped and the CLICK/FILL/SELECT is preserved.
+  // N12 — incidental HOVER before a CLICK/FILL/SELECT on the SAME locator → drop the HOVER
+  // (keep the action). Forward-look window of 3 steps: the interaction on the same element may
+  // be a couple of steps later (e.g. you hover a field, fill a DIFFERENT field, then come back).
+  // A hover that reveals a DIFFERENT element you then interact with (menu trigger → menu item)
+  // has a different locator, so it is preserved. Widened from immediate-next for SH-11 RCA.
   out = forwardLookFilter(out, (arr, i) => {
     if (kw(arr[i]) !== 'HOVER') return true;
-    const next = arr[i + 1];
-    if (!next) return true;
-    const nk = kw(next);
-    if ((nk === 'CLICK' || nk === 'FILL' || nk === 'SELECT') && locKey(arr[i]) === locKey(next)) return false;
+    const lk = locKey(arr[i]);
+    for (let j = i + 1; j < arr.length && j <= i + 3; j++) {
+      const nk = kw(arr[j]);
+      if ((nk === 'CLICK' || nk === 'FILL' || nk === 'SELECT') && locKey(arr[j]) === lk) return false;
+      // Stop at a hard interaction boundary (navigation/assert/frame switch); scan through
+      // CLICK/FILL/SELECT/PRESS KEY/HOVER which are part of the same form-fill burst.
+      if (nk !== 'CLICK' && nk !== 'FILL' && nk !== 'SELECT' && nk !== 'PRESS KEY' && nk !== 'HOVER') break;
+    }
     return true;
   });
 

@@ -97,3 +97,45 @@ describe('N2a regression after widget engine', () => {
     expect(result[0].keyword).toBe('DATE PICKER');
   });
 });
+
+// ── SH-11 RCA — HOVER wedge defeats N5 + coverage gaps (editing keys, incidental hover) ──
+// Repro of the "Noisy Steps Test": a focus-CLICK before a FILL survived because an incidental
+// HOVER (from aggressive G4 capture) was interleaved between them and broke N5's forward scan;
+// the interleaved HOVER and a Backspace edit-key also had no cleanup rule.
+
+describe('SH-11 recorder noise — HOVER wedge + editing keys', () => {
+  it('drops focus-CLICK before FILL even when a HOVER is interleaved, plus the HOVER and edit-keys', () => {
+    const steps = [
+      makeStep({ keyword: 'CLICK',     locator: '#email' }),                        // focus click (noise)
+      makeStep({ keyword: 'PRESS KEY', locator: '#email',    value: 'Backspace' }), // editing keystroke (noise)
+      makeStep({ keyword: 'HOVER',     locator: '#password' }),                     // incidental hover — the wedge
+      makeStep({ keyword: 'FILL',      locator: '#email',    value: 'a@b.com' }),
+      makeStep({ keyword: 'FILL',      locator: '#password', value: 'pw' }),
+      makeStep({ keyword: 'CLICK',     locator: '#submit' }),
+    ];
+    const result = normalizeRecordedSteps(steps);
+    expect(result.map(s => s.keyword)).toEqual(['FILL', 'FILL', 'CLICK']);
+    expect(result.map(s => s.locator)).toEqual(['#email', '#password', '#submit']);
+  });
+
+  it('drops pure editing/navigation keys but keeps meaningful keys (Enter/Tab/Escape)', () => {
+    const steps = [
+      makeStep({ keyword: 'PRESS KEY', locator: '#f', value: 'Backspace' }),
+      makeStep({ keyword: 'PRESS KEY', locator: '#f', value: 'ArrowLeft' }),
+      makeStep({ keyword: 'PRESS KEY', locator: '#f', value: 'Delete' }),
+      makeStep({ keyword: 'PRESS KEY', locator: '#f', value: 'Enter' }),
+      makeStep({ keyword: 'PRESS KEY', locator: '#f', value: 'Tab' }),
+    ];
+    const result = normalizeRecordedSteps(steps);
+    expect(result.map(s => s.value)).toEqual(['Enter', 'Tab']);
+  });
+
+  it('keeps a HOVER that reveals a DIFFERENT element then clicked (legit hover-menu pattern)', () => {
+    const steps = [
+      makeStep({ keyword: 'HOVER', locator: '#menu-trigger' }),
+      makeStep({ keyword: 'CLICK', locator: '#menu-item' }),   // different locator → hover preserved
+    ];
+    const result = normalizeRecordedSteps(steps);
+    expect(result.map(s => s.keyword)).toEqual(['HOVER', 'CLICK']);
+  });
+});
