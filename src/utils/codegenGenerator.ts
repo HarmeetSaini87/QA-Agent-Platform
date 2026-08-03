@@ -3663,7 +3663,16 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       if (!frameSel || frameSel === '_top' || frameSel === 'top') {
         __dbgFrameStack.length = 0;
       } else {
-        __dbgFrameStack.push(frameSel);
+        // OLD: __dbgFrameStack.push(frameSel);
+        // The recorder now emits the ABSOLUTE frame chain ('#pact1 >> #pact3'), so
+        // pushing double-counted: '#pact1' then '#pact1 >> #pact3' accumulated into
+        // '#pact1 >> #pact1 >> #pact3'. Absolute values must REPLACE the stack.
+        // This also makes a duplicated or stray SWITCH FRAME idempotent -- re-emitting
+        // the same chain re-sets the same context instead of nesting deeper, and a
+        // switch back to '#pact1' correctly pops out of '#pact3'.
+        __dbgFrameStack.length = 0;
+        frameSel.split('>>').map(s => s.trim()).filter(Boolean)
+          .forEach(s => __dbgFrameStack.push(s));
       }
     } else if (kw === 'SWITCH_MAIN' || kw === 'SWITCH MAIN') {
       __dbgFrameStack.length = 0;

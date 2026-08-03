@@ -127,10 +127,12 @@
   // nested frameLocator calls); the recorder simply never produced it.
   // Cross-origin hops throw on frameElement access -- we stop there and return the
   // deepest chain we could prove, which is still better than a bare inner id.
-  function _buildFramePath() {
+  // startWin defaults to this window (self-registration path). Pass an iframe's
+  // contentWindow to compute the chain for a frame we are injecting INTO.
+  function _buildFramePath(startWin) {
     const parts = [];
     try {
-      let win = window, guard = 0;
+      let win = startWin || window, guard = 0;
       while (win && win !== window.top && guard++ < 10) {
         let fe = null;
         try { fe = win.frameElement; } catch { fe = null; } // cross-origin boundary
@@ -3445,6 +3447,11 @@
       _iframeContextMap.set(doc, {
         frameId:   iframe.id   || null,
         frameName: iframe.name || null,
+        // PARENT-INJECTED PATH: this registration had no framePath, so steps captured
+        // through it carried only the innermost id (e.g. '#pact3'), which cannot be
+        // resolved from the top document. Compute the absolute chain from the frame's
+        // own window, same as the self-registration path.
+        framePath: _buildFramePath(iframe.contentWindow),
         frameSrc:  (() => { try { return iframe.contentWindow.location.href; } catch { return iframe.src || null; } })(),
       });
       attachToRoot(doc);
@@ -3481,6 +3488,11 @@
       _iframeContextMap.set(doc, {
         frameId:   iframe.id   || null,
         frameName: iframe.name || null,
+        // PARENT-INJECTED PATH: this registration had no framePath, so steps captured
+        // through it carried only the innermost id (e.g. '#pact3'), which cannot be
+        // resolved from the top document. Compute the absolute chain from the frame's
+        // own window, same as the self-registration path.
+        framePath: _buildFramePath(iframe.contentWindow),
         frameSrc:  (() => { try { return iframe.contentWindow.location.href; } catch { return iframe.src || null; } })(),
       });
       attachToRoot(doc);
