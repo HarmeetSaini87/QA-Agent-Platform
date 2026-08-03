@@ -890,10 +890,23 @@
             locator, document, null,
             XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null
           ).snapshotLength;
+        } else if (selectorType === 'placeholder') {
+          // A placeholder IS countable at record time -- the old blanket assumption below
+          // stamped it uniqueAtRecordTime=true without looking, so a page with 4 identical
+          // <input placeholder="Enter your company"> recorded as unique and then failed at
+          // play time with "strict mode violation: resolved to 4 elements". Playwright does
+          // the counting we skipped; do it here instead so a non-unique placeholder is
+          // discarded and the next strategy wins.
+          matchCount = document.querySelectorAll(
+            '[placeholder="' + String(locator).replace(/"/g, '\\"') + '"]'
+          ).length;
         } else if (selectorType === 'role' || selectorType === 'label' ||
-                   selectorType === 'placeholder' || selectorType === 'text') {
-          // These locator types cannot be verified via querySelectorAll at record time.
-          // Assign matchCount=1 (uniqueAtRecordTime=true); verified at T2 play-time by healer.
+                   selectorType === 'text') {
+          // OLD: 'placeholder' was in this list -- see the placeholder branch above.
+          // These remaining types genuinely cannot be verified via querySelectorAll at record
+          // time (role/text/label resolve through the accessibility tree and label association,
+          // not attribute matching). Assign matchCount=1 (uniqueAtRecordTime=true); verified
+          // at T2 play-time by healer.
           matchCount = 1;
         } else {
           matchCount = document.querySelectorAll(locator).length;
@@ -1641,14 +1654,20 @@
     if (ph && ph.trim() && !/^[_\/ ]+$/.test(ph.trim())) {
       const phCss = `${tag}[placeholder="${ph.trim().replace(/"/g, '\\"')}"]`;
       if (countMatches(phCss, r) === 1) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
-      // Non-unique in full DOM (e.g. Elementor hidden widget clones) — check visible-only count.
-      // Playwright getByPlaceholder() filters to visible elements, so emit placeholder: type when
-      // exactly 1 visible element matches — it will resolve correctly at playback time.
-      try {
-        const visibleCount = Array.from((r || document).querySelectorAll(phCss))
-          .filter(e => e.offsetParent !== null).length;
-        if (visibleCount === 1) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
-      } catch {}
+      // OLD (REMOVED -- the premise was false): a visible-only count fallback, justified as
+      // "Playwright getByPlaceholder() filters to visible elements, so emit placeholder: type
+      // when exactly 1 visible element matches". Playwright does NOT filter locators by
+      // visibility -- strict mode counts EVERY match and throws before any visibility check.
+      // So when a page had 4 identical <input placeholder="Enter your company"> with 3 hidden
+      // at record time, visibleCount===1 emitted placeholder:, and playback failed with
+      // "strict mode violation: resolved to 4 elements". The full-DOM count on the line above
+      // is the only safe test; a non-unique placeholder must fall through to the
+      // parent-context / row-anchored XPath strategies below, which disambiguate properly.
+      // OLD: try {
+      // OLD:   const visibleCount = Array.from((r || document).querySelectorAll(phCss))
+      // OLD:     .filter(e => e.offsetParent !== null).length;
+      // OLD:   if (visibleCount === 1) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
+      // OLD: } catch {}
       // Not unique even visibly — try scoping to nearest stable ancestor
       const phCtx = addParentContext(phCss, el, 4);
       if (phCtx) return phCtx;
