@@ -104,7 +104,47 @@
 
   // Best CSS selector for a same-origin iframe element — mirrors cross-origin _emitSwitchFrame.
   // Priority: #id → [name] → [src*=pathname] → iframe (last resort).
+  // Selector for a single <iframe> ELEMENT (one hop). Same priority as _iframeSelector.
+  function _iframeElSelector(fe) {
+    try {
+      if (fe.id && !isDynamicId(fe.id)) return `#${fe.id}`;
+      if (fe.name) return `iframe[name="${fe.name}"]`;
+      const src = fe.getAttribute && fe.getAttribute('src');
+      if (src) {
+        try { return `iframe[src*="${new URL(src, location.href).pathname}"]`; }
+        catch { return `iframe[src*="${src}"]`; }
+      }
+    } catch {}
+    return 'iframe';
+  }
+
+  // NESTED FRAMES: walk every hop from this window up to the top, collecting one
+  // selector per level, outermost first, joined with ' >> '.
+  // window.frameElement is a SINGLE hop -- a script inside #pact3 (itself inside
+  // #pact1) only ever knew "#pact3", which page.frameLocator('#pact3') cannot
+  // resolve because #pact3 does not exist in the top document. codegen already
+  // understands the chain form (buildLocatorExpr splits on '>>' and reduces into
+  // nested frameLocator calls); the recorder simply never produced it.
+  // Cross-origin hops throw on frameElement access -- we stop there and return the
+  // deepest chain we could prove, which is still better than a bare inner id.
+  function _buildFramePath() {
+    const parts = [];
+    try {
+      let win = window, guard = 0;
+      while (win && win !== window.top && guard++ < 10) {
+        let fe = null;
+        try { fe = win.frameElement; } catch { fe = null; } // cross-origin boundary
+        if (!fe) break;
+        parts.unshift(_iframeElSelector(fe));
+        win = win.parent;
+      }
+    } catch {}
+    return parts.length ? parts.join(' >> ') : null;
+  }
+
   function _iframeSelector(frameCtx) {
+    // Prefer the full ancestor chain when we resolved one at registration time.
+    if (frameCtx && frameCtx.framePath) return { sel: frameCtx.framePath, type: 'css' };
     const id = frameCtx.frameId;
     if (id && !isDynamicId(id)) return { sel: `#${id}`, type: 'css' };
     if (frameCtx.frameName) return { sel: `iframe[name="${frameCtx.frameName}"]`, type: 'css' };
@@ -216,6 +256,7 @@
             frameId:   fe.id   || null,
             frameName: fe.name || null,
             frameSrc:  (() => { try { return window.location.href; } catch { return fe.src || null; } })(),
+            framePath: _buildFramePath(),   // full '#outer >> #inner' chain for nested iframes
           };
           _iframeContextMap.set(document, _selfFrameCtx);
           console.info('[QA Recorder][G1-AUTO] storage: registered _selfFrameCtx id=', fe.id, 'src=', window.location.href);
@@ -247,7 +288,7 @@
           const frameSrc  = (() => { try { return window.location.href; } catch { return fe.src || null; } })();
           // OLD: _iframeContextMap.set(document, { frameId, frameName, frameSrc });
           // NEW: set _selfFrameCtx so _getFrameContext(document) returns it for THIS iframe script
-          _selfFrameCtx = { frameId, frameName, frameSrc };
+          _selfFrameCtx = { frameId, frameName, frameSrc, framePath: _buildFramePath() };
           _iframeContextMap.set(document, _selfFrameCtx); // keep map for parent-injected path compat
           console.info('[QA Recorder][G1-AUTO] RECORDER_INIT: registered _selfFrameCtx id=', frameId, 'src=', frameSrc);
         } else if (msg.frameInfo) {
@@ -3507,6 +3548,16 @@
     document.querySelectorAll('iframe').forEach(injectIntoIframe);
     // Window-level scroll (page scroll) — does not bubble through document root
     window.addEventListener('scroll', handleScroll, { passive: true });
+    // STEP ORDER ACROSS FRAMES: handleBlur only BUFFERS the fill (FILL_MERGE_MS, so
+    // re-focusing the same field merges instead of emitting twice). When focus moves
+    // into an iframe, that frame runs its OWN content_script instance and posts its
+    // SWITCH FRAME immediately -- so the parent's still-queued FILL arrived AFTER it,
+    // and the recorded sequence showed the frame switch one step too early.
+    // window 'blur' fires on the parent document the moment focus enters an iframe:
+    // flush there so the buffered FILL is posted before any step from the new frame.
+    // Same-document field-to-field merging is untouched (window blur does not fire).
+    // Registered here, not in attachToRoot -- that runs once per shadow root.
+    window.addEventListener('blur', () => { if (_active) flushPendingFill(); });
     injectShadowPatcher(); // G3: main-world attachShadow monkey-patch
     // Listen for dynamically created shadow roots reported by MAIN world patcher
     document.addEventListener('__qa_shadowroot', (e) => {
