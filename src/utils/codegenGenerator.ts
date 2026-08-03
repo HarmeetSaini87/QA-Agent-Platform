@@ -3850,6 +3850,15 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
       lines.push(`                await __retryLoc_${o}.click({ button: 'right' }); break;`);
       lines.push(`              case 'FILL': case 'TYPE':`);
       lines.push(`                await __retryLoc_${o}.waitFor({ state: 'visible', timeout: 10000 });`);
+      // PARITY FIX: the debug spec went straight from waitFor to fill, while the suite
+      // generator (stepToCode FILL) and the healing helper (__execWithLoc) both click first.
+      // That click exists to trigger onfocus handlers -- SelectorHub-style inputs ship with a
+      // readonly attribute that is only removed on focus. Without it, fill() waits for
+      // "visible, enabled and editable", readonly never clears, and the step dies with
+      // "TimeoutError: locator.fill: Timeout 15000ms exceeded - element is not editable".
+      // Same script passed this step in a suite run and failed it in the debugger purely
+      // because of this missing line. Safe for all inputs (errors swallowed).
+      lines.push(`                await __retryLoc_${o}.click({ force: true }).catch(() => {});`);
       // PrimeNG p-calendar: pressSequentially fires keydown per char (confirmed 2026-06-22)
       if ((step.locator || '').includes('p-calendar')) {
         lines.push(`                await __retryLoc_${o}.pressSequentially(__patchedVal_${o}); break;`);
