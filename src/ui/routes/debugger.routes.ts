@@ -131,9 +131,23 @@ export function registerDebuggerRoutes(app: express.Application): void {
     const gateFile = path.join(ssDir, 'gate.json');
     const errorFile = path.join(ssDir, 'error.json');
 
+    // OUTPUT ISOLATION: without PW_OUTPUT_DIR the debugger inherited playwright.config's
+    // default outputDir ('test-results'), the SHARED folder. Playwright wipes outputDir at
+    // startup, so every debug session (a) deleted other runs' artifacts, and (b) died with
+    // "EPERM: operation not permitted, unlink ..." the moment any single file in there was
+    // locked -- aborting BEFORE loading the spec, so no browser opened, debug-runs/<id>/
+    // stayed empty and the UI hung on "Starting..." forever.
+    // run-spawner.ts already does this per run (PW_OUTPUT_DIR: relOutputDir); the debugger
+    // was simply never wired up to it. Same isolation, scoped per debug session.
+    const relOutputDir = path.join('test-results', `debug-${sessionId}`).replace(/\\/g, '/');
     const proc = cp.spawn('npx', ['playwright', 'test', '--headed', '--reporter=list', '--project=chromium', relSpec], {
       cwd: path.resolve('.'),
-      env: { ...process.env, SCRIPTOR_DB_CONNECTIONS: dbEnvForProject(project.id) },
+      // OLD: env: { ...process.env, SCRIPTOR_DB_CONNECTIONS: dbEnvForProject(project.id) },
+      env: {
+        ...process.env,
+        SCRIPTOR_DB_CONNECTIONS: dbEnvForProject(project.id),
+        PW_OUTPUT_DIR: relOutputDir,
+      },
       shell: true,
     });
 
