@@ -139,3 +139,81 @@ describe('SH-11 recorder noise — HOVER wedge + editing keys', () => {
     expect(result.map(s => s.keyword)).toEqual(['HOVER', 'CLICK']);
   });
 });
+
+// ── NF1b — frame switches rebuilt from each step's iframeSelector ─────────────
+// Regression: SH-16 on selectorshub.com/iframe-in-shadow-dom/.
+// Verified DOM: #jex + #connect live in #pact1; #glaf + #close live in
+// #pact1 >> #pact3 (/input-box-copy/); "enter name" is in the main frame.
+
+function frameStep(keyword: string, locator: string, iframeSelector: string | null): ScriptStep {
+  const s: any = makeStep({ keyword, locator });
+  if (iframeSelector) s.iframeSelector = iframeSelector;
+  return s as ScriptStep;
+}
+
+describe("NF1b - frame switches rebuilt from each step's iframeSelector", () => {
+  it('emits a SWITCH FRAME back to #pact1 when returning from #pact3', () => {
+    const steps = [
+      // Distinct locators per step: CLICK+FILL on the SAME locator is collapsed by
+      // N5 (focus-click noise), which would mask what this test is checking.
+      // Every step distinguishable: CLICK+FILL on the same locator is collapsed by N5,
+      // and two consecutive same-keyword steps sharing a value are collapsed by N9
+      // (dual-locator collapse) -- either would mask what this test checks.
+      frameStep('FILL',  'enter name', null),
+      frameStep('CLICK', 'connect',    '#pact1'),
+      frameStep('FILL',  'glaf',       '#pact1 >> #pact3'),
+      frameStep('FILL',  'jex',        '#pact1'),   // back to pact1 - recorder emitted nothing
+    ];
+    steps[2].value = 'g1';
+    steps[3].value = 'j1';
+    const out = normalizeRecordedSteps(steps);
+    const shape = out.map(s => `${s.keyword}:${s.locator ?? ''}`);
+    expect(shape).toEqual([
+      'FILL:enter name',
+      'SWITCH FRAME:#pact1',
+      'CLICK:connect',
+      'SWITCH FRAME:#pact1 >> #pact3',
+      'FILL:glaf',
+      'SWITCH FRAME:#pact1',
+      'FILL:jex',
+    ]);
+  });
+
+  it('discards the recorder stray switch that preceded a step in another frame', () => {
+    const steps = [
+      frameStep('CLICK', 'jex', '#pact1'),
+      makeStep({ keyword: 'SWITCH FRAME', locator: '#pact3' }), // stray, wrong frame
+      frameStep('FILL',  'jex', '#pact1'),                      // still in pact1
+    ];
+    const out = normalizeRecordedSteps(steps);
+    expect(out.map(s => s.keyword)).toEqual(['SWITCH FRAME', 'CLICK', 'FILL']);
+    expect(out.filter(s => s.keyword === 'SWITCH FRAME').every(s => s.locator === '#pact1')).toBe(true);
+  });
+
+  it('emits SWITCH MAIN when leaving a frame for a main-frame step', () => {
+    const steps = [
+      frameStep('CLICK', 'jex',        '#pact1'),
+      frameStep('FILL',  'enter name', null),
+    ];
+    const out = normalizeRecordedSteps(steps);
+    expect(out.map(s => s.keyword)).toEqual(['SWITCH FRAME', 'CLICK', 'SWITCH MAIN', 'FILL']);
+  });
+
+  it('leaves recordings without iframeSelector untouched (back-compat)', () => {
+    const steps = [
+      makeStep({ keyword: 'SWITCH FRAME', locator: '#pact1' }),
+      makeStep({ keyword: 'CLICK',        locator: '#jex'   }),
+    ];
+    const out = normalizeRecordedSteps(steps);
+    expect(out.map(s => s.keyword)).toEqual(['SWITCH FRAME', 'CLICK']);
+  });
+
+  it('renumbers order after inserting synthesized switches', () => {
+    const steps = [
+      frameStep('FILL',  'enter name', null),
+      frameStep('CLICK', 'jex',        '#pact1'),
+    ];
+    const out = normalizeRecordedSteps(steps);
+    expect(out.map(s => s.order)).toEqual([1, 2, 3]);
+  });
+});

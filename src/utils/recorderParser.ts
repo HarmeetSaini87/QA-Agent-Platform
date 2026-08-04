@@ -807,6 +807,14 @@ export function normalizeRecordedSteps(steps: ScriptStep[]): ScriptStep[] {
   // frame switch precedes the action that needs it.
   out = fixFrameSwitchOrder(out);
 
+  // NF1b — Rebuild frame switches from each step's own iframeSelector.
+  // The recorder cannot get this right on its own: _lastPostedFrameKey lives in each
+  // content_script INSTANCE, so on pact1 -> pact3 -> pact1 the pact1 instance still
+  // held '#pact1' and emitted nothing on the way back, leaving every later step
+  // inheriting the pact3 context. Only the server sees the whole ordered stream.
+  // Runs before NF2/NF4 so those still tidy up anything this pass leaves.
+  out = rebuildFrameSwitches(out);
+
   // NF2 — Remove consecutive duplicate SWITCH_FRAME steps for the same frame.
   out = deduplicateFrameSwitches(out);
 
@@ -826,6 +834,61 @@ export function normalizeRecordedSteps(steps: ScriptStep[]): ScriptStep[] {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+// NF1b: derive SWITCH FRAME / SWITCH MAIN purely from each step's iframeSelector,
+// which the recorder stamps with the ABSOLUTE frame chain ('#outer >> #inner').
+// Recorder-emitted switches are discarded and replaced, because a single frame's
+// content_script can only see its own boundary crossings, never the global order.
+//
+// No-op when NO step carries an iframeSelector — older recordings and steps that
+// have been round-tripped through the Script Editor (which rebuilds steps from DOM
+// rows and drops fields it has no column for) keep their existing switch steps.
+export function rebuildFrameSwitches(steps: ScriptStep[]): ScriptStep[] {
+  const chainOf = (s: ScriptStep): string | null => {
+    const v = (s as any).iframeSelector;
+    return typeof v === 'string' && v.trim() ? v.trim() : null;
+  };
+  if (!steps.some(chainOf)) return steps;
+
+  const isSwitch = (s: ScriptStep) => {
+    const kw = (s.keyword ?? '').toUpperCase().trim();
+    return kw === 'SWITCH FRAME' || kw === 'SWITCH MAIN';
+  };
+
+  const mkSwitch = (chain: string | null): ScriptStep => {
+    const leaf = chain ? (chain.split('>>').pop() ?? chain).trim() : '';
+    const name = leaf.replace(/^#/, '');
+    return {
+      id:           uuidv4(),
+      order:        0,                       // renumbered by N13
+      keyword:      chain ? 'SWITCH FRAME' : 'SWITCH MAIN',
+      locatorName:  null,
+      locatorType:  chain ? 'css' : null,
+      locator:      chain ?? null,
+      locatorId:    null,
+      valueMode:    'static',
+      value:        chain ? name : null,
+      testData:     [],
+      fnStepValues: [],
+      description:  chain ? `Switch to frame: ${name}` : 'Switch to main frame',
+      screenshot:   false,
+    } as ScriptStep;
+  };
+
+  const out: ScriptStep[] = [];
+  let active: string | null = null;
+  for (const s of steps) {
+    if (isSwitch(s)) continue;               // recorder's own switches are unreliable
+    const want = chainOf(s);
+    if (want !== active) {
+      // Only emit SWITCH MAIN when we were actually inside a frame.
+      if (want !== null || active !== null) out.push(mkSwitch(want));
+      active = want;
+    }
+    out.push(s);
+  }
+  return out;
+}
 
 // Stable locator identity: prefer locatorId, fall back to locator string lowercased
 function locKey(s: ScriptStep): string {
