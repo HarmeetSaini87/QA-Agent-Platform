@@ -2153,6 +2153,24 @@
                 </div>
               </div>
 
+              <!-- Element Reliability Platform — resolver mode -->
+              <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--neutral-300)">
+                <div style="font-size:13px;font-weight:700;color:var(--neutral-700);margin-bottom:4px">🎯 Element Reliability</div>
+                <div class="field" style="max-width:320px;margin-top:10px">
+                  <label>Resolver mode
+                    <span title="Legacy: resolver never runs (default). Shadow: resolver evaluates alongside normal execution and records telemetry only — it can never change a test result. Resolver mode (taking over execution) is not available until qualification completes." style="cursor:help;color:var(--neutral-500)"> ⓘ</span>
+                  </label>
+                  <select id="set-resolver-mode" class="fm-input">
+                    <option value="Legacy">Legacy — resolver off (default)</option>
+                    <option value="Shadow">Shadow — telemetry only, no effect on results</option>
+                  </select>
+                  <div style="font-size:11px;color:var(--neutral-600);margin-top:6px">
+                    Shadow mode seeds <code>data/operational/</code> for W0 qualification.
+                    Takes effect on the next test run — no restart needed.
+                  </div>
+                </div>
+              </div>
+
               <button class="btn btn-primary" style="margin-top:16px" onclick="settingsSave()">Save Settings</button>
               <button class="btn btn-outline" style="margin-top:16px;margin-left:8px;color:#f48771;border-color:#f48771" onclick="adminRestartServer()" id="btn-restart-server">&#9654; Restart Server</button>
             </div>

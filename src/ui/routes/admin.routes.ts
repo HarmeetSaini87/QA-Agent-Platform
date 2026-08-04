@@ -57,6 +57,17 @@ export function registerAdminRoutes(app: express.Application): void {
     const incomingKey = (req.body.nlApiKey || req.body.anthropicApiKey || '').trim();
     const nlApiKey = incomingKey || (current as any).nlApiKey || (current as any).anthropicApiKey || '';
     const { nlApiKey: _d1, anthropicApiKey: _d2, ...restBody } = req.body as any;
+    // resolverMode gate: only Legacy and Shadow are accepted over HTTP. 'Resolver' hands
+    // execution to the resolver and is barred until W0 qualification completes, so it must
+    // not be reachable by a crafted request just because the UI omits the option. Anything
+    // unrecognised (or absent) falls back to the stored value, then Legacy — fail closed.
+    if ('resolverMode' in restBody) {
+      const requested = String((restBody as any).resolverMode);
+      (restBody as any).resolverMode =
+        (requested === 'Shadow' || requested === 'Legacy')
+          ? requested
+          : ((current as any).resolverMode ?? 'Legacy');
+    }
     const updated = { ...current, ...restBody, notifications, nlApiKey, id: 'global' };
     if ((updated as any).t4LlmConfig && !(updated as any).t4LlmConfig.apiKey) { const storedT4ApiKey = (current as any)?.t4LlmConfig?.apiKey; if (storedT4ApiKey) { (updated as any).t4LlmConfig = { ...(updated as any).t4LlmConfig, apiKey: storedT4ApiKey }; } }
     writeAll(SETTINGS, [updated]); logAudit({ userId: req.session.userId!, username: req.session.username!, action: 'SETTINGS_UPDATED', resourceType: 'settings', resourceId: 'global', details: null, ip: req.ip ?? null }); res.json({ success: true });

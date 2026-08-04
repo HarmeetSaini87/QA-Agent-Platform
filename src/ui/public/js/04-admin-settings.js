@@ -194,6 +194,12 @@ async function settingsLoad() {
   const maxRowsEl = document.getElementById('set-data-file-max-rows');
   if (maxRowsEl) maxRowsEl.value = data.dataFileMaxRows ?? 500;
 
+  // Resolver mode — absent means Legacy (the inert default). 'Resolver' is a valid
+  // stored value but has no option here: it must not be selectable before qualification,
+  // so fall back to Legacy in the dropdown rather than showing a blank select.
+  const resolverEl = document.getElementById('set-resolver-mode');
+  if (resolverEl) resolverEl.value = (data.resolverMode === 'Shadow') ? 'Shadow' : 'Legacy';
+
   // T4 LLM Config
   const t4 = (data.t4LlmConfig) || {};
   const t4EnabledEl  = document.getElementById('t4Enabled');
@@ -264,6 +270,10 @@ async function settingsSave() {
     maxFailedLogins: parseInt(document.getElementById('set-max-logins').value) || 5,
     allowRegistration: document.getElementById('set-allow-reg').checked,
     dataFileMaxRows: parseInt(document.getElementById('set-data-file-max-rows')?.value) || 500,
+    // Only send a value the control actually offers. Never send undefined: the PUT handler
+    // spreads the body over the stored record, and an explicit undefined would delete the
+    // key on write — the same class of silent field loss that wiped these settings before.
+    resolverMode: (document.getElementById('set-resolver-mode')?.value === 'Shadow') ? 'Shadow' : 'Legacy',
     nlProvider: document.getElementById('set-nl-provider')?.value || '',
     nlModel: customModel || selectModel || '',
     nlBaseUrl: document.getElementById('set-nl-baseurl')?.value.trim() || '',
