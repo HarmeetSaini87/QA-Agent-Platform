@@ -27,8 +27,29 @@ function filePath(collection: string): string {
 export function readAll<T>(collection: string): T[] {
   const f = filePath(collection);
   if (!fs.existsSync(f)) return [];
-  try { return JSON.parse(fs.readFileSync(f, 'utf-8')) as T[]; }
+  // OLD: try { return JSON.parse(fs.readFileSync(f, 'utf-8')) as T[]; } catch { return []; }
+  // Two failures, both silent, that together destroy data:
+  //   1. A UTF-8 BOM makes JSON.parse throw. Windows editors and PowerShell's
+  //      `Out-File -Encoding utf8` (5.1) both write one. Strip it before parsing.
+  //   2. Returning [] for an UNPARSEABLE file is indistinguishable from "empty
+  //      collection", so callers that merge-then-write persist defaults OVER the real
+  //      data. That is how data/settings.json lost nlApiKey, t4LlmConfig, nlProvider
+  //      and resolverMode: one BOM'd write, then a restart, then a save.
+  // A missing file still legitimately yields []. A corrupt one now throws loudly so a
+  // caller cannot quietly overwrite it.
+  let raw: string;
+  try { raw = fs.readFileSync(f, 'utf-8'); }
   catch { return []; }
+  if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);   // strip BOM
+  if (!raw.trim()) return [];                              // genuinely empty file
+  try { return JSON.parse(raw) as T[]; }
+  catch (err) {
+    throw new Error(
+      `[store] ${collection} is present but unparseable — refusing to report it as empty, ` +
+      `because the caller would overwrite it with defaults. Fix or restore the file. ` +
+      `(${(err as Error).message})`
+    );
+  }
 }
 
 export function writeAll<T>(collection: string, records: T[]): void {
