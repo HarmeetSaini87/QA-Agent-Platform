@@ -59,8 +59,20 @@ O9 = `src/operational/policy/` pure evaluate→decision skeleton, `POLICY_RULES 
 **W0 handoff (next session):** Operational Platform foundation COMPLETE. W0 = Operational Qualification, validation against REAL data only (no synthetic fixtures). **Entry blocker: `data/operational/` is empty — no producer has emitted yet.** W0.1 first step = drive real Healing/Resolver executions through the running platform (port 3003, user-managed) to seed NDJSON; only then W0.2 correlation → W0.3 metrics → W0.4 dashboard → W0.5 analytics → W0.6 evidence package. W0 rule: NO new platform features/caching/AI/policy rules — qualification only. Do NOT start Bucket B until W0 evidence exists.
 
 - **Engine is FROZEN** — Operational Platform is additive emit only, at existing persistence boundaries.
-- **Parked WIP — do NOT pull in:** `resolverMode`/`RESOLVER_MODE` in `run-spawner.ts`, `data/types.ts`,
-  `codegenGenerator.ts`. Separate Resolver canonicalization. Use hunk surgery to keep it unstaged.
+- **Shadow Mode P0 integration is LANDED (`088b231`, 2026-08-04)** — supersedes the old
+  "Parked WIP — do NOT pull in" rule for `resolverMode`/`RESOLVER_MODE`. `resolverMode` on
+  `AppSettings`, `RESOLVER_MODE` in the run-spawner env, and the `__shadowEval` preamble +
+  `shadowBridge` import in generated specs are all committed.
+  - **Ships INERT.** Default is `'Legacy'`, where `shadowBridge.evaluate()` returns before
+    touching the store or the page. Unrecognised modes fail **closed** — including
+    `'Resolver'`, which must NOT run before qualification. Invariants locked by
+    `src/utils/__tests__/shadowBridge.test.ts`; do not weaken them.
+  - **`generateDebugSpec` must keep importing `__shadowEval`.** `generateStepCode` injects the
+    preamble for every step with a `locatorId`, and the debug generator hits that same path —
+    without the import every debug step dies with `ReferenceError: __shadowEval is not defined`.
+  - The old rationale "Shadow is blocked, locators carry no signals" was **wrong**: 29 of 426
+    stored locators carry `.signals`. Shadow emits real telemetry for that subset — relevant to
+    the W0 entry blocker below.
 - **Do NOT run the full test suite** — the total failure count is not regression evidence (see the
   regression evidence rule in the conformance checklist). Scoped suites only.
 
