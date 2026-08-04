@@ -3277,6 +3277,13 @@
 
     clearTimeout(_scrollTimer);
     _scrollTimer = setTimeout(() => {
+      // Law 7 (provider isolation): this anonymous callback was the only unguarded
+      // one on the capture path. It runs 600ms AFTER the scroll, by which time the
+      // scrolled element may be detached or inside a torn-down frame -- bestSelector
+      // then throws from a setTimeout, where nothing can catch it, surfacing as a bare
+      // "(anonymous function)" and killing that scroll emit. A throw here must never
+      // interrupt recording.
+      try {
       if (!_active) return;
       const target = _scrollTarget;
       const sx     = isWin ? window.scrollX : (target ? target.scrollLeft : 0);
@@ -3298,6 +3305,7 @@
         url:          location.href,
         scrollPosition: { x: sx, y: sy },
       });
+      } catch (err) { _dbg && _dbg(`SCROLL emit skipped: ${err && err.message}`); }
     }, 600);
   }
 
