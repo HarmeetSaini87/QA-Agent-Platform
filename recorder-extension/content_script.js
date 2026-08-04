@@ -294,11 +294,19 @@
           _iframeContextMap.set(document, _selfFrameCtx); // keep map for parent-injected path compat
           console.info('[QA Recorder][G1-AUTO] RECORDER_INIT: registered _selfFrameCtx id=', frameId, 'src=', frameSrc);
         } else if (msg.frameInfo) {
-          // Fallback: cross-origin — use background-supplied frameInfo
+          // Fallback: cross-origin — use background-supplied frameInfo.
+          // MUST still attempt the chain. This branch had no framePath, so a nested
+          // frame registered here reported the bare inner id ('#pact3') while the
+          // same frame reached through another path reported '#pact1 >> #pact3'.
+          // The normalizer then saw two different chains for ONE frame and emitted a
+          // switch for each -- and the bare one cannot resolve from the top document.
+          // _buildFramePath walks frameElement and stops at the first hop it cannot
+          // read, so on a genuinely cross-origin frame it simply yields null here.
           _selfFrameCtx = {
             frameId:   msg.frameInfo.frameId   || null,
             frameName: msg.frameInfo.frameName || null,
             frameSrc:  msg.frameInfo.frameSrc  || null,
+            framePath: _buildFramePath(),
           };
           _iframeContextMap.set(document, _selfFrameCtx); // keep map in sync
           console.info('[QA Recorder][G1-AUTO] RECORDER_INIT: registered _selfFrameCtx from frameInfo=', JSON.stringify(msg.frameInfo));
