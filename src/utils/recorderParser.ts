@@ -975,9 +975,22 @@ function dualLocatorCollapse(steps: ScriptStep[], predicate?: (s: ScriptStep) =>
       bothEmptyValue &&
       cur.locatorId != null && prev != null && prev.locatorId != null &&
       cur.locatorId !== prev.locatorId;
+    // FRAME GUARD: a dual-emit is one physical action on ONE element, so both halves
+    // always come from the SAME frame. Two steps whose frame chains differ are two
+    // different elements by definition and must never collapse -- e.g. filling the
+    // same value into a field in #pact1 and another in #pact1 >> #pact3, which the
+    // value-based heuristic above would otherwise merge into one, silently losing a
+    // step. The existing locatorId guard does not cover this: it only applies when
+    // BOTH values are empty.
+    const frameOf = (s: ScriptStep): string | null => {
+      const v = (s as any).iframeSelector;
+      return typeof v === 'string' && v.trim() ? v.trim() : null;
+    };
+    const sameFrame = prev != null && frameOf(prev) === frameOf(cur);
     if (
       applies &&
       prev &&
+      sameFrame &&
       (!predicate || predicate(prev)) &&
       !bothHaveDistinctLocatorIds &&
       (prev.keyword ?? '').toUpperCase() === (cur.keyword ?? '').toUpperCase() &&

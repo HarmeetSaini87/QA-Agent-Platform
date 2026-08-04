@@ -217,3 +217,36 @@ describe("NF1b - frame switches rebuilt from each step's iframeSelector", () => 
     expect(out.map(s => s.order)).toEqual([1, 2, 3]);
   });
 });
+
+// ── N9 frame guard — cross-frame steps must never collapse ───────────────────
+
+describe('N9 frame guard - steps in different frames are never dual-emit', () => {
+  it('keeps two FILLs with the SAME value when they are in different frames', () => {
+    const a: any = makeStep({ keyword: 'FILL', locator: 'jex',  value: 'test' });
+    const b: any = makeStep({ keyword: 'FILL', locator: 'glaf', value: 'test' });
+    a.iframeSelector = '#pact1';
+    b.iframeSelector = '#pact1 >> #pact3';
+    const out = normalizeRecordedSteps([a, b] as ScriptStep[]);
+    expect(out.filter(s => s.keyword === 'FILL').map(s => s.locator)).toEqual(['jex', 'glaf']);
+  });
+
+  it('still collapses a genuine dual-emit within the SAME frame', () => {
+    const a: any = makeStep({ keyword: 'FILL', locator: '//*[@id="jex"]', value: 'test' });
+    const b: any = makeStep({ keyword: 'FILL', locator: '#jex',           value: 'test' });
+    a.locatorType = 'xpath';
+    a.iframeSelector = '#pact1';
+    b.iframeSelector = '#pact1';
+    const out = normalizeRecordedSteps([a, b] as ScriptStep[]);
+    const fills = out.filter(s => s.keyword === 'FILL');
+    expect(fills).toHaveLength(1);
+    expect(fills[0].locator).toBe('#jex');   // non-XPath wins
+  });
+
+  it('keeps a main-frame step and an in-frame step sharing a value', () => {
+    const a: any = makeStep({ keyword: 'FILL', locator: 'enter name', value: 'x' });
+    const b: any = makeStep({ keyword: 'FILL', locator: 'jex',        value: 'x' });
+    b.iframeSelector = '#pact1';
+    const out = normalizeRecordedSteps([a, b] as ScriptStep[]);
+    expect(out.filter(s => s.keyword === 'FILL')).toHaveLength(2);
+  });
+});
