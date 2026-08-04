@@ -608,6 +608,9 @@ export function spawnRunWithSpec(record: RunRecord, specPath: string, headed?: b
   if (!runHeadless) args.push('--headed');
   logger.info(`[spawnRunWithSpec] Browser: ${runHeadless ? 'headless' : 'headed'} — ${relPath}`);
   record.status = 'running';
+  const settingsForSpawn = readAll<AppSettings & { id: string }>(SETTINGS)[0];
+  const resolverMode = settingsForSpawn?.resolverMode ?? 'Legacy';
+
   const proc = cp.spawn('npx', args, {
     cwd: path.resolve('.'),
     env: {
@@ -615,6 +618,7 @@ export function spawnRunWithSpec(record: RunRecord, specPath: string, headed?: b
       // OLD: env had no DB connections; spec process had no access to DB credentials
       SCRIPTOR_DB_CONNECTIONS: record.projectId ? dbEnvForProject(record.projectId) : '[]',
       SCRIPTOR_RUN_ID: runId,
+      RESOLVER_MODE: resolverMode,
       CI: '',
       HEADLESS: runHeadless ? 'true' : 'false',
       PW_OUTPUT_DIR: relOutputDir,

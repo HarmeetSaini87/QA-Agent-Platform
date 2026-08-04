@@ -597,8 +597,15 @@ function _generateStepCode(
   // const locExpr = loc ? buildLocatorExpr(lt, loc) : null;
   const locExpr = loc ? buildLocatorExpr(lt, loc, fc) : null;
 
+  // P0 Integration: Shadow Mode bridge call — synchronous, no-op in Legacy mode.
+  // Fires resolver pipeline fire-and-forget in Shadow mode for telemetry collection.
+  // The generated spec never branches on mode — shadowBridge handles that internally.
+  const shadowPreamble = (step.locatorId && loc)
+    ? `${indent}__shadowEval({ locatorId: ${JSON.stringify(step.locatorId)}, selector: ${JSON.stringify(loc)}, selectorType: ${JSON.stringify(lt)}, keyword: ${JSON.stringify(kw)}, page });\n`
+    : '';
+
   const line = (code: string) =>
-    (comment ? comment + '\n' : '') + `${indent}${code}`;
+    (comment ? comment + '\n' : '') + shadowPreamble + `${indent}${code}`;
 
   switch (kw) {
     // ── Navigation ──────────────────────────────────────────────────────────
@@ -2423,6 +2430,7 @@ export function generateCodegenSpec(input: CodegenInput): string {
   lines.push(``);
   lines.push(`import { test, expect } from '@playwright/test';`);
   lines.push(`import * as _fs from 'fs';`);
+  lines.push(`import { evaluate as __shadowEval } from '../../src/utils/shadowBridge';`);
   // DB import: relative path from tests/codegen/ to src/runtime/dbClient
   if (usesDb) {
     lines.push(`import { dbQuery, closeAllDb } from '../../src/runtime/dbClient';`);
@@ -3381,6 +3389,13 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
   lines.push(`/** Auto-generated Debug Spec — QA Agent Platform */`);
   lines.push(`import { test, expect } from '@playwright/test';`);
   lines.push(`import * as _fs from 'fs';`);
+  // P0 Integration: generateStepCode injects a __shadowEval(...) preamble for every step
+  // carrying a locatorId, and generateDebugSpec reaches that same code path. Without this
+  // import the debug spec referenced an undefined symbol and EVERY step died with
+  // "ReferenceError: __shadowEval is not defined" -- the identical failure class as the
+  // parked "add expect import to generateDebugSpec" stash. The suite generator already
+  // imports it; the debugger header was simply never updated alongside.
+  lines.push(`import { evaluate as __shadowEval } from '../../src/utils/shadowBridge';`);
   lines.push(``);
   lines.push(`const __SS_DIR     = '${ssDir}';`);
   lines.push(`const __PENDING    = \`\${__SS_DIR}/pending.json\`;`);

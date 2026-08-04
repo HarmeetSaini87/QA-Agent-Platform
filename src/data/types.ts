@@ -873,6 +873,10 @@ export interface AppSettings {
     baseUrl?:   string;
     timeoutMs?: number;    // default: 10000
   };
+  // P0 Integration: resolver mode setting — controls Shadow Mode telemetry collection.
+  // 'Legacy' (default): resolver never runs. 'Shadow': resolver evaluates alongside legacy
+  // execution for telemetry only. 'Resolver': resolver controls execution (post-qualification only).
+  resolverMode?: ResolverMode;
 }
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
