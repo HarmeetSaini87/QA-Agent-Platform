@@ -424,9 +424,24 @@ export function parseRecorderEvent(
       const needsHealingRefresh  = event.healingProfile && !existing.healingProfile;
       const needsSignalRefresh   = event.signals && !existing.signals;
       const needsWidgetRefresh   = widgetModel && !existing.widgetModel;
-      if (needsHealingRefresh || needsSignalRefresh || needsWidgetRefresh) {
-        const hp = event.iframeSelector && event.healingProfile
-          ? { ...event.healingProfile, iframeSelector: event.iframeSelector }
+      // FRAME REFRESH: the three conditions above are all "first encounter" checks — they
+      // only fire when a field is MISSING. A locator recorded again from a different frame
+      // path therefore kept its old iframeSelector forever: line ~437 would have written the
+      // new value correctly, but the upsert never ran. That is how 'Click Glaf' stayed on a
+      // bare '#pact3' after SH-20 re-recorded it as '#pact1 >> #pact3'.
+      // It matters beyond codegen (which now prefers the script's SWITCH FRAME steps):
+      // healing.routes.ts reads locEntry.iframeSelector to scope its candidate search, so a
+      // stale frame sends the healer hunting in a frame that cannot be resolved, and the
+      // failure reads as "could not heal" rather than "looked in the wrong place".
+      const needsFrameRefresh = !!event.iframeSelector
+        && event.iframeSelector !== (existing as any).iframeSelector;
+      if (needsHealingRefresh || needsSignalRefresh || needsWidgetRefresh || needsFrameRefresh) {
+        // Keep healingProfile.iframeSelector in step with the record's. Previously hp was
+        // built only when the event carried a healingProfile, so a frame-only refresh left
+        // the profile's copy stale — and healing reads that copy as a fallback.
+        const baseProfile = event.healingProfile ?? existing.healingProfile;
+        const hp = event.iframeSelector && baseProfile
+          ? { ...baseProfile, iframeSelector: event.iframeSelector }
           : event.healingProfile;
         upsert(LOCATORS, {
           ...existing,
