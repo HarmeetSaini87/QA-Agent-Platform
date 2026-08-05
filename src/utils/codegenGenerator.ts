@@ -539,6 +539,58 @@ function generateNavBlock(
   ].join('\n');
 }
 
+// ── Frame chain resolution (shared rule for both generators) ──────────────────
+// Walks the step list and stamps `_frameChain` on every step from the SWITCH FRAME /
+// SWITCH MAIN steps that precede it. Switch locators are ABSOLUTE chains, so each one
+// REPLACES the active frame rather than nesting further — matching __dbgFrameStack.
+//
+// `_frameChain` is in-memory only (never persisted) and takes precedence over both
+// step.iframeSelector and the locator record, because the switch steps come from the
+// recording being run, whereas a locator record is shared and can be years stale.
+//
+// null = main frame, explicitly. That distinction matters: leaving it undefined would let
+// a post-SWITCH-MAIN step fall back to a stored iframeSelector and get wrongly scoped.
+// Scripts with NO switch steps are returned untouched, so nothing changes for them.
+export function nextFrameStack(active: string[], rawTarget: string): string[] {
+  const target = (rawTarget ?? '').trim();
+  if (!target || target === '_top' || target === 'top') return [];
+
+  const hops = target.split('>>').map(h => h.trim()).filter(Boolean);
+
+  // 1. ABSOLUTE — a '>>' chain is a complete path from the top document. The recorder emits
+  //    these for nested frames (framePath), so it REPLACES the stack. Pushing would
+  //    double-count: '#pact1' then '#pact1 >> #pact3' would become
+  //    '#pact1 >> #pact1 >> #pact3'.
+  if (hops.length > 1) return hops;
+
+  // 2. UNWIND — a bare target already in the stack means returning to an ancestor, e.g.
+  //    pact1 -> pact3 -> back to pact1. NF1b synthesizes that return as a bare '#pact1'
+  //    (a single-hop chain is indistinguishable from a bare selector). Pushing would give
+  //    '#pact1 >> #pact3 >> #pact1'.
+  const at = active.indexOf(hops[0]);
+  if (at >= 0) return active.slice(0, at + 1);
+
+  // 3. PUSH — a bare, unseen target nests one level deeper. This is the legacy/manual
+  //    authoring contract (FC-504): SWITCH FRAME #outer, then SWITCH FRAME #inner, yields
+  //    frameLocator('#outer').frameLocator('#inner'). Scripts written by hand in the UI
+  //    rely on it, so it must survive.
+  return [...active, hops[0]];
+}
+
+export function stampFrameChains(steps: ScriptStep[]): ScriptStep[] {
+  const isSwitchFrame = (kw: string) => kw === 'SWITCH FRAME' || kw === 'SWITCH_FRAME';
+  const isSwitchMain  = (kw: string) => kw === 'SWITCH MAIN'  || kw === 'SWITCH_MAIN';
+  if (!steps.some(s => isSwitchFrame((s.keyword ?? '').toUpperCase().trim()))) return steps;
+
+  let stack: string[] = [];
+  return steps.map(s => {
+    const kw = (s.keyword ?? '').toUpperCase().trim();
+    if (isSwitchMain(kw))  { stack = []; return s; }
+    if (isSwitchFrame(kw)) { stack = nextFrameStack(stack, s.locator ?? ''); return s; }
+    return { ...s, _frameChain: stack.length ? stack.join(' >> ') : null } as ScriptStep;
+  });
+}
+
 // ── Single step → Playwright code line(s) ─────────────────────────────────────
 
 function generateStepCode(
@@ -591,7 +643,16 @@ function _generateStepCode(
     const storedLoc = readAll<Locator>(LOCATORS).find(l => l.id === step.locatorId);
     return (storedLoc as any)?.iframeSelector ?? (storedLoc as any)?.healingProfile?.iframeSelector ?? null;
   })();
-  const fc = stepIframe || storedLocIframe || (typeof legacyFc === 'string' ? legacyFc : null) || null;
+  // OLD: const fc = stepIframe || storedLocIframe || (typeof legacyFc === 'string' ? legacyFc : null) || null;
+  // `_frameChain` (stamped by stampFrameChains from this script's SWITCH FRAME steps) wins
+  // outright when present, INCLUDING when it is explicitly null. A `||` chain cannot express
+  // that: null would fall through to the stored record and re-scope a main-frame step into a
+  // frame it left. The switch steps belong to the recording being run; the locator record is
+  // shared across scripts and can be stale — which is exactly what broke SH-20 in suite runs.
+  const resolvedChain = (step as any)._frameChain as string | null | undefined;
+  const fc = resolvedChain !== undefined
+    ? resolvedChain
+    : (stepIframe || storedLocIframe || (typeof legacyFc === 'string' ? legacyFc : null) || null);
 
   // OLD: buildLocatorExpr(lt, loc) — never passed frameCtx, iframe steps always searched top frame
   // const locExpr = loc ? buildLocatorExpr(lt, loc) : null;
@@ -3037,7 +3098,14 @@ export function generateCodegenSpec(input: CodegenInput): string {
   }
 
   for (const script of scripts) {
-    const sortedSteps = script.steps.slice().sort((a, b) => a.order - b.order);
+    // FRAME PARITY: resolve each step's frame from the SWITCH FRAME steps BEFORE generating.
+    // The debug generator has always honoured them (__dbgFrameStack); the suite generator did
+    // not look at them at all, and fell back to the locator record's stored iframeSelector.
+    // That is how SH-20 passed in the Step Debugger and failed in a suite run: the freshly
+    // recorded chain '#pact1 >> #pact3' was discarded in favour of a stale '#pact3' on the
+    // locator record, and page.frameLocator('#pact3') cannot resolve a frame nested inside
+    // #pact1. One rule for both runners now.
+    const sortedSteps = stampFrameChains(script.steps.slice().sort((a, b) => a.order - b.order));
     // Prefix title with tcId so execution report can extract and display it
     const testName    = (script.tcId ? `[${script.tcId}] ` : '') + script.title.replace(/'/g, "\\'");
     // DB-only / backend-only scripts (e.g. only DB QUERY / DB ASSERT) must not be
@@ -3679,15 +3747,15 @@ export function generateDebugSpec(input: DebugCodegenInput): string {
         __dbgFrameStack.length = 0;
       } else {
         // OLD: __dbgFrameStack.push(frameSel);
-        // The recorder now emits the ABSOLUTE frame chain ('#pact1 >> #pact3'), so
-        // pushing double-counted: '#pact1' then '#pact1 >> #pact3' accumulated into
-        // '#pact1 >> #pact1 >> #pact3'. Absolute values must REPLACE the stack.
-        // This also makes a duplicated or stray SWITCH FRAME idempotent -- re-emitting
-        // the same chain re-sets the same context instead of nesting deeper, and a
-        // switch back to '#pact1' correctly pops out of '#pact3'.
+        // OLD (interim): clear-then-split — replace always. That broke the legacy/manual
+        // nesting contract (FC-504): bare '#outer' then '#inner' must still chain.
+        // nextFrameStack is now the SINGLE rule shared with the suite generator
+        // (stampFrameChains): absolute chains replace, a bare known target unwinds, a bare
+        // unknown target pushes. The two runners diverging on frame semantics is exactly
+        // what made SH-20 pass here and fail in a suite run.
+        const __next = nextFrameStack(__dbgFrameStack.slice(), frameSel);
         __dbgFrameStack.length = 0;
-        frameSel.split('>>').map(s => s.trim()).filter(Boolean)
-          .forEach(s => __dbgFrameStack.push(s));
+        __next.forEach(s => __dbgFrameStack.push(s));
       }
     } else if (kw === 'SWITCH_MAIN' || kw === 'SWITCH MAIN') {
       __dbgFrameStack.length = 0;
