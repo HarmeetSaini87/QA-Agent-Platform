@@ -26,6 +26,10 @@ $LOG_DIR      = Join-Path $INSTALL_DIR "logs"
 $LOG_FILE     = Join-Path $LOG_DIR "server.log"
 $MAX_RESTARTS = 5
 $RESTART_WAIT = 5   # seconds between restart attempts
+# Uptime beyond which an exit is treated as operational (deliberate restart, kill, reboot)
+# rather than a startup crash. Below this, five in a row is a genuine crash loop and the
+# monitor gives up; at or above it, the restart budget resets. See the reset block below.
+$HEALTHY_UPTIME_SEC = 60
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -145,9 +149,24 @@ while ($restartCount -le $MAX_RESTARTS) {
     }
 
     Write-Log "Starting QA Agent Platform server..."
-    Write-Log "Access at: http://localhost:$( if ($env:UI_PORT) { $env:UI_PORT } else { '3000' } )"
+    # OLD: Write-Log "Access at: http://localhost:$( if ($env:UI_PORT) { $env:UI_PORT } else { '3000' } )"
+    # UI_PORT lives in .env, which dotenv reads INSIDE Node - it is never exported into this
+    # PowerShell process, so $env:UI_PORT was always empty here and the banner always printed
+    # the 3000 fallback. This instance has only ever bound 3003. The wrong number in the log
+    # was read as "dev is fighting prod for port 3000", which cost a real debugging cycle.
+    # Read the port from .env so the banner states what actually happens.
+    $announcePort = if ($env:UI_PORT) { $env:UI_PORT } else {
+        $envFile = Join-Path $INSTALL_DIR ".env"
+        $fromEnv = if (Test-Path $envFile) {
+            (Select-String -Path $envFile -Pattern '^\s*UI_PORT\s*=\s*(\d+)' |
+                Select-Object -First 1).Matches.Groups[1].Value
+        } else { $null }
+        if ($fromEnv) { $fromEnv } else { '3000' }
+    }
+    Write-Log "Access at: http://localhost:$announcePort"
     Write-Log "------------------------------------------------------------"
 
+    $startedAt = Get-Date
     try {
         if ($RUN_MODE -eq "dist") {
             # Hardened/customer mode: run pre-built compiled output. No source on disk.
@@ -180,10 +199,29 @@ while ($restartCount -le $MAX_RESTARTS) {
         Write-Log "Server process error: $_" "ERROR"
     }
 
-    $restartCount++
+    # OLD: $restartCount++   (cumulative for the life of the monitor, never reset)
+    # The counter treated five restarts spread over a WEEK the same as five failures in a
+    # minute. Every intentional restart -- Admin > Settings > Reset Server, or force-killing
+    # the PID -- exits non-zero, so each one incremented the crash budget. After five the
+    # monitor printed "crashed N times, manual intervention required" and STOPPED
+    # auto-restarting, leaving no recovery for a genuine crash later. Evidence: a run that
+    # stayed up 20 hours (2026-08-05 05:45 -> 2026-08-06 02:12) was still counted as a crash.
+    #
+    # A crash loop is failures in quick succession. If the server stayed up longer than
+    # $HEALTHY_UPTIME_SEC it started fine and whatever ended it was operational, not a
+    # startup fault - so reset the budget.
+    $uptimeSec = [int]((Get-Date) - $startedAt).TotalSeconds
+    if ($uptimeSec -ge $HEALTHY_UPTIME_SEC) {
+        if ($restartCount -gt 0) {
+            Write-Log "Server had been up ${uptimeSec}s before exiting - not a crash loop. Restart budget reset."
+        }
+        $restartCount = 0
+    } else {
+        $restartCount++
+    }
 
     if ($restartCount -gt $MAX_RESTARTS) {
-        Exit-WithError "Server crashed $MAX_RESTARTS times. Manual intervention required. Check logs at: $LOG_FILE"
+        Exit-WithError "Server failed $MAX_RESTARTS times within ${HEALTHY_UPTIME_SEC}s each. Manual intervention required. Check logs at: $LOG_FILE"
     }
 }
 
