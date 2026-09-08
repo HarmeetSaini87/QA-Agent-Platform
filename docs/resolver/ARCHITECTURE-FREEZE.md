@@ -177,5 +177,8 @@ While Shadow Mode telemetry accumulates (M4 Stage 2):
 | `735fdcb` | — | Platform Governance Complete (G10A/G10B/G11, ROADMAP) |
 | `ed28abf` | — | Shadow Mode Architecture Complete |
 | `b52dead` | — | M4 Stage 1 Complete. Architecture freeze begins. |
+| 2026-07-10 | P2 (Deferred) | ADR-006: Runtime Execution Abstraction — Approved, deferred until post-M4 Qualification |
+| 2026-07-10 | P0 Integration | shadowBridge.ts — Enablement Adapter connecting execution to Resolution Platform for Shadow Mode |
+| 2026-07-10 | Governance | Q0 established as reusable release gate; Golden Q0 history structure created |
 
 All future entries in this table must be classified P0 / P1 / P2.

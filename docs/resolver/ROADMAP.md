@@ -12,6 +12,19 @@
 **Gates:** G1–G9, G10A  
 **Deliverable:** Qualification Report
 
+### Stage 0 — Q0 Telemetry Readiness Gate (prerequisite)
+
+Before Shadow Mode begins, Q0 must pass. Q0 is a reusable release gate — every future resolver release must also pass Q0 before entering Smoke.
+
+Q0 has four sections (see `docs/resolver/qualification/Q0-DEFINITION-OF-DONE.md`):
+
+- **A — Runtime Wiring**: RESOLVER_MODE reaches child process, bridge constructs once
+- **B — Telemetry Integrity**: `ResolutionEvents == eligible execution opportunities` (Q0 Invariant 1)
+- **C — Intelligence Pipeline**: Metrics, observations, recommendations execute without exception
+- **D — Behavioral Safety**: Shadow Mode behaviorally invisible — zero execution impact
+
+On pass: remove Q0_DIAGNOSTIC logs, complete and commit `QUALIFICATION-READY.md`, save Golden Q0 record to `docs/resolver/qualification/history/Q0-001/`.
+
 ### Stage 1 — Shadow Mode (≥ 7 days)
 
 The resolver runs alongside legacy execution but **never controls it**.  
@@ -168,6 +181,18 @@ G11 is an ongoing KPI for the Intelligence Platform, not a deployment gate.
 | M4 — Operational Qualification | G1–G9, G10A | Qualification Report |
 | M5 — Replay Infrastructure | G10B | Baseline Dataset v1 + Replay Engine |
 | M6 — Policy Evolution | G11 (KPI) | Policy Simulator + PolicyChange records |
+
+---
+
+## Post-Qualification: Runtime Execution Abstraction (ADR-006)
+
+**Gate:** M4 Operational Qualification complete (G1–G10A passed, Qualification Report approved)
+
+**Architectural intent (see ADR-006):** Generated specifications currently emit raw Playwright statements for ~80 keyword types. No common execution abstraction exists for the majority of keyword types. This distributes runtime concerns (resolution mode, telemetry, policy) across generated code, making cross-cutting execution behaviour impossible to introduce cleanly.
+
+**Decision:** Runtime behaviour belongs to the execution runtime, not to generated artifacts. Generated specs SHALL call a runtime interface (`click(page, step)`, `fill(page, step)`, etc.). The execution runtime owns `ExecutionContext`, `ResolutionCoordinator`, `PersistingTelemetryEmitter`, and `ResolverMode` routing.
+
+**Implementation is deferred.** Do not begin until the gate above is satisfied.
 
 ---
 
