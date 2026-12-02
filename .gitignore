@@ -80,3 +80,11 @@ test-files/
 # Added by code-review-graph
 .code-review-graph/
 .playwright-browsers/
+
+# Local junk / backups / runtime data — do not commit
+.bak/
+data/
+src.backup.*/
+*.rar
+fix_yaml*.py
+linkedin-assets/
