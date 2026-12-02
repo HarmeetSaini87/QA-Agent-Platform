@@ -148,3 +148,7 @@ data/page-models/
 data/replay-sessions/
 data/telemetry/
 data/visual-baselines/
+
+# Local junk / backups / runtime data — do not commit
+data/settings.json.pre-legacy-*
+poc/poc-results.json
