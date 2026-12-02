@@ -39,11 +39,34 @@ export interface Project {
   appUrl?:      string;
   credentials?: ProjectCredential[];
   flakinessDefaults?: Partial<import('../utils/flakinessEngine').FlakinessConfig>;
+  vrtConfig?:         VrtConfig;   // project-level VRT defaults
 }
 
 export interface ProjectCredential {
   key:   string;
   value: string;
+}
+
+// ── Visual Regression Testing config ─────────────────────────────────────────
+export interface VrtConfig {
+  // Pixelmatch tolerance params (project-level defaults; step can override)
+  threshold?:         number;   // 0–1 colour diff per pixel, default 0.2
+  maxDiffPixels?:     number | null;   // absolute pixel cap; null = disabled
+  maxDiffPixelRatio?: number;   // 0–1 ratio of total pixels, default 0.05
+  // Capture behaviour
+  animations?:        'disabled' | 'allow';  // default 'disabled'
+  scale?:             'css' | 'device';      // default 'css'
+  caret?:             'hide' | 'initial';    // default 'hide'
+  maskColor?:         string;   // CSS color for masked elements, default '#FF00FF'
+  stylePath?:         string;   // path to CSS file applied before capture
+  timeout?:           number;   // assertion timeout ms
+}
+
+// Step-level VRT overrides (superset of VrtConfig + step-only fields)
+export interface VrtStepOptions extends Partial<VrtConfig> {
+  mask?:            string[];   // CSS selectors to blank before comparison
+  omitBackground?:  boolean;    // transparent PNG (for overlay components)
+  clip?:            { x: number; y: number; width: number; height: number };  // viewport region (full-page mode only)
 }
 
 // ── Self-Healing Locator types ────────────────────────────────────────────────
@@ -131,6 +154,7 @@ export interface Locator {
   // ── Name provenance (naming preservation feature) ─────────────────────────
   nameSource?:       'auto' | 'user';      // 'auto' = recorder-generated, 'user' = human-renamed (immutable to recorder)
   updatedBy?:        string;               // last editor username — audit trail, foundation for future optimistic locking
+  nlAliases?:        string[];              // SDET-defined NL nicknames for this locator
 }
 
 export interface CommonFunction {
@@ -194,6 +218,7 @@ export interface ScriptStep {
   // CSS selector e.g. "#flowIframe". Propagated by recorderParser from
   // RecorderEvent.frameContext and consumed by codegenGenerator + debugger.
   frameContext?:  string | null;  // iframe selector e.g. "#flowIframe", null = top frame
+  vrtOptions?:    VrtStepOptions; // ASSERT VISUAL step-level overrides
 }
 
 export interface TestScript {

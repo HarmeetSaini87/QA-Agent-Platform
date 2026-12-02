@@ -27,6 +27,7 @@ import { requireAuth, requireAdmin, requireEditor, requireAuthOrApiKey, sanitize
 import { validateLicenseKey, validateLicFile, storeLicense, loadStoredLicense, getLicensePayload, refreshLicenseCache, clearLicenseCache, isAutoTrial, trialDaysRemaining, AUTO_TRIAL_DAYS, isFeatureEnabled, checkMachineBinding, checkExpiryTick, getMachineId, getSeatsUsed, getSeatUsageRatio, recordLogin, recordLogout, isSeatAvailable, transferLicense, activateAutoTrial, checkStoredLicFile } from '../utils/licenseManager';
 import { broadcast, subscribe, unsubscribe } from './helpers/ws-broadcast';
 import { execHealthGetSnapshot } from '../utils/exec-health-store';
+import { ensureSystemRunnerKey } from '../utils/systemRunnerKey';
 
 // Shared mutable state
 import { runs, debugSessions, debugPollers, cronJobs } from './helpers/state';
@@ -386,6 +387,7 @@ server.listen(PORT, '0.0.0.0', async () => {
   }
 
   await seedDefaults();
+  ensureSystemRunnerKey();
 
   // Auto-Trial
   if (!getLicensePayload()) {

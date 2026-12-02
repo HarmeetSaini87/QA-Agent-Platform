@@ -328,6 +328,16 @@
     /^\d+$/,
     /^[a-z]+-\d{4,}$/i,
     /^__/,
+    // PrimeNG auto-increment component id (e.g. pn_id_249, pn_id_249_0) — counter resets/shifts
+    // every page load depending on how many PrimeNG components mounted before it; confirmed live
+    // on qa.bmchealth.in Gender dropdown: same option rendered pn_id_1180_1 in one session and
+    // pn_id_249_0 in another. 2026-06-16 BM-03 RCA.
+    /^pn_id_\d+(_\d+)?$/i,
+    // PrimeNG compound panel/content/tooltip IDs (e.g. pn_id_627_panel, pn_id_654_content,
+    // pn_id_592_tooltip) — all session-scoped, counter changes per page load.
+    /^pn_id_\d+_/i,
+    // Angular/PrimeNG session-scoped short IDs: ny3, ny12 etc.
+    /^ny\d+$/i,
   ];
 
   function isDynamicId(id) {
@@ -341,6 +351,11 @@
     'button', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
     'tab', 'checkbox', 'radio', 'switch', 'option', 'treeitem',
     'gridcell', 'columnheader', 'rowheader',
+    // 'combobox' was missing — PrimeNG p-dropdown triggers expose role="combobox" but were
+    // never guaranteed to be captured by isActionableClick(), so recordings could skip the
+    // "open dropdown" click and jump straight to the option click (BM-04 Title/Gender RCA,
+    // 2026-06-16): the option click then times out because the panel was never opened.
+    'combobox',
   ]);
 
   // Container tags — never themselves actionable unless they have interaction signals
@@ -712,6 +727,9 @@
   //   5. placeholder                       — stable form hint text
   //   6. for attribute on label            — label[for="X"] pattern
   //   7. Stable attribute CSS              — type+value, href, title, aria-controls
+  //   7b. Scoped class CSS                 — nav-style a/button, stable class + ancestor class
+  //                                           (avoids unreliable role:link on JS-driven anchors;
+  //                                           see 2026-06-16 OPD Work RCA)
   //   8. Role + accessible name            — semantic fallback (text can change)
   //   9. Associated label text             — text-based fallback
   //  10. Row-anchored XPath               — table cells
@@ -784,6 +802,22 @@
       if (parentCtx) return parentCtx;
     }
 
+    // 3.5. Combobox role: PrimeNG p-dropdown trigger has role="combobox".
+    // Return combobox:<ariaLabel> BEFORE step 4 so N15 collapse in recorderParser fires.
+    // When no aria-label (unselected dropdown), fall back to placeholder span text and emit
+    // combobox-ph:<text> instead. Codegen generates :has-text() CSS for this variant.
+    {
+      const cbRole = el.getAttribute('role');
+      if (cbRole === 'combobox') {
+        const cbAl = (el.getAttribute('aria-label') || '').trim();
+        if (cbAl) return { sel: `combobox:${cbAl}`, type: 'role' };
+        // No aria-label: try placeholder span (unselected PrimeNG p-dropdown)
+        const phEl = el.querySelector && el.querySelector('.p-dropdown-label, .p-placeholder');
+        const phText = phEl ? (phEl.textContent || '').trim().replace(/\s+/g, ' ') : '';
+        if (phText) return { sel: `combobox-ph:${phText}`, type: 'role' };
+      }
+    }
+
     // 4. aria-label — uniqueness verified via XPath count
     const ariaLabel = el.getAttribute('aria-label');
     if (ariaLabel && ariaLabel.trim()) {
@@ -797,9 +831,31 @@
       } catch {}
     }
 
+    // 4.5. PrimeNG p-calendar input: no id/name/testid/aria-label on the raw input element.
+    // Walk up to find p-calendar[formcontrolname] ancestor and emit stable scoped CSS.
+    // WHY: without this, bestSelector falls all the way to absolute XPath (step 11).
+    if (tag === 'input') {
+      let calAncestor = el.parentElement;
+      let calClimb = 0;
+      while (calAncestor && calAncestor !== document.body && calClimb < 4) {
+        const calTag = (calAncestor.tagName || '').toLowerCase();
+        if (calTag === 'p-calendar') {
+          const fcn = calAncestor.getAttribute('formcontrolname') || calAncestor.getAttribute('ng-reflect-name');
+          if (fcn) {
+            const css = `p-calendar[formcontrolname="${fcn}"] input`;
+            if (countMatches(css, r) === 1) return { sel: css, type: 'css' };
+          }
+          break;
+        }
+        calAncestor = calAncestor.parentElement;
+        calClimb++;
+      }
+    }
+
     // 5. Placeholder
     const ph = el.getAttribute('placeholder');
-    if (ph && ph.trim()) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
+    // Skip mask-pattern placeholders like "__/__/____" — they are dynamic initial values
+    if (ph && ph.trim() && !/^[_\/ ]+$/.test(ph.trim())) return { sel: `placeholder:${ph.trim()}`, type: 'placeholder' };
 
     // 6. for attribute on label → label[for="X"]
     if (tag === 'label') {
@@ -835,6 +891,36 @@
     if (ariaControls) {
       const css = `[aria-controls="${ariaControls}"]`;
       if (countMatches(css, r) === 1) return { sel: css, type: 'css' };
+    }
+
+    // 7b. Scoped class CSS for nav-style anchors/buttons with no other stable attribute.
+    // WHY: elements like sidebar menu items (href="javascript:void(0)") have no testid/id/
+    // name/aria-label/href-value, so they used to fall straight to step 8 (role:link/role:button).
+    // role:link is unreliable for these — confirmed live on qa.bmchealth.in: the "OPD Work"
+    // sidebar anchor's Chromium-computed accessible role is "generic", not "link", even though
+    // the tag is <a>. The page also renders a SECOND hidden flattened nav tree with its own
+    // "OPD Work" entry, so an unscoped role/text locator can collide with it. Scoping to the
+    // nearest ancestor's stable class (e.g. .sidebar-menu-wrapper) avoids that collision.
+    // Narrow on purpose: only a/button tags that already failed steps 1-7, so unrelated
+    // elements (inputs, divs with testid, etc.) are completely unaffected.
+    if (tag === 'a' || tag === 'button') {
+      const stableElClasses = Array.from(el.classList).filter(c =>
+        c && !/\d{3,}|active|selected|hover|focus|open|show|hide|ng-star-inserted|p-ripple|p-element/.test(c));
+      const navText = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
+      if (stableElClasses.length && navText && navText.length >= 2 && navText.length <= 60) {
+        let ancestor = el.parentElement;
+        let climb = 0;
+        while (ancestor && ancestor !== document.body && climb < 4) {
+          const ancClasses = Array.from(ancestor.classList).filter(c =>
+            c && !/\d{3,}|active|selected|hover|focus|open|show|hide/.test(c));
+          if (ancClasses.length) {
+            const scopedSel = `.${ancClasses[0]} ${tag}.${stableElClasses[0]}:has-text("${navText}")`;
+            return { sel: scopedSel, type: 'css' };
+          }
+          ancestor = ancestor.parentElement;
+          climb++;
+        }
+      }
     }
 
     // 8. Role + accessible name — semantic fallback (only when no stable CSS found)
@@ -956,6 +1042,28 @@
     }
     const tid = el.getAttribute('data-testid');
     if (tid) tryAdd(`[data-testid="${tid}"]`, 'testid', 95);
+    // Mirrors bestSelector() step 7b — same scoped-class CSS candidate, offered here as a
+    // fallback alternative (confidence 83) so role:link/role:button isn't the only fallback
+    // for nav-style anchors with no testid/id/name/aria-label.
+    {
+      const stableElClasses = Array.from(el.classList).filter(c =>
+        c && !/\d{3,}|active|selected|hover|focus|open|show|hide|ng-star-inserted|p-ripple|p-element/.test(c));
+      const navText = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
+      if ((tag === 'a' || tag === 'button') && stableElClasses.length && navText && navText.length >= 2 && navText.length <= 60) {
+        let ancestor = el.parentElement;
+        let climb = 0;
+        while (ancestor && ancestor !== document.body && climb < 4) {
+          const ancClasses = Array.from(ancestor.classList).filter(c =>
+            c && !/\d{3,}|active|selected|hover|focus|open|show|hide/.test(c));
+          if (ancClasses.length) {
+            tryAdd(`.${ancClasses[0]} ${tag}.${stableElClasses[0]}:has-text("${navText}")`, 'css', 83);
+            break;
+          }
+          ancestor = ancestor.parentElement;
+          climb++;
+        }
+      }
+    }
     const elRole = el.getAttribute('role') ||
       (tag === 'button' ? 'button' : tag === 'a' ? 'link' : tag === 'select' ? 'combobox' : null);
     if (elRole) {
@@ -1179,6 +1287,13 @@
         if (!_isToastVisible(el)) return;
         if (_isRecorderOwnToast(el)) return;
 
+        // RC4: skip PrimeNG sidebar nav tooltip panels (pn_id_XXX_tooltip, pn_id_XXX_content).
+        // These are nav menu overlays that become visible when the sidebar renders, not real toasts.
+        const elId = el.id || '';
+        if (/^pn_id_\d+_(tooltip|panel|content)/i.test(elId)) return;
+        const tooltipAncestor = el.closest && el.closest('[id]');
+        if (tooltipAncestor && /^pn_id_\d+_(tooltip|panel|content)/i.test(tooltipAncestor.id || '')) return;
+
         const text = _getVisibleText(el);
         if (!text || text.length < 2) return;
 
@@ -1321,6 +1436,24 @@
 
   function resolveClickTarget(el) {
     if (!el || el.nodeType !== 1) return el;
+
+    // RC1 fix: if click lands on a child of a PrimeNG p-dropdown trigger (e.g. chevron SVG,
+    // label span, filter input), bubble up to [role="combobox"] so the trigger is recorded
+    // with a stable role:combobox:<name> locator. Guard: skip if inside an options overlay
+    // panel (body-appended) — those clicks are option selections, not trigger opens.
+    // The options panel has class p-dropdown-panel / p-overlay-panel / p-connected-overlay.
+    const isInsideOptionsPanel = el.closest &&
+      el.closest('.p-dropdown-panel, .p-overlay-panel, .p-connected-overlay, [id*="overlay"]');
+    if (!isInsideOptionsPanel) {
+      let cb = el;
+      let cbClimb = 0;
+      while (cb && cb !== document.body && cbClimb < 5) {
+        if (cb.getAttribute && cb.getAttribute('role') === 'combobox') return cb;
+        cb = cb.parentElement;
+        cbClimb++;
+      }
+    }
+
     const tag = (el.tagName || '').toLowerCase();
     if (!TRANSPARENT_CHILD_TAGS.has(tag)) return el;
     // Only bubble if the element itself has no stable identity
@@ -1391,6 +1524,51 @@
     // CR1: reject invisible elements and non-actionable containers
     if (!isVisibleElement(el)) return;
     if (!isActionableClick(el)) return;
+
+    // ── PrimeNG COMBOBOX_SELECT: detect option-click inside a body-appended panel ──────────
+    // When the user clicks li[role="option"] inside a PrimeNG dropdown panel, emit a single
+    // COMBOBOX_SELECT step directly — locator is the trigger combobox, value is the option text.
+    // This avoids the two-step (trigger CLICK + option CLICK) pattern that N15 tried to normalise
+    // and was unreliable when the trigger had no aria-label (unselected dropdown).
+    {
+      const inPanel = el.closest && el.closest('.p-dropdown-panel, .p-overlay-panel, .p-connected-overlay');
+      if (inPanel && (el.getAttribute('role') || '').toLowerCase() === 'option') {
+        const optionText = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ');
+        if (optionText) {
+          // The combobox trigger still has aria-expanded="true" (capture phase fires before Angular closes panel)
+          const openCb = document.querySelector('[role="combobox"][aria-expanded="true"]');
+          if (openCb) {
+            const cbAl  = (openCb.getAttribute('aria-label') || '').trim();
+            const phEl  = openCb.querySelector && openCb.querySelector('.p-dropdown-label, .p-placeholder');
+            const cbPh  = cbAl || (phEl ? (phEl.textContent || '').trim().replace(/\s+/g, ' ') : '');
+            if (cbPh) {
+              const cbLoc  = cbAl ? `combobox:${cbAl}` : `combobox-ph:${cbPh}`;
+              const cbName = `Select "${optionText}" from ${cbPh} combobox`;
+              if (!shouldEmit('COMBOBOX_SELECT', cbLoc, optionText)) return;
+              recordEmit('COMBOBOX_SELECT', cbLoc, optionText);
+              postStep({
+                eventType:    'COMBOBOX_SELECT',
+                selector:     cbLoc,
+                selectorType: 'role',
+                value:        optionText,
+                smartName:    cbName,
+                tagName:      (openCb.tagName || 'div').toLowerCase(),
+                url:          location.href,
+                ...buildStepMeta(openCb, cbLoc),
+              }, _srcDoc);
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    // ── Suppress combobox trigger CLICK: COMBOBOX_SELECT (emitted above on option click) replaces it ──
+    // When the user clicks the trigger to open the dropdown, record nothing — the complete
+    // interaction is captured as a single COMBOBOX_SELECT when the option is selected.
+    // If the user opens and closes without selecting, silently dropping the trigger click is
+    // correct: no meaningful state change occurred, so no test step is needed.
+    if ((el.getAttribute('role') || '').toLowerCase() === 'combobox') return;
 
     const loc       = bestSelector(el);
     const now       = Date.now();
@@ -1546,6 +1724,9 @@
       ? (el.innerText || el.textContent || '').trim()
       : el.value;
     if (!value && value !== '0') return;
+    // RC6: skip p-calendar mask placeholder — e.g. "__/__/____" is the initial masked state,
+    // not a user-typed value. pressSequentially will type the real date character-by-character.
+    if (/^[_\/\s]+$/.test(value)) return;
 
     const loc = bestSelector(el);
 

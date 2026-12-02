@@ -7,6 +7,11 @@ node_modules/
 # Build output
 dist/
 
+# Frontend concat build backup
+*.backup
+*.helpers-backup
+*.routes-backup
+
 # Playwright
 test-results/
 playwright-report/
@@ -27,9 +32,30 @@ tests/codegen/*.spec.ts
 
 # Runtime data files (contain user accounts, test data) — do not commit
 data/*.json
+data/*.sqlite
+data/*.db
+
+# Screenshots captured during runs
+screenshots/
+
+# Results XML/HTML outputs
+results/*.xml
 
 # Local IDE / Claude settings
 .claude/
+
+# Local AI tool configs — not product code
+.kiro/
+.mcp.json
+.opencode.json
+.superpowers/
+docs/superpowers/
+
+# Docs folder — internal only, not for repo
+docs/
+
+# Temp files
+tmp_*.json
 
 # Temp folders
 New folder/
@@ -51,4 +77,6 @@ logs/
 
 # User-uploaded test files (FILE CHOOSER uploads)
 test-files/
-data/*.sqlite
+# Added by code-review-graph
+.code-review-graph/
+.playwright-browsers/

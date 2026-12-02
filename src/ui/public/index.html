@@ -8,6 +8,86 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="styles_addon.css" />
+  <style>
+/* ── Test Intelligence Dashboard ── */
+.ti-kpi-card {
+  background: var(--bg-2);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.ti-kpi-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--neutral-500);
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+.ti-kpi-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1;
+}
+.ti-kpi-sub {
+  font-size: 11px;
+  color: var(--neutral-400);
+  margin-top: 4px;
+}
+.ti-section-card {
+  background: var(--bg-2);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.ti-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--neutral-400);
+  letter-spacing: 0.05em;
+}
+.ti-flaky-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 12px;
+}
+.ti-flaky-row:last-child { border-bottom: none; }
+.ti-heal-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 12px;
+}
+.ti-heal-row:last-child { border-bottom: none; }
+.ti-vrt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 12px;
+}
+.ti-vrt-row:last-child { border-bottom: none; }
+.ti-empty {
+  font-size: 12px;
+  color: var(--neutral-500);
+  padding: 12px 0;
+  text-align: center;
+}
+.ti-score-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+}
+  </style>
 </head>
 
 <body>
@@ -107,11 +187,17 @@
           <span>Execution History</span>
         </div>
 
+        <div class="nav-item" data-tab="test-intelligence">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+          </svg>
+          <span>Test Intelligence</span>
+        </div>
         <div class="nav-item" data-tab="flaky">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
           </svg>
-          <span>Script Flakiness</span>
+          <span>Flaky Tests</span>
         </div>
         <div class="nav-item" data-tab="analytics">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -128,13 +214,13 @@
             <circle cx="8.5" cy="8.5" r="1.5" />
             <polyline points="21 15 16 10 5 21" />
           </svg>
-          <span>Visual Baselines</span>
+          <span>Visual Regression</span>
         </div>
         <div class="nav-item" data-tab="locator-health">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
           </svg>
-          <span>Locator Health</span>
+          <span>Locator &amp; Healing</span>
         </div>
         <div class="nav-item" data-tab="worker-health">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M8.46 8.46a5 5 0 0 0 0 7.07"/></svg>
@@ -852,6 +938,107 @@
         </div>
 
         <!-- ── Tab: Flaky Tests ──────────────────────────────────────────── -->
+        <!-- ══════════════════════════════════════════════════════════════════
+             TEST INTELLIGENCE DASHBOARD
+             ══════════════════════════════════════════════════════════════════ -->
+        <div class="panel" id="panel-test-intelligence">
+
+          <!-- Header card: filter + KPIs -->
+          <div class="card" style="margin-bottom:16px">
+            <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+              <span>&#x1F9E0; Test Intelligence</span>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <label style="font-size:12.5px;font-weight:600;color:var(--neutral-600)">Suite:</label>
+                <select id="ti-suite-filter" class="fm-input" style="width:160px;font-size:12.5px" onchange="tiLoad()">
+                  <option value="">All Suites</option>
+                </select>
+                <label style="font-size:12.5px;font-weight:600;color:var(--neutral-600)">Range:</label>
+                <select id="ti-days" class="fm-input" style="width:140px;font-size:12.5px" onchange="tiLoad()">
+                  <option value="7">Last 7 days</option>
+                  <option value="14">Last 14 days</option>
+                  <option value="30" selected>Last 30 days</option>
+                  <option value="60">Last 60 days</option>
+                  <option value="90">Last 90 days</option>
+                </select>
+                <button class="btn btn-outline btn-sm" onclick="tiLoad()" id="ti-refresh-btn">&#8635; Refresh</button>
+                <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--neutral-400);cursor:pointer">
+                  <input type="checkbox" id="ti-autorefresh" checked onchange="tiToggleAutoRefresh()">
+                  Auto-refresh
+                </label>
+                <span id="ti-refresh-countdown" style="font-size:11px;color:var(--neutral-500)"></span>
+                <span id="ti-last-updated" style="font-size:11px;color:var(--neutral-500)"></span>
+              </div>
+            </div>
+            <div id="ti-loading" style="display:none;color:var(--neutral-400);font-size:12.5px;text-align:center;padding:20px"></div>
+            <!-- KPI row -->
+            <div id="ti-kpi-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:16px">
+              <div class="analytics-kpi-card" id="ti-kpi-health">
+                <div class="analytics-kpi-val" id="ti-kpi-health-val">&#x2014;</div>
+                <div class="analytics-kpi-lbl">Health Score</div>
+                <div style="font-size:10px;color:var(--neutral-400);margin-top:2px" id="ti-kpi-health-sub"></div>
+              </div>
+              <div class="analytics-kpi-card" id="ti-kpi-passrate">
+                <div class="analytics-kpi-val" id="ti-kpi-passrate-val" style="color:#4ec9b0">&#x2014;</div>
+                <div class="analytics-kpi-lbl">Pass Rate</div>
+                <div style="font-size:10px;color:var(--neutral-400);margin-top:2px" id="ti-kpi-passrate-sub"></div>
+              </div>
+              <div class="analytics-kpi-card">
+                <div class="analytics-kpi-val" id="ti-kpi-flaky-val">&#x2014;</div>
+                <div class="analytics-kpi-lbl">Flaky Tests</div>
+                <div style="font-size:10px;color:var(--neutral-400);margin-top:2px" id="ti-kpi-flaky-sub"></div>
+              </div>
+              <div class="analytics-kpi-card">
+                <div class="analytics-kpi-val" id="ti-kpi-heals-val">&#x2014;</div>
+                <div class="analytics-kpi-lbl">Heals (period)</div>
+                <div style="font-size:10px;color:var(--neutral-400);margin-top:2px" id="ti-kpi-heals-sub"></div>
+              </div>
+              <div class="analytics-kpi-card">
+                <div class="analytics-kpi-val" id="ti-kpi-vrt-val">&#x2014;</div>
+                <div class="analytics-kpi-lbl">VRT Baselines</div>
+                <div style="font-size:10px;color:var(--neutral-400);margin-top:2px" id="ti-kpi-vrt-sub"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Intelligence Signals: 3 cards -->
+          <div id="ti-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:16px">
+            <div class="card">
+              <div style="font-size:13px;font-weight:700;color:var(--neutral-700);margin-bottom:10px">&#x1F534; Top Flaky Tests</div>
+              <div id="ti-flaky-list"></div>
+            </div>
+            <div class="card">
+              <div style="font-size:13px;font-weight:700;color:var(--neutral-700);margin-bottom:10px">&#x1F527; Healing Activity</div>
+              <div id="ti-healing-list"></div>
+            </div>
+            <div class="card">
+              <div style="font-size:13px;font-weight:700;color:var(--neutral-700);margin-bottom:10px">&#x1F5BC; Visual Regression</div>
+              <div id="ti-vrt-list"></div>
+            </div>
+          </div>
+
+          <!-- Daily Pass Rate + Action Required -->
+          <div id="ti-bottom" style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+            <div class="card">
+              <div style="font-size:13px;font-weight:700;color:var(--neutral-700);margin-bottom:12px">&#x1F4C5; Daily Pass Rate (last 7 days)</div>
+              <div id="ti-trend-chart"></div>
+              <div id="ti-trend-empty" style="display:none;color:var(--neutral-400);font-size:12.5px;text-align:center;padding:20px">No run data in selected range.</div>
+            </div>
+            <div class="card">
+              <div style="font-size:13px;font-weight:700;color:var(--neutral-700);margin-bottom:10px">&#x26A0;&#xFE0F; Action Required</div>
+              <div style="overflow-x:auto">
+                <table class="data-table" style="font-size:12px">
+                  <thead><tr>
+                    <th>Item</th><th style="text-align:right;width:80px">Type</th>
+                  </tr></thead>
+                  <tbody id="ti-suite-tbody"></tbody>
+                </table>
+                <div id="ti-suite-empty" style="display:none;color:var(--neutral-400);font-size:12.5px;text-align:center;padding:16px">No actions needed.</div>
+              </div>
+            </div>
+          </div>
+
+        </div><!-- /panel-test-intelligence -->
+
         <div class="panel" id="panel-flaky">
           <div class="card">
             <div class="card-title" style="display:flex;align-items:center;gap:10px">
@@ -1071,6 +1258,14 @@
                   <option value="pending-review">Pending Review</option>
                   <option value="no-baseline">No Baseline</option>
                 </select>
+                <select id="vr-browser-filter" class="fm-input" style="width:130px;font-size:12.5px"
+                  onchange="vrFilter()">
+                  <option value="">All browsers</option>
+                  <option value="chromium">Chromium</option>
+                  <option value="firefox">Firefox</option>
+                  <option value="webkit">WebKit</option>
+                  <option value="__legacy">Legacy (no browser)</option>
+                </select>
                 <button class="btn btn-outline btn-sm" onclick="vrLoad()">&#8635; Refresh</button>
               </div>
             </div>
@@ -1083,6 +1278,16 @@
             baselines.</div>
           <div id="vr-empty" style="display:none;text-align:center;padding:40px;color:#858585">No visual baselines found
             for this project.</div>
+
+          <!-- Bulk actions toolbar (shown when checkboxes are selected) -->
+          <div id="vr-bulk-bar" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;margin-bottom:12px;font-size:12.5px">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600">
+              <input type="checkbox" id="vr-select-all" onchange="vrSelectAll(this.checked)" style="cursor:pointer"> Select all
+            </label>
+            <span id="vr-bulk-count" style="color:#92400e"></span>
+            <button class="btn btn-sm" style="background:#ef4444;color:#fff;border:none" onclick="vrBulkDelete()">&#128465; Delete Selected</button>
+            <button class="btn btn-outline btn-sm" onclick="vrClearSelection()">Clear</button>
+          </div>
 
           <!-- Baseline grid -->
           <div id="vr-grid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px">
@@ -2109,6 +2314,30 @@
         </div>
         <div class="field"><label>Description</label><input id="loc-desc" placeholder="Optional description" /></div>
 
+        <!-- NL Hints — collapsible; auto-expands when locator has existing nlAliases -->
+        <div id="loc-nl-hints-section" style="margin-top:10px">
+          <button type="button" id="loc-nl-toggle" onclick="locNlToggle()"
+            style="background:none;border:none;cursor:pointer;padding:0;font-size:13px;color:var(--text-secondary,#aaa);display:flex;align-items:center;gap:4px">
+            <span id="loc-nl-toggle-icon">▶</span>
+            <span>NL Hints</span>
+            <span style="font-size:11px;color:var(--text-secondary,#888);margin-left:4px"
+              title="Teach the NL engine nicknames for this locator">(?)</span>
+          </button>
+          <div id="loc-nl-body" style="display:none;margin-top:8px">
+            <p style="font-size:12px;color:var(--text-secondary,#aaa);margin:0 0 6px">
+              Type a phrase and press <kbd>Enter</kbd> or comma — the NL engine will map it to this locator.
+            </p>
+            <div id="loc-nl-chip-wrap"
+              style="display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;border:1px solid var(--border,#3a3b3e);border-radius:4px;min-height:36px;cursor:text"
+              onclick="document.getElementById('loc-nl-input').focus()">
+              <!-- chips rendered here by JS -->
+              <input id="loc-nl-input" type="text" placeholder="e.g. username, user name…"
+                style="border:none;outline:none;background:transparent;font-size:13px;flex:1;min-width:120px;color:var(--text,#ccc)"
+                onkeydown="locNlInputKeydown(event)" />
+            </div>
+          </div>
+        </div>
+
         <!-- Fallback locators — only shown when alternatives exist (recorder v4+) -->
         <div id="loc-alts-section" style="display:none;margin-top:14px">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
@@ -2312,6 +2541,7 @@
           <button id="proj-tab-environments" class="proj-tab"
             onclick="projTabSwitch('environments')">Environments</button>
           <button id="proj-tab-components" class="proj-tab" onclick="projTabSwitch('components')">Components</button>
+          <button id="proj-tab-vrt" class="proj-tab" onclick="projTabSwitch('vrt')">Visual Regression</button>
         </div>
 
         <!-- Tab: Details -->
@@ -2326,6 +2556,95 @@
               placeholder="Optional description" /></div>
           <div class="field"><label>Jira Project Key <span style="font-size:11px;color:var(--neutral-400);font-weight:400">(optional — e.g. BANK, CRM)</span></label>
             <input id="pm-jira-key" class="fm-input" placeholder="e.g. BSM" style="text-transform:uppercase" maxlength="20" /></div>
+        </div>
+
+        <!-- Tab: Visual Regression -->
+        <div id="proj-tab-panel-vrt" style="display:none">
+          <div style="font-size:12px;color:var(--neutral-400);margin-bottom:14px;line-height:1.6;background:var(--neutral-50);border:1px solid var(--neutral-200);border-radius:6px;padding:8px 12px">
+            &#9432; Project-wide defaults for all <strong>ASSERT VISUAL</strong> steps. Individual steps can override these in their VRT Options panel. Hover <strong>?</strong> for examples.
+          </div>
+          <div class="row-2">
+            <div class="field">
+              <label style="display:flex;align-items:center;gap:6px">Threshold (0–100)
+                <span style="font-size:10px;color:var(--neutral-400);font-weight:400">default 20</span>
+                <span class="step-tooltip-trigger" data-tooltip-json='{"what":"Colour difference tolerance per pixel using the YIQ colour space (0 = exact match, 100 = accept any colour change). Playwright default is 0.2 — enter 20 here.","example":"20 → tolerates subtle anti-aliasing and font rendering differences\n5  → strict; fails on minor colour shifts\n50 → lax; useful for pages with gradient or shadow variations","tip":"Start with 20 for most projects. Lower to 10 for pixel-perfect design systems. Raise to 30–40 for pages with dynamic shadows or gradients."}' onmouseenter="_kwTipShow(this)" onmouseleave="_kwTipHide()">?</span>
+              </label>
+              <input id="pm-vrt-threshold" class="fm-input" type="number" min="0" max="100" step="1" value="20" placeholder="20" />
+            </div>
+            <div class="field">
+              <label style="display:flex;align-items:center;gap:6px">Max Diff Pixel Ratio (0–100%)
+                <span style="font-size:10px;color:var(--neutral-400);font-weight:400">default 5</span>
+                <span class="step-tooltip-trigger" data-tooltip-json='{"what":"Maximum percentage of total pixels that are allowed to differ before the assertion fails. Applied after the threshold check — both must pass.","example":"5  → up to 5% of all pixels can differ (recommended for most UIs)\n1  → tight; good for static marketing pages\n10 → relaxed; useful for data-heavy dashboards with live values","tip":"Use this alongside Threshold. Threshold controls per-pixel colour sensitivity; this controls how many pixels overall are allowed to change."}' onmouseenter="_kwTipShow(this)" onmouseleave="_kwTipHide()">?</span>
+              </label>
+              <input id="pm-vrt-ratio" class="fm-input" type="number" min="0" max="100" step="1" value="5" placeholder="5" />
+            </div>
+          </div>
+          <div class="row-2">
+            <div class="field">
+              <label style="display:flex;align-items:center;gap:6px">Max Diff Pixels
+                <span style="font-size:10px;color:var(--neutral-400);font-weight:400">optional hard cap</span>
+                <span class="step-tooltip-trigger" data-tooltip-json='{"what":"Hard cap on the absolute number of pixels that may differ. If set, this overrides the ratio check — the assertion fails if either limit is exceeded. Leave blank to rely on ratio only.","example":"blank   → rely on ratio (recommended default)\n100     → fail if more than 100 pixels differ, regardless of page size\n500     → suitable for full-page captures of large dashboards","tip":"Useful when the page size varies across environments (desktop vs tablet) and you need a fixed budget rather than a relative one."}' onmouseenter="_kwTipShow(this)" onmouseleave="_kwTipHide()">?</span>
+              </label>
+              <input id="pm-vrt-maxpx" class="fm-input" type="number" min="0" step="1" placeholder="blank = disabled (use ratio only)" />
+            </div>
+            <div class="field">
+              <label style="display:flex;align-items:center;gap:6px">Animations
+                <span class="step-tooltip-trigger" data-tooltip-json='{"what":"Controls whether CSS and web animations are frozen before the screenshot is taken. Disabled freezes all animations at their start state, preventing timing-related false failures.","example":"Disabled → freeze all animations (recommended for all projects)\nAllow    → capture the live animated state — only use if you intentionally test animation frames","tip":"Always use Disabled unless you are specifically testing animation behaviour. Running animations are the #1 cause of false VRT failures."}' onmouseenter="_kwTipShow(this)" onmouseleave="_kwTipHide()">?</span>
+              </label>
+              <select id="pm-vrt-animations" class="fm-select">
+                <option value="disabled" selected>Disabled — freeze animations (recommended)</option>
+                <option value="allow">Allow — capture live state</option>
+              </select>
+            </div>
+          </div>
+          <div class="row-2">
+            <div class="field">
+              <label style="display:flex;align-items:center;gap:6px">Scale
+                <span class="step-tooltip-trigger" data-tooltip-json='{"what":"Controls pixel scaling for the screenshot. CSS uses logical pixels (same across devices). Device uses physical pixels which doubles on HiDPI/Retina screens.","example":"CSS    → 1280×720 screenshot on all machines (recommended — consistent baselines)\nDevice → 2560×1440 on a Retina Mac — baselines differ by machine","tip":"Always use CSS unless your team specifically requires HiDPI visual testing. Device mode means baselines captured on a MacBook Retina will fail on a standard monitor."}' onmouseenter="_kwTipShow(this)" onmouseleave="_kwTipHide()">?</span>
+              </label>
+              <select id="pm-vrt-scale" class="fm-select">
+                <option value="css" selected>CSS — logical pixels (recommended)</option>
+                <option value="device">Device — physical / HiDPI pixels</option>
+              </select>
+            </div>
+            <div class="field">
+              <label style="display:flex;align-items:center;gap:6px">Caret
+                <span class="step-tooltip-trigger" data-tooltip-json='{"what":"Controls whether the text cursor (blinking caret) is visible in screenshots. Hide removes it before capture to prevent false failures caused by cursor position.","example":"Hide    → no cursor in screenshot (recommended — avoids flaky diffs on text inputs)\nInitial → cursor shown wherever it currently is in the page","tip":"Use Hide for all projects unless you specifically need to verify cursor placement in an accessibility or UX test."}' onmouseenter="_kwTipShow(this)" onmouseleave="_kwTipHide()">?</span>
+              </label>
+              <select id="pm-vrt-caret" class="fm-select">
+                <option value="hide" selected>Hide — remove cursor (recommended)</option>
+                <option value="initial">Initial — show cursor as-is</option>
+              </select>
+            </div>
+          </div>
+          <div class="row-2">
+            <div class="field">
+              <label style="display:flex;align-items:center;gap:6px">Mask Color
+                <span style="font-size:10px;color:var(--neutral-400);font-weight:400">default #FF00FF</span>
+                <span class="step-tooltip-trigger" data-tooltip-json='{"what":"The CSS colour used to paint over elements listed in Mask Selectors before the screenshot is taken. The masked area is compared as a solid block of this colour in both baseline and actual.","example":"#FF00FF → magenta (Playwright default — easy to spot in diff images)\n#000000 → black mask — blends with dark UIs\n#FFFFFF → white mask — blends with light backgrounds","tip":"Keep the default magenta unless masked areas clash with your UI colours and make diff images hard to read."}' onmouseenter="_kwTipShow(this)" onmouseleave="_kwTipHide()">?</span>
+              </label>
+              <div style="display:flex;gap:6px;align-items:center">
+                <input type="color" id="pm-vrt-maskcolor-picker" value="#FF00FF" style="width:36px;height:34px;border:1px solid var(--neutral-200);border-radius:4px;padding:2px;cursor:pointer"
+                  oninput="document.getElementById('pm-vrt-maskcolor').value=this.value" />
+                <input id="pm-vrt-maskcolor" class="fm-input" type="text" style="font-family:monospace" value="#FF00FF" placeholder="#FF00FF"
+                  oninput="document.getElementById('pm-vrt-maskcolor-picker').value=this.value" />
+              </div>
+            </div>
+            <div class="field">
+              <label style="display:flex;align-items:center;gap:6px">Global Style Path
+                <span style="font-size:10px;color:var(--neutral-400);font-weight:400">optional</span>
+                <span class="step-tooltip-trigger" data-tooltip-json='{"what":"Path to a CSS file that is injected into every page before the screenshot is taken. Use it to hide project-wide dynamic elements that would otherwise cause false failures on every test.","example":"vrt-overrides.css containing:\n  .cookie-banner { display: none !important; }\n  .live-chat-widget { visibility: hidden; }\n  .notification-dot { opacity: 0; }","tip":"This is the most powerful way to suppress noise across all VRT steps. Create one file per project and list every element that changes between runs but is not part of what you are testing."}' onmouseenter="_kwTipShow(this)" onmouseleave="_kwTipHide()">?</span>
+              </label>
+              <input id="pm-vrt-stylepath" class="fm-input" type="text" placeholder="e.g. vrt-overrides.css (relative to project root)" />
+            </div>
+          </div>
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:6px">Assertion Timeout (ms)
+              <span style="font-size:10px;color:var(--neutral-400);font-weight:400">default 5000</span>
+              <span class="step-tooltip-trigger" data-tooltip-json='{"what":"How long (in milliseconds) Playwright retries the visual assertion before declaring it a failure. Playwright automatically retries until the screenshot matches or the timeout expires.","example":"5000  → 5 seconds (Playwright default — suitable for most apps)\n10000 → 10 seconds — use for pages with slow animations or lazy-loaded images\n30000 → 30 seconds — use only for very slow server-side rendered pages","tip":"Increase this if your ASSERT VISUAL steps fail intermittently due to images or fonts loading slowly. Do not lower below 3000ms."}' onmouseenter="_kwTipShow(this)" onmouseleave="_kwTipHide()">?</span>
+            </label>
+            <input id="pm-vrt-timeout" class="fm-input" type="number" min="1000" step="1000" value="5000" placeholder="5000" style="max-width:220px" />
+          </div>
         </div>
 
         <!-- Tab: Environments -->

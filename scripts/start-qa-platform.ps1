@@ -138,11 +138,26 @@ while ($restartCount -le $MAX_RESTARTS) {
 
     try {
         # Use tsx to run TypeScript directly (no separate build step needed at runtime)
+        # OLD: server stdout/stderr were inherited by this hidden-window parent and discarded,
+        # OLD: so crashes left no trace (see "Server exited with code: 1" with no explanation).
+        # OLD: Timestamped files avoid one instance overwriting another's crash during a restart loop.
+        # $process = Start-Process -FilePath "node" `
+        #     -ArgumentList "node_modules\tsx\dist\cli.mjs", "src\ui\server.ts" `
+        #     -WorkingDirectory $INSTALL_DIR `
+        #     -NoNewWindow `
+        #     -PassThru `
+        #     -Wait
+        $runStamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        $outLog   = Join-Path $LOG_DIR "server-out-$runStamp.log"
+        $errLog   = Join-Path $LOG_DIR "server-err-$runStamp.log"
+        Write-Log "Server output -> $outLog / $errLog"
         $process = Start-Process -FilePath "node" `
             -ArgumentList "node_modules\tsx\dist\cli.mjs", "src\ui\server.ts" `
             -WorkingDirectory $INSTALL_DIR `
             -NoNewWindow `
             -PassThru `
+            -RedirectStandardOutput $outLog `
+            -RedirectStandardError $errLog `
             -Wait
 
         $exitCode = $process.ExitCode

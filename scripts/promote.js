@@ -232,6 +232,34 @@ async function main() {
     }
   }
 
+  // ── GUARDRAIL: validate playwright.config.ts parallelism settings ──────────
+  // The --workers=1 regression (2026-05-04) and its re-introduction (2026-06-01)
+  // were both caused by promote.js copying a dev config with fullyParallel: true.
+  // This check blocks the promotion if the copied config has unsafe settings.
+  const pwConfig = path.join(PROD_ROOT, 'playwright.config.ts');
+  if (fs.existsSync(pwConfig)) {
+    const cfgContent = fs.readFileSync(pwConfig, 'utf-8');
+    const parallelMatch = cfgContent.match(/fullyParallel\s*:\s*(true|false)/);
+    const workersMatch  = cfgContent.match(/workers\s*:\s*isCI\s*\?\s*\d+\s*:\s*(\w+)/);
+    let configSafe = true;
+    if (parallelMatch && parallelMatch[1] === 'true') {
+      fail('BLOCKED: playwright.config.ts has fullyParallel: true');
+      fail('This causes video/trace mismatches. Must be false.');
+      configSafe = false;
+    }
+    if (workersMatch && workersMatch[1] !== '1') {
+      fail(`BLOCKED: playwright.config.ts has local workers: ${workersMatch[1]} (must be 1)`);
+      fail('Parallel workers cause artifact dirs to be created out of order.');
+      configSafe = false;
+    }
+    if (!configSafe) {
+      fail('Fix playwright.config.ts in DEV first, then re-run promote.');
+      restoreBackup(bakDir);
+      process.exit(1);
+    }
+    ok('playwright.config.ts parallelism guardrail passed (fullyParallel=false, workers=1)');
+  }
+
   // 7. package.json changes → npm install
   if (pkgChanged) {
     banner('Step 6 — package.json changed');

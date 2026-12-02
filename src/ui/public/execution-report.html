@@ -372,18 +372,25 @@
       color: var(--g600); border-top: 1px solid var(--g100);
     }
     .diff-strip {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px;
     }
-    .diff-strip.single { grid-template-columns: 1fr; }
+    .diff-strip.panels-1 { grid-template-columns: 1fr; }
+    .diff-strip.panels-2 { grid-template-columns: 1fr 1fr; }
+    .diff-strip.panels-3 { grid-template-columns: 1fr 1fr 1fr; }
+    /* OLD: .diff-strip.single { grid-template-columns: 1fr; } */
     .diff-col { display: flex; flex-direction: column; gap: 5px; }
     .diff-tag {
       font-size: 10px; font-weight: 700; text-transform: uppercase;
-      letter-spacing: .05em;
+      letter-spacing: .05em; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
     }
     .diff-tag.before { color: var(--info); }
-    .diff-tag.after  { color: var(--danger); }
+    .diff-tag.after  { color: #d97706; }
+    .diff-tag.diff   { color: var(--danger); }
+    .diff-pct-badge { background: #fee2e2; color: #b91c1c; font-size: 9px; padding: 1px 5px; border-radius: 4px; font-weight: 700; }
+    .diff-loc-badge { color: var(--g500); font-weight: 500; font-size: 11px; }
     .diff-col img { width: 100%; border-radius: var(--radius-sm); cursor: pointer; border: 1px solid var(--g200); }
-    .diff-col.after-col img { border-color: #fca5a5; }
+    .diff-col.after-col img { border-color: #fde68a; }
+    .diff-col.diff-col img  { border-color: #fca5a5; }
 
     /* ── Steps section ────────────────────────────────────────────────────── */
     .steps-list { border: 1px solid var(--g200); border-radius: var(--radius-sm); overflow: hidden; }
@@ -637,6 +644,42 @@
     .defect-btn-file:hover { background: #fde68a; }
     .defect-btn-open   { background: #fee2e2; color: #7f1d1d; }
     .defect-btn-closed { background: #d1fae5; color: #065f46; }
+    /* ── Multi-Mode Viewer ── */
+    .vr-viewer{background:#111;display:block}
+    .vr-mb{padding:3px 10px;border:none;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;background:rgba(255,255,255,.08);color:#94a3b8;transition:all .15s}
+    .vr-mb.vr-mb-on{background:#334155;color:#f1f5f9}
+    .vr-sl{position:relative;overflow:hidden;cursor:ew-resize;user-select:none}
+    .vr-sl-a{display:block;width:100%;object-fit:contain;background:#111}
+    .vr-sl-b{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;clip-path:inset(0 50% 0 0)}
+    .vr-sl-d{position:absolute;top:0;bottom:0;left:50%;width:2px;transform:translateX(-50%);pointer-events:none;background:rgba(255,255,255,.85);transition:background .1s,box-shadow .1s}
+    .vr-sl-k{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:#fff;color:#333;box-shadow:0 2px 8px rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font-size:13px;pointer-events:none;transition:background .15s,box-shadow .15s}
+    .vr-sl-t{display:none;position:absolute;top:8px;transform:translateX(-50%);background:#fff;border:1px solid #e2e8f0;color:#111;font-size:10px;padding:3px 9px;border-radius:6px;white-space:nowrap;pointer-events:none;font-weight:700;z-index:4;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+    .diff-strip.has-slider{grid-template-columns:2fr 1fr!important}
+    /* ── Heatmap canvas overlay ── */
+    .vr-heat-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .2s;object-fit:contain}
+    .vr-heat-canvas.vr-heat-on{opacity:1}
+    /* ── AI Analysis panel ── */
+    .vrt-ai-btn{display:block;width:100%;padding:7px 0;background:#0f172a;color:#7dd3fc;border:none;border-top:1px solid #1e293b;font-size:11px;font-weight:700;cursor:pointer;letter-spacing:.04em;transition:background .15s}
+    .vrt-ai-btn:hover{background:#1e3a5f;color:#bae6fd}
+    .vrt-ai-panel{overflow:hidden;max-height:0;transition:max-height .3s ease}
+    .vrt-ai-panel.vrt-ai-open{max-height:600px}
+    .vrt-ai-panel-inner{padding:10px 12px;background:#0a0f1a;border-top:1px solid #1e293b;font-size:12px;color:#cbd5e1}
+    .vrt-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;margin:2px 3px 2px 0}
+    .vrt-chip-content{background:#fef3c7;color:#92400e}.vrt-chip-layout{background:#ede9fe;color:#5b21b6}
+    .vrt-chip-style{background:#e0f2fe;color:#0369a1}.vrt-chip-added{background:#dcfce7;color:#166534}
+    .vrt-chip-removed{background:#fee2e2;color:#991b1b}.vrt-chip-dynamic{background:#f3f4f6;color:#374151}
+    .vrt-chip-dimension{background:#fef9c3;color:#713f12}
+    .vrt-rec{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;margin:6px 0 4px}
+    .vrt-rec-approve{background:#dcfce7;color:#166534}.vrt-rec-flag{background:#fee2e2;color:#991b1b}.vrt-rec-review{background:#fef3c7;color:#92400e}
+    .vrt-rec-reason{font-size:11px;color:#94a3b8;margin-bottom:6px}
+    .vrt-ai-divider{border:none;border-top:1px solid #1e293b;margin:8px 0}
+    .vrt-ai-narrative{font-size:12px;color:#cbd5e1;line-height:1.6}
+    .vrt-model-tag{font-size:10px;color:#475569;margin-top:6px}
+    .vrt-enhance-btn{padding:5px 14px;background:#1e3a5f;color:#7dd3fc;border:1px solid #2563eb44;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;margin-top:4px}
+    .vrt-enhance-btn:hover{background:#1e40af;color:#bae6fd}
+    .vrt-ai-error{color:#f87171;font-size:11.5px;padding:6px 0}
+    .vrt-ai-spin{display:inline-block;width:14px;height:14px;border:2px solid #334155;border-top-color:#7dd3fc;border-radius:50%;animation:vrt-spin .7s linear infinite;margin-right:6px;vertical-align:middle}
+    @keyframes vrt-spin{to{transform:rotate(360deg)}}
   </style>
   <script src="js/28-defect-modal.js"></script>
 </head>
@@ -747,6 +790,8 @@ function cleanTitle(name) {
 
 function screenshotSrc(p) {
   if (!p) return '';
+  // VRT compare URLs are already absolute API paths — pass through unchanged
+  if (p.startsWith('/api/')) return p;
   return `/screenshots/${esc(p.replace('test-results/',''))}`;
 }
 
@@ -946,6 +991,7 @@ function renderReport(r) {
       <p>QA Agent Platform — Execution Report &nbsp;|&nbsp; Run ID: <code>${esc(r.runId||'—')}</code></p>
     </div>
   `;
+  initSliders(document);
 
   // ── Populate Quarantined Section ──────────────────────────────────────────
   const quarantinedTests = (tests || []).filter(t => t.quarantined === true);
@@ -1101,26 +1147,116 @@ function buildDetailPanel(t, i, status, traceMode, runId) {
       </div>`);
   }
 
-  // ── Visual diff strip (only when before/after pair exists; not the same as column screenshot) ──
-  const hasBefore = !!t.screenshotBefore;
-  const hasAfter  = !!t.screenshotAfter;
-  if (hasBefore || hasAfter) {
-    const beforeSrc = hasBefore ? screenshotSrc(t.screenshotBefore) : '';
-    const afterSrc  = hasAfter  ? screenshotSrc(t.screenshotAfter)  : '';
-    const ssContent = `
-      <div class="diff-strip ${hasBefore && hasAfter ? '' : 'single'}">
-        ${hasBefore ? `<div class="diff-col"><div class="diff-tag before">&#128247; Before</div>
-          <img src="${beforeSrc}" alt="Before" loading="lazy" onclick="openModal('${beforeSrc}')" onerror="this.closest('.diff-col').style.display='none'"></div>` : ''}
-        ${hasAfter  ? `<div class="diff-col after-col"><div class="diff-tag after">&#9888; After (Failed)</div>
-          <img src="${afterSrc}" alt="After" loading="lazy" onclick="openModal('${afterSrc}')" onerror="this.closest('.diff-col').style.display='none'"></div>` : ''}
-      </div>`;
+  // ── Visual diff strip — one panel group per ASSERT VISUAL step ──
+  const visualResults = Array.isArray(t.visualResults) ? t.visualResults : [];
+  if (visualResults.length > 0) {
+    const stepsHtml = visualResults.map(vr => {
+      const hasBefore = !!vr.baselineUrl;
+      const hasAfter  = !!vr.actualUrl;
+      const hasDiff   = !!vr.diffUrl;
+      const beforeSrc = hasBefore ? screenshotSrc(vr.baselineUrl) : '';
+      const afterSrc  = hasAfter  ? screenshotSrc(vr.actualUrl)  : '';
+      const diffSrc   = hasDiff   ? screenshotSrc(vr.diffUrl)    : '';
+      const panelCount = [hasBefore, hasAfter, hasDiff].filter(Boolean).length;
+      const diffPct  = vr.diffPct > 0 ? `<span class="diff-pct-badge">${vr.diffPct.toFixed(2)}% diff</span>` : '';
+      const statusBadge = vr.status === 'new-baseline'
+        ? `<span style="font-size:10px;background:#e0f2fe;color:#0369a1;padding:1px 7px;border-radius:8px;font-weight:600">New Baseline</span>`
+        : vr.status === 'fail'
+          ? `<span style="font-size:10px;background:#fee2e2;color:#b91c1c;padding:1px 7px;border-radius:8px;font-weight:600">Diff Detected</span>`
+          : `<span style="font-size:10px;background:#dcfce7;color:#166534;padding:1px 7px;border-radius:8px;font-weight:600">Pass</span>`;
+      return `
+        <div style="border-bottom:1px solid var(--border);padding:10px 0 14px">
+          <div style="display:flex;align-items:center;gap:8px;padding:0 12px 8px;font-size:12px;font-weight:600;color:var(--g600)">
+            ${vr.browser ? browserBadge(vr.browser) : ''}
+            <span>&#128269; Step ${vr.stepOrder} — ${esc(vr.locatorName || 'full-page')}</span>
+            ${statusBadge} ${diffPct}
+          </div>
+          <div class="diff-strip ${hasBefore && hasAfter ? 'has-slider panels-2' : 'panels-'+panelCount}">
+            ${(hasBefore && hasAfter) ? `
+              <div class="diff-col">
+                <div class="diff-tag before">&#128247; Baseline vs Actual — drag to compare</div>
+                <div class="vr-viewer" data-diff="${hasDiff ? diffSrc : ''}"
+                  data-baseline-id="${esc(vr.baselineId || '')}"
+                  data-test-name="${esc(t.name || '')}"
+                  data-locator-name="${esc(vr.locatorName || '')}"
+                  data-diff-pct="${vr.diffPct || 0}"
+                  data-diff-pixels="${vr.diffPixels || 0}"
+                  data-total-pixels="${vr.totalPixels || 0}"
+                  data-baseline-width="${vr.baselineWidth || 0}"
+                  data-baseline-height="${vr.baselineHeight || 0}"
+                  data-actual-width="${vr.actualWidth || 0}"
+                  data-actual-height="${vr.actualHeight || 0}">
+                  <div style="display:flex;gap:4px;padding:5px 6px;background:#0d0d0d;border-bottom:1px solid #1e1e1e">
+                    <button class="vr-mb vr-mb-on" data-mode="slider">⟺ Slider</button>
+                    <button class="vr-mb" data-mode="onion">👁 Onion</button>
+                    <button class="vr-mb" data-mode="blink">💡 Blink</button>
+                    <button class="vr-mb" data-mode="heatmap" title="Heatmap overlay">🌡 Heatmap</button>
+                  </div>
+                  <div class="vr-m vr-m-slider">
+                    <div class="vr-sl">
+                      <img class="vr-sl-a" src="${afterSrc}"  alt="Actual"   loading="lazy" onerror="this.style.opacity='.2'">
+                      <img class="vr-sl-b" src="${beforeSrc}" alt="Baseline" loading="lazy" onerror="this.style.opacity='.2'">
+                      <canvas class="vr-heat-canvas"></canvas>
+                      <div class="vr-sl-d"></div>
+                      <div class="vr-sl-k">⟺</div>
+                      <div class="vr-sl-t"></div>
+                      <span style="position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-between;pointer-events:none;padding:0 4px 2px">
+                        <span style="background:rgba(0,0,0,.55);color:rgba(255,255,255,.80);font-size:8px;padding:0 4px;border-radius:2px;font-weight:600;letter-spacing:.03em">B</span>
+                        <span style="background:rgba(0,0,0,.55);color:rgba(255,255,255,.80);font-size:8px;padding:0 4px;border-radius:2px;font-weight:600;letter-spacing:.03em">A</span>
+                      </span>
+                    </div>
+                    ${hasDiff ? `<div style="height:4px;background:#0a0a0a;position:relative;overflow:hidden"><canvas class="vr-ht-c" height="4" style="display:block;width:100%;height:4px"></canvas><div class="vr-ht-n" style="position:absolute;top:0;bottom:0;width:2px;background:#fff;opacity:.5;transform:translateX(-50%);left:50%;pointer-events:none"></div></div>` : ''}
+                  </div>
+                  <div class="vr-m vr-m-onion" style="display:none">
+                    <div style="position:relative;overflow:hidden">
+                      <img src="${afterSrc}"  draggable="false" style="display:block;width:100%;object-fit:contain;background:#111">
+                      <img class="vr-onion-bl" src="${beforeSrc}" draggable="false" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:.5">
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;padding:5px 8px;background:#0d0d0d;border-top:1px solid #1e1e1e">
+                      <span style="font-size:10px;color:#555;white-space:nowrap">Baseline</span>
+                      <input type="range" class="vr-onion-r" min="0" max="100" value="50" style="flex:1;accent-color:#059669;height:3px;cursor:pointer">
+                      <span class="vr-onion-p" style="font-size:10px;color:#6ee7b7;font-weight:700;min-width:28px;text-align:right">50%</span>
+                    </div>
+                  </div>
+                  <div class="vr-m vr-m-blink" style="display:none">
+                    <div style="position:relative;overflow:hidden">
+                      <img class="vr-blink-a" src="${afterSrc}"  draggable="false" style="display:block;width:100%;object-fit:contain;background:#111">
+                      <img class="vr-blink-b" src="${beforeSrc}" draggable="false" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity 0s">
+                      <span class="vr-blink-lbl" style="position:absolute;bottom:2px;right:4px;background:rgba(0,0,0,.55);color:rgba(255,255,255,.80);font-size:8px;padding:0 4px;border-radius:2px;font-weight:600;pointer-events:none">A</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;padding:5px 8px;background:#0d0d0d;border-top:1px solid #1e1e1e">
+                      <button class="vr-blink-btn" style="padding:3px 12px;background:#d9770622;color:#fbbf24;border:1px solid #d9770644;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer">▶ Blink</button>
+                      <span style="font-size:10px;color:#555">Alternates baseline ↔ actual — eye catches the change</span>
+                    </div>
+                  </div>
+                </div>
+              </div>` : `
+              ${hasBefore ? `<div class="diff-col"><div class="diff-tag before">&#128247; Baseline (Approved)</div>
+                <img src="${beforeSrc}" alt="Baseline" loading="lazy" onclick="openModal('${beforeSrc}')" onerror="this.closest('.diff-col').style.display='none'"></div>` : ''}
+              ${hasAfter  ? `<div class="diff-col"><div class="diff-tag after">&#128064; Actual (This Run)</div>
+                <img src="${afterSrc}" alt="Actual" loading="lazy" onclick="openModal('${afterSrc}')" onerror="this.closest('.diff-col').style.display='none'"></div>` : ''}`}
+            ${hasDiff   ? `<div class="diff-col"><div class="diff-tag diff">&#9889; Diff (Changed Pixels) ${diffPct}</div>
+              <img src="${diffSrc}" alt="Diff" loading="lazy" onclick="openModal('${diffSrc}')" onerror="this.closest('.diff-col').style.display='none'">
+              ${(vr.ignoreRegions && vr.ignoreRegions.length > 0) ? (() => {
+                const IGN_COLORS = { 'dynamic-data':'#22c55e','temporal':'#3b82f6','advertisement':'#eab308','user-specific':'#a855f7','animated':'#f97316','third-party':'#94a3b8' };
+                const IGN_LABELS = { 'dynamic-data':'Dynamic Data','temporal':'Timestamp','advertisement':'Advertisement','user-specific':'User Content','animated':'Animated','third-party':'Third Party' };
+                return '<div style="margin-top:6px;padding:8px 10px;background:#0f172a;border-radius:6px;font-size:11px;color:#94a3b8;"><div style=\\"font-weight:700;margin-bottom:5px;color:#64748b;text-transform:uppercase;letter-spacing:0.04em;\\">Ignored Regions</div>' + vr.ignoreRegions.map(r => '<span style=\\"display:inline-flex;align-items:center;gap:4px;margin-right:8px;margin-bottom:3px;\\"><span style=\\"width:10px;height:10px;border-radius:2px;background:' + (IGN_COLORS[r.category]||'#94a3b8') + ';display:inline-block;\\"></span><span style=\\"color:#e2e8f0;\\">' + r.name + '</span></span>').join('') + '</div>';
+              })() : ''}
+              ${(vr.totalSavedPixels && vr.totalSavedPixels > 0) ? '<div style=\\"margin-top:8px;padding:8px 10px;background:#0a1628;border-radius:6px;\\"><div style=\\"font-size:13px;font-weight:700;color:#22c55e;\\">&#128737; ' + (vr.totalRunsProtected||1) + ' false positive' + ((vr.totalRunsProtected||1) > 1 ? 's' : '') + ' prevented</div><div style=\\"font-size:11px;color:#64748b;margin-top:3px;\\">' + vr.totalSavedPixels.toLocaleString() + ' changed pixels neutralised this run</div>' + ((vr.totalRunsProtected > 1) ? '<div style=\\"font-size:11px;color:#4f46e5;margin-top:4px;border-top:1px solid #1e293b;padding-top:4px;\\">Total pixels saved across all runs: <strong style=\\"color:#818cf8;\\">' + (vr.totalPixelsSavedAllTime||0).toLocaleString() + '</strong></div>' : '') + '</div>' : ''}
+              </div>` : ''}
+          </div>
+          ${hasDiff ? `
+          <button class="vrt-ai-btn" onclick="vrAiAnalyse(this)">🤖 AI Analysis</button>
+          <div class="vrt-ai-panel"></div>` : ''}
+        </div>`;
+    }).join('');
     sections.push(`
       <div class="det-section ${status !== 'fail' ? 'collapsed' : ''}">
         <div class="det-header" onclick="toggleDetSection(this)">
           <span class="det-arrow">&#9660;</span>
-          &#128247; Visual Diff (Before / After)
+          &#128247; Visual Diff — ${visualResults.length} checkpoint${visualResults.length > 1 ? 's' : ''}
         </div>
-        <div class="det-body">${ssContent}</div>
+        <div class="det-body" style="padding:0">${stepsHtml}</div>
       </div>`);
   }
 
@@ -1593,6 +1729,270 @@ document.addEventListener('keydown', function(e) {
     if (btn) { btn.innerHTML = origHtml || '&#8681; Export HTML'; btn.disabled = false; }
   }
 }
+
+  // ── Heatmap & AI Analysis helpers ─────────────────────────────────────────
+  function vrDrawHeatOverlay(canvas, diffImgUrl) {
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      var w = img.naturalWidth, h = img.naturalHeight;
+      canvas.width = w; canvas.height = h;
+      var off = document.createElement('canvas');
+      off.width = w; off.height = h;
+      var ox = off.getContext('2d');
+      ox.drawImage(img, 0, 0);
+      var data = ox.getImageData(0, 0, w, h).data;
+      var ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          var i = (y * w + x) * 4;
+          if (data[i] > 200 && data[i + 1] < 80 && data[i + 2] < 80) {
+            var v = Math.min(1, (data[i] - 200) / 55);
+            var g = Math.round(179 - v * 179);
+            ctx.fillStyle = 'rgba(239,' + g + ',0,' + (0.45 + v * 0.45).toFixed(2) + ')';
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      canvas.classList.add('vr-heat-on');
+    };
+    img.src = diffImgUrl;
+  }
+
+  function vrAiChipClass(label) {
+    var map = {
+      'Content Change': 'vrt-chip-content',
+      'Layout Shift': 'vrt-chip-layout',
+      'Style Drift': 'vrt-chip-style',
+      'Element Added': 'vrt-chip-added',
+      'Element Removed': 'vrt-chip-removed',
+      'Dynamic Data': 'vrt-chip-dynamic',
+      'Dimension Change': 'vrt-chip-dimension'
+    };
+    return map[label] || 'vrt-chip-content';
+  }
+
+  function vrAiRenderPanel(panelEl, data) {
+    var chips = (data.classifications || []).map(function (c) {
+      return '<span class="vrt-chip ' + vrAiChipClass(c) + '">' + c + '</span>';
+    }).join('');
+    var recClass = 'vrt-rec-' + (data.recommendation || 'review');
+    var recIcon = data.recommendation === 'approve' ? '✓' : data.recommendation === 'flag' ? '✗' : '⚠';
+    var recLabel = (data.recommendation || 'review').charAt(0).toUpperCase() + (data.recommendation || 'review').slice(1);
+    var html = '<div class="vrt-ai-panel-inner">'
+      + (chips ? '<div>' + chips + '</div>' : '')
+      + '<div class="vrt-rec ' + recClass + '">' + recIcon + ' ' + recLabel + '</div>'
+      + (data.recommendationReason ? '<div class="vrt-rec-reason">' + data.recommendationReason + '</div>' : '')
+      + '<hr class="vrt-ai-divider">';
+    if (data.stage === 'ai-enhanced') {
+      html += '<div class="vrt-ai-narrative">' + (data.narrative || '') + '<div class="vrt-model-tag">Model: ' + (data.model || '') + ' · Confidence: ' + (data.confidence || 0) + '%</div></div>';
+    } else {
+      html += '<button class="vrt-enhance-btn" onclick="vrAiEnhance(this)">✨ Enhance with AI</button>'
+        + '<div class="vrt-ai-narrative" style="display:none"></div>';
+    }
+    html += '</div>';
+    panelEl.innerHTML = html;
+  }
+
+  function vrAiAnalyse(btn) {
+    var card = btn.closest('[data-baseline-id]') || btn.closest('.vr-viewer') || btn.parentElement;
+    var baselineId = card.dataset.baselineId || card.getAttribute('data-baseline-id');
+    var cached = btn.dataset.cachedResult;
+    if (cached) {
+      var panel = btn.nextElementSibling;
+      panel.classList.toggle('vrt-ai-open');
+      return;
+    }
+    var runCtx = {
+      testName: card.dataset.testName || '',
+      locatorName: card.dataset.locatorName || '',
+      diffPct: parseFloat(card.dataset.diffPct || '0'),
+      diffPixels: parseInt(card.dataset.diffPixels || '0'),
+      totalPixels: parseInt(card.dataset.totalPixels || '0'),
+      baselineWidth: parseInt(card.dataset.baselineWidth || '0'),
+      baselineHeight: parseInt(card.dataset.baselineHeight || '0'),
+      actualWidth: parseInt(card.dataset.actualWidth || '0'),
+      actualHeight: parseInt(card.dataset.actualHeight || '0')
+    };
+    var panel = btn.nextElementSibling;
+    panel.classList.add('vrt-ai-open');
+    panel.innerHTML = '<div class="vrt-ai-panel-inner"><span class="vrt-ai-spin"></span> Analysing…</div>';
+    fetch('/api/visual-baselines/' + baselineId + '/ai-analysis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enhance: false, runContext: runCtx })
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      btn.dataset.cachedResult = '1';
+      vrAiRenderPanel(panel, data);
+    }).catch(function (err) {
+      panel.innerHTML = '<div class="vrt-ai-panel-inner"><div class="vrt-ai-error">Analysis failed: ' + err.message + '</div></div>';
+    });
+  }
+
+  function vrAiEnhance(enhanceBtn) {
+    enhanceBtn.disabled = true;
+    enhanceBtn.textContent = '⏳ Enhancing…';
+    var card = enhanceBtn.closest('[data-baseline-id]') || enhanceBtn.closest('.vr-viewer');
+    var baselineId = card.dataset.baselineId || card.getAttribute('data-baseline-id');
+    var runCtx = {
+      testName: card.dataset.testName || '',
+      locatorName: card.dataset.locatorName || '',
+      diffPct: parseFloat(card.dataset.diffPct || '0'),
+      diffPixels: parseInt(card.dataset.diffPixels || '0'),
+      totalPixels: parseInt(card.dataset.totalPixels || '0'),
+      baselineWidth: parseInt(card.dataset.baselineWidth || '0'),
+      baselineHeight: parseInt(card.dataset.baselineHeight || '0'),
+      actualWidth: parseInt(card.dataset.actualWidth || '0'),
+      actualHeight: parseInt(card.dataset.actualHeight || '0')
+    };
+    fetch('/api/visual-baselines/' + baselineId + '/ai-analysis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enhance: true, runContext: runCtx })
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (data.error && data.error.match(/No AI provider/i)) {
+        enhanceBtn.replaceWith(Object.assign(document.createElement('div'), { className: 'vrt-ai-error', innerHTML: data.error + ' <a href="/admin#settings-ai">Configure AI →</a>' }));
+        return;
+      }
+      var panel = enhanceBtn.closest('.vrt-ai-panel');
+      vrAiRenderPanel(panel, data);
+    }).catch(function (err) {
+      enhanceBtn.replaceWith(Object.assign(document.createElement('div'), { className: 'vrt-ai-error', textContent: err.message }));
+    });
+  }
+
+  // ── Multi-Mode Viewer ──────────────────────────────────────────────────────
+  function vsInit(el) {
+    if (el.dataset.vsReady) return;
+    el.dataset.vsReady = '1';
+    var diffUrl = el.dataset.diff || '';
+    var mBtns   = el.querySelectorAll('.vr-mb');
+    var mPanels = el.querySelectorAll('.vr-m');
+    var blinkTimer = null;
+
+    function applyMb(btn, on) { btn.classList.toggle('vr-mb-on', on); }
+    function switchMode(m) {
+      if (blinkTimer && m !== 'blink') stopBlink();
+      mBtns.forEach(function(b){ applyMb(b, b.dataset.mode===m); });
+      // Clear heatmap canvas when switching away from heatmap
+      var heatCanvas = el.querySelector('.vr-heat-canvas');
+      if (m !== 'heatmap' && heatCanvas) {
+        heatCanvas.classList.remove('vr-heat-on');
+        var hctx = heatCanvas.getContext('2d');
+        if (hctx) hctx.clearRect(0, 0, heatCanvas.width, heatCanvas.height);
+      }
+      if (m === 'heatmap') {
+        // Show slider panel (actual image) with heatmap overlay
+        mPanels.forEach(function(p){ p.style.display = p.classList.contains('vr-m-slider')?'':'none'; });
+        // Hide baseline overlay so actual is full-width visible
+        if (slBase) slBase.style.clipPath = 'inset(0 100% 0 0)';
+        if (slDiv)  slDiv.style.display = 'none';
+        if (slKnob) slKnob.style.display = 'none';
+        // Draw heatmap
+        if (heatCanvas && diffUrl) {
+          vrDrawHeatOverlay(heatCanvas, diffUrl);
+        }
+        return;
+      }
+      // Restore slider controls when leaving heatmap
+      if (slDiv)  slDiv.style.display = '';
+      if (slKnob) slKnob.style.display = '';
+      if (slBase) setSlPos(50);
+      mPanels.forEach(function(p){ p.style.display = p.classList.contains('vr-m-'+m)?'':'none'; });
+    }
+    mBtns.forEach(function(b){ b.addEventListener('click', function(e){ e.stopPropagation(); switchMode(b.dataset.mode); }); });
+
+    var slFrame  = el.querySelector('.vr-sl');
+    var slBase   = el.querySelector('.vr-sl-b');
+    var slDiv    = el.querySelector('.vr-sl-d');
+    var slKnob   = el.querySelector('.vr-sl-k');
+    var slTip    = el.querySelector('.vr-sl-t');
+    var htNeedle = el.querySelector('.vr-ht-n');
+    var zones=[], dragging=false;
+
+    function inDiff(p){ return zones.some(function(z){return p>=z.s&&p<=z.e;}); }
+    function setSlPos(pct) {
+      pct=Math.max(0,Math.min(100,pct));
+      slBase.style.clipPath='inset(0 '+(100-pct)+'% 0 0)';
+      slDiv.style.left=slKnob.style.left=pct+'%';
+      if(htNeedle) htNeedle.style.left=pct+'%';
+      var hot=inDiff(pct);
+      slDiv.style.background   = hot?'#ef4444':'rgba(255,255,255,.85)';
+      slDiv.style.boxShadow    = hot?'0 0 12px 4px rgba(239,68,68,.65)':'';
+      slKnob.style.background  = hot?'#ef4444':'#fff';
+      slKnob.style.color       = hot?'#fff':'#333';
+      slKnob.style.boxShadow   = hot?'0 0 16px 5px rgba(239,68,68,.55)':'0 2px 8px rgba(0,0,0,.6)';
+      slKnob.textContent       = hot?'⚡':'⟺';
+      if(slTip){
+        slTip.style.left=pct+'%';
+        slTip.style.display=(dragging&&zones.length)?'block':'none';
+        slTip.textContent=hot?'⚡ Diff here!':'Baseline · '+Math.round(pct)+'%';
+        slTip.style.background  = hot?'#dc2626':'#fff';
+        slTip.style.borderColor = hot?'#ef4444':'#e2e8f0';
+        slTip.style.color       = hot?'#fff':'#111';
+      }
+    }
+    function fromE(e){ var r=slFrame.getBoundingClientRect(),cx=e.touches?e.touches[0].clientX:e.clientX; return((cx-r.left)/r.width)*100; }
+    function onMove(e){ if(dragging) setSlPos(fromE(e)); }
+    function onUp(){ dragging=false; if(slTip) slTip.style.display='none'; document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); }
+    if(slFrame){
+      slFrame.addEventListener('mousedown',function(e){dragging=true;setSlPos(fromE(e));document.addEventListener('mousemove',onMove);document.addEventListener('mouseup',onUp);e.preventDefault();});
+      slFrame.addEventListener('touchstart',function(e){dragging=true;setSlPos(fromE(e));e.preventDefault();},{passive:false});
+      slFrame.addEventListener('touchmove', function(e){if(dragging)setSlPos(fromE(e));e.preventDefault();},{passive:false});
+      slFrame.addEventListener('touchend',  function(){dragging=false;if(slTip)slTip.style.display='none';});
+    }
+    setSlPos(50);
+
+    if(diffUrl){
+      var dimg=new Image();
+      dimg.onload=function(){
+        try{
+          var W=dimg.naturalWidth,H=dimg.naturalHeight; if(!W||!H) return;
+          var cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+          var ctx=cv.getContext('2d'); ctx.drawImage(dimg,0,0);
+          var px=ctx.getImageData(0,0,W,H).data, cols=new Float32Array(W);
+          for(var y=0;y<H;y++) for(var x=0;x<W;x++){var i=(y*W+x)*4; if(px[i]>180&&px[i+1]<80&&px[i+2]<80) cols[x]++;}
+          var THRESH=Math.max(1,H*0.005),found=[],inZ=false,zS=0;
+          for(var x=0;x<W;x++){
+            if(!inZ&&cols[x]>THRESH){inZ=true;zS=x;}
+            if(inZ&&cols[x]<=THRESH){inZ=false;var pad=W*0.02;found.push({s:Math.max(0,(zS-pad)/W*100),e:Math.min(100,(x+pad)/W*100)});}
+          }
+          if(inZ) found.push({s:Math.max(0,(zS-W*0.02)/W*100),e:100});
+          if(found.length){zones=found;drawHeatCols(el,cols,W);}
+        }catch(e){}
+      };
+      dimg.src=diffUrl;
+    }
+
+    function drawHeatCols(viewer,cols,W){
+      var canvas=viewer.querySelector('.vr-ht-c'); if(!canvas) return;
+      canvas.width=Math.round((canvas.offsetWidth||300)*(window.devicePixelRatio||1));
+      var ctx=canvas.getContext('2d'),cw=canvas.width,maxV=0;
+      for(var i=0;i<cols.length;i++) if(cols[i]>maxV) maxV=cols[i];
+      for(var x=0;x<cw;x++){var v=maxV>0?cols[Math.floor((x/cw)*W)]/maxV:0;ctx.fillStyle=v>0.01?'rgba(239,68,68,'+(0.25+v*0.75).toFixed(2)+')':'#0a0a0a';ctx.fillRect(x,0,1,4);}
+    }
+
+    var onionBl=el.querySelector('.vr-onion-bl'),onionR=el.querySelector('.vr-onion-r'),onionP=el.querySelector('.vr-onion-p');
+    if(onionR) onionR.addEventListener('input',function(){if(onionBl)onionBl.style.opacity=this.value/100;if(onionP)onionP.textContent=this.value+'%';});
+
+    var blinkBtn=el.querySelector('.vr-blink-btn'),blinkA=el.querySelector('.vr-blink-a'),blinkB=el.querySelector('.vr-blink-b'),blinkLbl=el.querySelector('.vr-blink-lbl'),blinkState=false;
+    // use opacity toggle — keeps container height stable (blinkA always in flow)
+    function stopBlink(){if(!blinkTimer)return;clearInterval(blinkTimer);blinkTimer=null;if(blinkBtn){blinkBtn.textContent='▶ Blink';blinkBtn.style.background='#d9770622';blinkBtn.style.color='#fbbf24';}if(blinkA)blinkA.style.opacity='1';if(blinkB)blinkB.style.opacity='0';if(blinkLbl)blinkLbl.textContent='A';blinkState=false;}
+    if(blinkBtn) blinkBtn.addEventListener('click',function(e){e.stopPropagation();if(blinkTimer){stopBlink();return;}blinkBtn.textContent='⏹ Stop';blinkBtn.style.background='#d97706';blinkBtn.style.color='#fff';blinkTimer=setInterval(function(){blinkState=!blinkState;if(blinkA)blinkA.style.opacity=blinkState?'0':'1';if(blinkB)blinkB.style.opacity=blinkState?'1':'0';if(blinkLbl)blinkLbl.textContent=blinkState?'B':'A';},400);});
+
+  }
+  function initSliders(root) {
+    (root||document).querySelectorAll('.vr-viewer:not([data-vs-ready])').forEach(function(el){ vsInit(el); });
+  }
+  function vsDiffToggle(btn) {
+    var overlay = btn.closest('.vr-slider-wrap').querySelector('.vs-diff');
+    if (!overlay) return;
+    var isOn = overlay.style.opacity !== '0';
+    overlay.style.opacity = isOn ? '0' : '0.55';
+    btn.innerHTML = isOn ? '&#9889; DIFF OFF' : '&#9889; DIFF ON';
+    btn.style.background = isOn ? 'rgba(80,80,80,.75)' : 'rgba(220,38,38,.85)';
+  }
 </script>
 <script>
 // ── Trace Viewer Modal (live page) ───────────────────────────────────────────
